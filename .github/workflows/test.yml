@@ -1,0 +1,51 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: "3.47.9"
+
+jobs:
+  mesh-core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: mesh_core must not use Arduino APIs
+        run: |
+          if grep -rnE '#include\s*[<"](Arduino|HardwareSerial|Wire|SPI|esp_|freertos/|NimBLE)' \
+               firmware/lorachat_fw/src/mesh_core; then
+            echo "::error::mesh_core must stay free of Arduino/ESP-IDF calls (CLAUDE.md rule 4)"
+            exit 1
+          fi
+
+      - name: Build and run unit tests
+        run: |
+          cmake -S firmware/tests -B build/tests -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build/tests -j
+          ctest --test-dir build/tests --output-on-failure
+
+      - name: Simulator smoke run
+        run: |
+          cmake -S tools/sim -B build/sim
+          cmake --build build/sim -j
+          ./build/sim/lorachat_sim
+
+  app:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

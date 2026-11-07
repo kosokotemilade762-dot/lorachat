@@ -1,0 +1,107 @@
+# CLAUDE.md — LoRaChat
+
+Off-grid BitChat-style messenger:
+- a Flutter app (Android first) talks over BLE to an ESP32-C3 + E220 LoRa node;
+- the nodes relay to each other in a flood mesh.
+
+**`docs/PLAN.md` is the source of truth.** If something in it looks wrong, tell the owner;
+don't silently change it. Decisions not covered by the plan go in `docs/DECISIONS.md`.
+
+## Current phase
+
+**Phase 1 — Repo + CI** (Phase 0 hardware bring-up is run by the owner in parallel)
+
+## Hardware facts (do not change)
+
+- **Board:** ESP32-C3 SuperMini, Arduino core esp32 **2.0.x** (CI pins 2.0.17).
+  - FQBN: `esp32:esp32:esp32c3:CDCOnBoot=cdc` (required, or USB serial shows nothing).
+- **Radio:** E220-900T22D on HardwareSerial(1): `Serial1.begin(9600, SERIAL_8N1, 5, 4)`.
+  - GPIO4 = C3 TX → E220 RXD
+  - GPIO5 = C3 RX ← E220 TXD
+  - GPIO3 = AUX (HIGH = ready)
+  - GPIO6 = M0, GPIO7 = M1
+- **Avoid** GPIO2, GPIO8, GPIO9, GPIO20/21.
+- **E220 config:** `C0 00 06 00 00 62 00 41 83`.
+  - CH 65 = 915.125 MHz, 2.4 kbps, RSSI byte on, transparent mode.
+  - Always wait for AUX HIGH before sending or changing modes.
+- **Packets:** 200-byte max LoRa packet, no built-in ACK or framing, about 300 B/s of shared
+  airtime. Keep packets small.
+- **Node ID** = last 2 bytes of the C3 MAC.
+
+## Build and flash
+
+Everything builds in GitHub Actions. The owner cannot run Flutter or arduino-cli locally.
+
+| What | Workflow | Artifact |
+|---|---|---|
+| Firmware | `.github/workflows/firmware.yml` | `lorachat-fw-merged` → `lorachat_fw.merged.bin` |
+| Android app | `.github/workflows/app.yml` | `lorachat-apk` → `app-release.apk` |
+| Tests | `.github/workflows/test.yml` | — (C++ mesh_core tests, simulator smoke, Flutter analyze/test) |
+
+- **Flash:** open https://esptool.spacehuhn.com, connect, and write the merged `.bin` at
+  offset **0x0**.
+- **Install the app:** download the APK artifact from the Actions run, unzip it, and open it
+  on the phone.
+
+Android release signing: repo secrets `ANDROID_KEYSTORE_BASE64` and
+`ANDROID_KEYSTORE_PASSWORD`, created once with `tools/make_android_keystore.sh`.
+Without them, CI signs with a throwaway debug key, and the new APK won't install over an old
+one.
+
+Local commands (in the Codespace / devcontainer):
+
+```bash
+# mesh_core unit tests + simulator
+cmake -S firmware/tests -B build/tests && cmake --build build/tests && ctest --test-dir build/tests --output-on-failure
+cmake -S tools/sim -B build/sim && cmake --build build/sim && ./build/sim/lorachat_sim
+
+# firmware (same as CI)
+arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir build/fw firmware/lorachat_fw
+
+# app
+cd app && flutter pub get && flutter analyze && flutter test
+```
+
+## Repo layout
+
+```
+docs/                      PLAN.md, DECISIONS.md, PHASE0.md
+protocol/                  PROTOCOL.md, vectors.json (Phase 2)
+firmware/lorachat_fw/      main sketch (Arduino-specific code only)
+  src/mesh_core/           pure C++, NO Arduino calls; radio + clock injected
+firmware/phase0_test/      standalone hardware bring-up sketch
+firmware/tests/            CMake + doctest host tests for mesh_core
+tools/sim/                 20-node simulator built on mesh_core
+app/                       Flutter app
+.devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
+.github/workflows/         firmware.yml, app.yml, test.yml
+tools/                     merge_bin.sh, make_android_keystore.sh
+```
+
+## Working rules
+
+1. Work one phase at a time, in the order in PLAN.md §10. At the start of each phase, make a
+   task list.
+2. At the end of each phase: CI green → commit → STOP and give the owner:
+   - (a) what was built,
+   - (b) exact hardware/phone test steps,
+   - (c) what "pass" looks like.
+
+   Wait for their results before starting the next phase. Never claim radio or BLE behaviour
+   works; only the owner can test it.
+3. Write `protocol/PROTOCOL.md` + `protocol/vectors.json` before any codec code. The C++ and
+   Dart codecs must both pass the same golden vectors in CI.
+4. `mesh_core` stays free of Arduino calls, so it compiles and tests on Linux and powers
+   `tools/sim`.
+5. Security:
+   - all encryption happens in the app only;
+   - the board never handles plaintext DMs or room passwords;
+   - use the Dart `cryptography` package + `flutter_secure_storage`;
+   - no home-made crypto primitives.
+6. Use the libraries in PLAN.md §9 unless one is broken or unmaintained. If you swap one, say
+   why.
+7. Decisions not covered by the plan:
+   - cheap to change later → pick the sensible option and log it in `docs/DECISIONS.md`;
+   - expensive to change later → ask the owner first.
+8. Owner is a beginner at app development but comfortable with ESP32 and hardware. Be direct
+   and concise; explain any new tool or concept in 1–2 sentences.

@@ -1,0 +1,8 @@
+build/
+.vscode/
+*.bin
+*.elf
+*.map
+*.jks
+*.keystore
+key.properties

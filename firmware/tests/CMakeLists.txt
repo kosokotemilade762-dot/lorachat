@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.16)
+project(mesh_core_tests CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# doctest 2.4.11 declares an old CMake minimum that CMake 4.x rejects.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+include(FetchContent)
+FetchContent_Declare(doctest
+  URL https://github.com/doctest/doctest/archive/refs/tags/v2.4.11.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(doctest)
+
+set(MESH_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../lorachat_fw/src/mesh_core)
+file(GLOB MESH_CORE_SRC CONFIGURE_DEPENDS ${MESH_CORE_DIR}/*.cpp)
+add_library(mesh_core STATIC ${MESH_CORE_SRC})
+target_include_directories(mesh_core PUBLIC ${MESH_CORE_DIR})
+target_compile_options(mesh_core PRIVATE -Wall -Wextra -Werror)
+
+file(GLOB TEST_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp)
+add_executable(mesh_core_tests test_main.cpp ${TEST_SRC})
+target_link_libraries(mesh_core_tests PRIVATE mesh_core doctest::doctest)
+
+enable_testing()
+add_test(NAME mesh_core_tests COMMAND mesh_core_tests)
