@@ -9,12 +9,17 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 1 — Repo + CI: done in CI (2026-11-08).**
+**Phase 2 — Protocol spec + codecs.**
+
+Order agreed with the owner on 2026-11-08 (see DECISIONS #9):
+1. Phase 2.
+2. App UI against a fake in-app node ("demo mode").
+3. Firmware Phases 3–4 once the owner has a board again.
 
 Still pending:
-- The owner's hardware tests for Phase 0 and Phase 1 (no board available right now).
-- The two signing secrets. The key is in `~/lorachat-signing/`, outside the repo, and the
-  owner has to log in with `gh` before the secrets can be set.
+- The owner's hardware tests for Phases 0 and 1.
+- The two signing secrets. The key is in `~/lorachat-signing/`, outside the repo; the owner has
+  to log in with `gh` before the secrets can be set.
 
 ## Hardware facts (do not change)
 
@@ -70,7 +75,7 @@ cd app && flutter pub get && flutter analyze && flutter test
 ## Repo layout
 
 ```
-docs/                      PLAN.md, DECISIONS.md, PHASE0.md
+docs/                      PLAN.md, DECISIONS.md, PHASE0.md, UI_GUIDELINES.md
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
 firmware/lorachat_fw/      main sketch (Arduino-specific code only)
   src/mesh_core/           pure C++, NO Arduino calls; radio + clock injected
@@ -108,5 +113,8 @@ tools/                     merge_bin.sh, make_android_keystore.sh
 7. Decisions not covered by the plan:
    - cheap to change later → pick the sensible option and log it in `docs/DECISIONS.md`;
    - expensive to change later → ask the owner first.
-8. Owner is a beginner at app development but comfortable with ESP32 and hardware. Be direct
+8. **Any UI work must follow `docs/UI_GUIDELINES.md`** (tokens in `app/lib/theme/`, Phosphor
+   icons only, haptics via `AppHaptics`, `EmptyState` widgets, a reduce-motion fallback, and it
+   must still run in the web preview).
+9. Owner is a beginner at app development but comfortable with ESP32 and hardware. Be direct
    and concise; explain any new tool or concept in 1–2 sentences.

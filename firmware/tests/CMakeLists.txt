@@ -9,7 +9,10 @@ include(FetchContent)
 FetchContent_Declare(doctest
   URL https://github.com/doctest/doctest/archive/refs/tags/v2.4.11.tar.gz
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_MakeAvailable(doctest)
+FetchContent_Declare(json
+  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(doctest json)
 
 set(MESH_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../lorachat_fw/src/mesh_core)
 file(GLOB MESH_CORE_SRC CONFIGURE_DEPENDS ${MESH_CORE_DIR}/*.cpp)
@@ -19,7 +22,9 @@ target_compile_options(mesh_core PRIVATE -Wall -Wextra -Werror)
 
 file(GLOB TEST_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp)
 add_executable(mesh_core_tests test_main.cpp ${TEST_SRC})
-target_link_libraries(mesh_core_tests PRIVATE mesh_core doctest::doctest)
+target_link_libraries(mesh_core_tests PRIVATE mesh_core doctest::doctest nlohmann_json::nlohmann_json)
+target_compile_definitions(mesh_core_tests PRIVATE
+  VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../protocol/vectors.json")
 
 enable_testing()
 add_test(NAME mesh_core_tests COMMAND mesh_core_tests)

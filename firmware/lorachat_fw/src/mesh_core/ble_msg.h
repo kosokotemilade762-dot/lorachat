@@ -1,0 +1,59 @@
+// mesh_core: pure C++ — no Arduino headers allowed in this folder.
+// BLE message codec (phone <-> node). Spec: protocol/PROTOCOL.md §4.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#include "frame.h"
+
+namespace mesh {
+
+constexpr size_t kMaxBleMsg = 244;  // MTU 247 - 3
+constexpr size_t kMaxFwVersion = 16;
+
+enum class BleKind : uint8_t {
+  // phone -> node
+  Send = 0x01,
+  GetInfo = 0x02,
+  GetPeers = 0x03,
+  SetTtl = 0x04,
+  // node -> phone
+  Recv = 0x81,
+  TxDone = 0x82,
+  NodeInfo = 0x83,
+  Peer = 0x84,
+};
+
+enum class TxStatus : uint8_t { Sent = 0, QueueFull = 1, Invalid = 2, RadioError = 3 };
+
+enum class BleError : uint8_t { Ok = 0, Empty, UnknownKind, BadLength, BadField };
+
+const char* bleErrorName(BleError e);  // "EMPTY", ... as in vectors.json
+
+// Flat struct: only the fields for `kind` are meaningful.
+struct BleMsg {
+  BleKind kind = BleKind::GetInfo;
+  uint8_t type = 0;          // Send
+  uint16_t dst = 0;          // Send
+  uint8_t ttl = 0;           // Send, SetTtl
+  uint32_t msgId = 0;        // Send, TxDone
+  uint8_t status = 0;        // TxDone (see TxStatus; other values reserved)
+  int8_t rssi = 0;           // Recv, Peer
+  uint16_t ageS = 0;         // Peer
+  uint16_t nodeId = 0;       // NodeInfo
+  uint8_t protoVer = 0;      // NodeInfo
+  uint8_t defaultTtl = 0;    // NodeInfo
+  uint8_t queueDepth = 0;    // NodeInfo
+  uint16_t batteryMv = 0;    // NodeInfo (0 = unknown)
+  char fwVersion[kMaxFwVersion + 1] = {};  // NodeInfo, NUL-terminated
+  // Send: payload (0-187). Recv/Peer: whole frame bytes (13-200).
+  uint8_t data[kMaxFrame] = {};
+  uint8_t dataLen = 0;
+};
+
+BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out);
+
+// Returns bytes written, or 0 if fields are out of range or `cap` is too small.
+size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap);
+
+}  // namespace mesh

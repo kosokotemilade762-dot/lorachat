@@ -22,7 +22,10 @@ jobs:
             exit 1
           fi
 
-      - name: Build and run unit tests
+      - name: Golden vectors are up to date with tools/gen_vectors.py
+        run: python3 tools/gen_vectors.py --check
+
+      - name: Build and run unit tests (incl. golden vectors)
         run: |
           cmake -S firmware/tests -B build/tests -DCMAKE_BUILD_TYPE=Debug
           cmake --build build/tests -j
@@ -48,4 +51,4 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      - run: flutter test  # includes test/protocol/vectors_test.dart (golden vectors)

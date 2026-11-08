@@ -1,0 +1,273 @@
+import 'dart:typed_data';
+
+import 'crc16.dart';
+import 'frame.dart';
+
+/// BLE message codec (phone <-> node). Spec: protocol/PROTOCOL.md §4.
+const int maxBleMessage = 244; // MTU 247 - 3
+const int maxFwVersion = 16;
+
+/// Names match the `error` strings in protocol/vectors.json.
+enum BleError { empty, unknownKind, badLength, badField }
+
+extension BleErrorCode on BleError {
+  String get code => switch (this) {
+        BleError.empty => 'EMPTY',
+        BleError.unknownKind => 'UNKNOWN_KIND',
+        BleError.badLength => 'BAD_LENGTH',
+        BleError.badField => 'BAD_FIELD',
+      };
+}
+
+class BleFormatException implements Exception {
+  const BleFormatException(this.error);
+  final BleError error;
+  @override
+  String toString() => 'BleFormatException(${error.code})';
+}
+
+abstract final class TxStatus {
+  static const int sent = 0;
+  static const int queueFull = 1;
+  static const int invalid = 2;
+  static const int radioError = 3;
+}
+
+sealed class BleMessage {
+  const BleMessage();
+
+  int get kind;
+
+  /// Throws [BleFormatException].
+  static BleMessage decode(Uint8List buf) {
+    if (buf.isEmpty) throw const BleFormatException(BleError.empty);
+    final b = Uint8List.sublistView(buf, 1);
+    final n = b.length;
+    void len(bool ok) {
+      if (!ok) throw const BleFormatException(BleError.badLength);
+    }
+
+    void field(bool ok) {
+      if (!ok) throw const BleFormatException(BleError.badField);
+    }
+
+    switch (buf[0]) {
+      case BleSend.kindId:
+        len(n >= 8 && n <= 8 + maxPayload);
+        field(b[0] <= 15 && b[3] <= maxTtl);
+        return BleSend(
+          type: b[0],
+          dst: readU16(b, 1),
+          ttl: b[3],
+          msgId: readU32(b, 4),
+          payload: Uint8List.fromList(b.sublist(8)),
+        );
+      case BleGetInfo.kindId:
+        len(n == 0);
+        return const BleGetInfo();
+      case BleGetPeers.kindId:
+        len(n == 0);
+        return const BleGetPeers();
+      case BleSetTtl.kindId:
+        len(n == 1);
+        field(b[0] >= 1 && b[0] <= maxTtl);
+        return BleSetTtl(b[0]);
+      case BleRecv.kindId:
+        len(n >= 1 + frameOverhead && n <= 1 + maxFrame);
+        return BleRecv(rssi: b[0].toSigned(8), frame: Uint8List.fromList(b.sublist(1)));
+      case BleTxDone.kindId:
+        len(n == 5);
+        return BleTxDone(msgId: readU32(b, 0), status: b[4]);
+      case BleNodeInfo.kindId:
+        len(n >= 7 && n <= 7 + maxFwVersion);
+        final ver = b.sublist(7);
+        field(ver.every((c) => c >= 0x20 && c <= 0x7E));
+        return BleNodeInfo(
+          nodeId: readU16(b, 0),
+          protoVer: b[2],
+          defaultTtl: b[3],
+          queueDepth: b[4],
+          batteryMv: readU16(b, 5),
+          fwVersion: String.fromCharCodes(ver),
+        );
+      case BlePeer.kindId:
+        len(n >= 3 + frameOverhead && n <= 3 + maxFrame);
+        return BlePeer(
+          rssi: b[0].toSigned(8),
+          ageS: readU16(b, 1),
+          frame: Uint8List.fromList(b.sublist(3)),
+        );
+      default:
+        throw const BleFormatException(BleError.unknownKind);
+    }
+  }
+
+  /// Throws [ArgumentError] if a field is out of range.
+  Uint8List encode() {
+    final out = BytesBuilder(copy: false)..addByte(kind);
+    _encodeBody(out);
+    return out.toBytes();
+  }
+
+  void _encodeBody(BytesBuilder out);
+}
+
+// ---------------------------------------------------------------- phone -> node
+
+class BleSend extends BleMessage {
+  const BleSend({
+    required this.type,
+    required this.dst,
+    required this.ttl,
+    required this.msgId,
+    required this.payload,
+  });
+  static const int kindId = 0x01;
+  final int type;
+  final int dst;
+  final int ttl;
+  final int msgId;
+  final Uint8List payload;
+
+  @override
+  int get kind => kindId;
+
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(type, 0, 15, 'type');
+    _check(ttl, 0, maxTtl, 'ttl');
+    _check(dst, 0, 0xFFFF, 'dst');
+    _check(msgId, 0, 0xFFFFFFFF, 'msgId');
+    _check(payload.length, 0, maxPayload, 'payload length');
+    out.addByte(type);
+    writeU16(out, dst);
+    out.addByte(ttl);
+    writeU32(out, msgId);
+    out.add(payload);
+  }
+}
+
+class BleGetInfo extends BleMessage {
+  const BleGetInfo();
+  static const int kindId = 0x02;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {}
+}
+
+class BleGetPeers extends BleMessage {
+  const BleGetPeers();
+  static const int kindId = 0x03;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {}
+}
+
+class BleSetTtl extends BleMessage {
+  const BleSetTtl(this.ttl);
+  static const int kindId = 0x04;
+  final int ttl;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(ttl, 1, maxTtl, 'ttl');
+    out.addByte(ttl);
+  }
+}
+
+// ---------------------------------------------------------------- node -> phone
+
+class BleRecv extends BleMessage {
+  const BleRecv({required this.rssi, required this.frame});
+  static const int kindId = 0x81;
+  final int rssi; // dBm, signed
+  final Uint8List frame; // raw frame incl. CRC; decode with Frame.decode
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(rssi, -128, 127, 'rssi');
+    _check(frame.length, frameOverhead, maxFrame, 'frame length');
+    out
+      ..addByte(rssi & 0xFF)
+      ..add(frame);
+  }
+}
+
+class BleTxDone extends BleMessage {
+  const BleTxDone({required this.msgId, required this.status});
+  static const int kindId = 0x82;
+  final int msgId;
+  final int status; // see TxStatus; other values reserved
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(msgId, 0, 0xFFFFFFFF, 'msgId');
+    _check(status, 0, 255, 'status');
+    writeU32(out, msgId);
+    out.addByte(status);
+  }
+}
+
+class BleNodeInfo extends BleMessage {
+  const BleNodeInfo({
+    required this.nodeId,
+    required this.protoVer,
+    required this.defaultTtl,
+    required this.queueDepth,
+    required this.batteryMv,
+    required this.fwVersion,
+  });
+  static const int kindId = 0x83;
+  final int nodeId;
+  final int protoVer;
+  final int defaultTtl;
+  final int queueDepth;
+  final int batteryMv; // 0 = unknown
+  final String fwVersion;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(nodeId, 0, 0xFFFF, 'nodeId');
+    _check(protoVer, 0, 255, 'protoVer');
+    _check(defaultTtl, 0, 255, 'defaultTtl');
+    _check(queueDepth, 0, 255, 'queueDepth');
+    _check(batteryMv, 0, 0xFFFF, 'batteryMv');
+    final v = fwVersion.codeUnits;
+    if (v.length > maxFwVersion || v.any((c) => c < 0x20 || c > 0x7E)) {
+      throw ArgumentError.value(fwVersion, 'fwVersion', 'must be <=16 printable ASCII chars');
+    }
+    writeU16(out, nodeId);
+    out.add([protoVer, defaultTtl, queueDepth]);
+    writeU16(out, batteryMv);
+    out.add(v);
+  }
+}
+
+class BlePeer extends BleMessage {
+  const BlePeer({required this.rssi, required this.ageS, required this.frame});
+  static const int kindId = 0x84;
+  final int rssi;
+  final int ageS;
+  final Uint8List frame; // ANNOUNCE frame; decode with Frame.decode
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(rssi, -128, 127, 'rssi');
+    _check(ageS, 0, 0xFFFF, 'ageS');
+    _check(frame.length, frameOverhead, maxFrame, 'frame length');
+    out.addByte(rssi & 0xFF);
+    writeU16(out, ageS);
+    out.add(frame);
+  }
+}
+
+void _check(int v, int min, int max, String name) {
+  if (v < min || v > max) throw ArgumentError.value(v, name, 'must be $min..$max');
+}
