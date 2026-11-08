@@ -9,7 +9,7 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 2 — Protocol spec + codecs.**
+**Phase 2 — Protocol spec + codecs: done (2026-11-08). Next: app UI with a fake node, waiting for the owner's go-ahead.**
 
 Order agreed with the owner on 2026-11-08 (see DECISIONS #9):
 1. Phase 2.
