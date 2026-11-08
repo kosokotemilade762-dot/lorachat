@@ -27,6 +27,13 @@ abstract final class AppIcons {
   static IconData get newMessage => PhosphorLight.plus;
   static IconData get back => PhosphorLight.caretLeft;
   static IconData get close => PhosphorLight.x;
+  static IconData get lock => PhosphorLight.lockSimple;
+  static IconData get publicRoom => PhosphorLight.globe;
+  static IconData get leave => PhosphorLight.signOut;
+  static IconData get fingerprint => PhosphorLight.fingerprint;
+  static IconData get edit => PhosphorLight.pencilSimple;
+  static IconData get show => PhosphorLight.eye;
+  static IconData get hide => PhosphorLight.eyeSlash;
 
   // Board / radio
   static IconData get bluetooth => PhosphorLight.bluetooth;
@@ -39,7 +46,9 @@ abstract final class AppIcons {
 
   // Battery
   static IconData battery(int? percent) {
-    if (percent == null) return PhosphorLight.batteryEmpty; // unknown: neutral, not alarming
+    if (percent == null) {
+      return PhosphorLight.batteryEmpty; // unknown: neutral, not alarming
+    }
     if (percent >= 75) return PhosphorLight.batteryFull;
     if (percent >= 40) return PhosphorLight.batteryMedium;
     if (percent >= 15) return PhosphorLight.batteryLow;

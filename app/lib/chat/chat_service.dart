@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../crypto/key_ring.dart';
+import '../crypto/mesh_crypto.dart';
 import '../link/node_link.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/frame.dart';
@@ -27,22 +29,29 @@ class ChatService {
     required this.link,
     required this.store,
     required this.cipher,
-    required this.meshRoomTag,
+    required this.keys,
     this.ackTimeout = const Duration(seconds: 20),
     this.ttl = 3,
+    this.announceEvery = const Duration(minutes: 10),
+    this.announceJitter = const Duration(minutes: 2),
     Random? random,
   }) : _rng = random ?? Random.secure() {
-    store.ensureRoom(meshRoomId, '#mesh', meshRoomTag);
     _sub = link.messages.listen(_onMessage);
     link.addListener(_onLinkChanged);
   }
 
-  static const meshRoomId = 'room:mesh';
+  static const meshRoomId = 'room:${MeshCrypto.meshRoomName}';
+  static String roomId(String normalizedName) => 'room:$normalizedName';
 
   final NodeLink link;
   final ChatStore store;
   final PayloadCipher cipher;
-  final int meshRoomTag;
+  final KeyRing keys;
+
+  /// ANNOUNCE period and ± jitter (PROTOCOL.md §5.6).
+  final Duration announceEvery;
+  final Duration announceJitter;
+  Timer? _announceTimer;
 
   /// How long a DM waits for its ACK before showing "failed".
   /// The full retry schedule from PLAN.md §7.2 arrives with real DMs in Phase 6.
@@ -54,6 +63,95 @@ class ChatService {
   final Map<int, _Pending> _pending = {};
   final Set<int> _seen = {}; // src * 2^32 + msgId of frames already handled
   LinkState _lastState = LinkState.idle;
+
+  // ---------------------------------------------------------------- rooms
+
+  /// Makes sure the public #mesh room exists and has its key (Argon2 runs once,
+  /// then the key is cached in secure storage).
+  Future<void> ensureMeshRoom() async {
+    const name = MeshCrypto.meshRoomName;
+    if (!keys.hasRoom(name)) {
+      final missing = await keys.loadRooms([name]);
+      if (missing.isNotEmpty) {
+        await keys.addRoom(name, await MeshCrypto.roomKey(name, ''));
+      }
+    }
+    store.ensureRoom(meshRoomId, name, MeshCrypto.roomTag(keys.room(name)!));
+  }
+
+  /// Joins (or creates — same thing) a room. Returns (conversationId, null) or
+  /// (null, user-facing error). Deriving the key takes about a second.
+  Future<(String?, String?)> joinRoom(String nameInput, String password) async {
+    final name = MeshCrypto.normalizeRoomName(nameInput);
+    if (name == null) {
+      return (null, 'Use 1–24 letters, numbers, - or _ (like #crew)');
+    }
+    if (name == MeshCrypto.meshRoomName && password.isNotEmpty) {
+      return (null, '#mesh is the public room and has no password');
+    }
+    final key = await MeshCrypto.roomKey(name, password);
+    await keys.addRoom(name, key);
+    final id = roomId(name);
+    final existing = store.conversation(id);
+    if (existing != null && existing.roomTag != MeshCrypto.roomTag(key)) {
+      // Same name, different password: a different room. Start it fresh.
+      store.removeConversation(id);
+    }
+    store.ensureRoom(
+      id,
+      name,
+      MeshCrypto.roomTag(key),
+      joined: true,
+      protectedRoom: password.isNotEmpty,
+    );
+    return (id, null);
+  }
+
+  /// Leaves a room: forgets its key and deletes its history. #mesh can't be left.
+  Future<void> leaveRoom(String conversationId) async {
+    final c = store.conversation(conversationId);
+    if (c == null || c.kind != ConversationKind.room || c.id == meshRoomId) {
+      return;
+    }
+    await keys.removeRoom(c.title);
+    store.removeConversation(conversationId);
+  }
+
+  // ---------------------------------------------------------------- announce
+
+  /// Broadcasts our nickname + public key (PROTOCOL.md §3.1, §5.6).
+  Future<void> announceNow() async {
+    if (link.state != LinkState.connected || store.me.nickname.isEmpty) return;
+    final payload = AnnouncePayload(
+      publicKey: keys.identity.publicKey,
+      nickname: store.me.nickname,
+    ).encode();
+    await link.send(
+      BleSend(
+        type: FrameType.announce,
+        dst: broadcastId,
+        ttl: ttl,
+        msgId: _rng.nextInt(0xFFFFFFFF) + 1,
+        payload: payload,
+      ),
+    );
+  }
+
+  void _scheduleAnnounce() {
+    _announceTimer?.cancel();
+    final jitterMs = announceJitter.inMilliseconds;
+    final wait =
+        announceEvery +
+        Duration(
+          milliseconds: jitterMs == 0
+              ? 0
+              : _rng.nextInt(2 * jitterMs + 1) - jitterMs,
+        );
+    _announceTimer = Timer(wait, () {
+      announceNow();
+      _scheduleAnnounce();
+    });
+  }
 
   /// Sends [text] to a conversation. Returns null on success or a short,
   /// user-facing reason why it couldn't be sent.
@@ -160,7 +258,10 @@ class ChatService {
     _lastState = s;
     if (s == LinkState.connected) {
       link.send(const BleGetPeers());
+      announceNow();
+      _scheduleAnnounce();
     } else if (wasConnected) {
+      _announceTimer?.cancel();
       // Anything the board hadn't transmitted yet is lost with the link.
       final queued = _pending.entries
           .where((e) => e.value.ackTimer == null)
@@ -294,6 +395,7 @@ class ChatService {
 
   Future<void> _sendAck(Peer peer, Frame dmFrame) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
+    if (mac == null) return;
     final payload = DmAckPayload(
       toUser: peer.userId,
       ackedMsgId: dmFrame.msgId,
@@ -316,7 +418,7 @@ class ChatService {
     final p = _pending[a.ackedMsgId];
     if (p == null || !p.isDm) return;
     final expected = await cipher.ackMac('dm:${p.peerUserId}', a.ackedMsgId);
-    if (!_equal(expected, a.mac)) return;
+    if (expected == null || !_equal(expected, a.mac)) return;
     p.ackTimer?.cancel();
     _pending.remove(a.ackedMsgId);
     store.setStatus(a.ackedMsgId, DeliveryStatus.delivered);
@@ -351,6 +453,7 @@ class ChatService {
   }
 
   void dispose() {
+    _announceTimer?.cancel();
     _sub.cancel();
     link.removeListener(_onLinkChanged);
     for (final p in _pending.values) {

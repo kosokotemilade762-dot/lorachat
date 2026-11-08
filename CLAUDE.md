@@ -9,16 +9,18 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**App UI 1 (demo mode) — done in CI (2026-11-08), waiting for the owner's review.**
+**Phase 5 — Identity + rooms: done in CI (2026-11-08), waiting for the owner's review.**
 
 Order agreed 2026-11-08 (DECISIONS #9):
 1. Phase 2 (done).
-2. App UI against the fake in-app board (this step).
-3. Phase 5 identity + rooms (real crypto).
-4. Firmware Phases 3–4 when the owner has a board.
+2. App UI 1 (done).
+3. Phase 5 (this step). DM crypto was pulled forward (DECISIONS #29).
+4. Phase 6 remainder: retries, contacts, QR, key-change warning.
+5. Firmware Phases 3–4 when the owner has a board.
 
 Still pending:
 - The owner's hardware tests for Phases 0 and 1.
+- The owner's haptics feedback on the APK.
 
 ## Hardware facts (do not change)
 
@@ -93,6 +95,8 @@ app/                       Flutter app
   lib/link/                NodeLink (phone <-> board); real BLE arrives in Phase 4
   lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
+  lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher
+  lib/storage/             SecretStore (keys), ChatRepository (SQLite / memory)
   lib/ui/                  screens + widgets (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, test.yml
@@ -114,7 +118,7 @@ tools/                     merge_bin.sh, make_android_keystore.sh
    Dart codecs must both pass the same golden vectors in CI.
 4. `mesh_core` stays free of Arduino calls, so it compiles and tests on Linux and powers
    `tools/sim`.
-5. Security:
+5. Security (crypto spec: `protocol/PROTOCOL.md` §5; vectors from Python OpenSSL + argon2-cffi):
    - all encryption happens in the app only;
    - the board never handles plaintext DMs or room passwords;
    - use the Dart `cryptography` package + `flutter_secure_storage`;

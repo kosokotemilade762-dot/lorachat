@@ -1,0 +1,173 @@
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+import '../chat/models.dart';
+import 'chat_repository.dart';
+
+/// SQLite chat history on the phone (sqflite). Tests use sqflite_common_ffi.
+class SqliteChatRepository implements ChatRepository {
+  SqliteChatRepository._(this._db);
+  final Database _db;
+
+  static const _version = 1;
+
+  static Future<SqliteChatRepository> open({
+    DatabaseFactory? factory,
+    String? path,
+  }) async {
+    final f = factory ?? databaseFactory;
+    final dbPath = path ?? p.join(await f.getDatabasesPath(), 'lorachat.db');
+    final db = await f.openDatabase(
+      dbPath,
+      options: OpenDatabaseOptions(version: _version, onCreate: _create),
+    );
+    return SqliteChatRepository._(db);
+  }
+
+  static Future<void> _create(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE conversations(
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+        room_tag INTEGER, peer_user_id INTEGER, unread INTEGER NOT NULL,
+        joined INTEGER NOT NULL, protected_room INTEGER NOT NULL)''');
+    await db.execute('''
+      CREATE TABLE messages(
+        conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL,
+        text TEXT NOT NULL, outgoing INTEGER NOT NULL, at_ms INTEGER NOT NULL,
+        sender_name TEXT NOT NULL, status TEXT NOT NULL, rssi INTEGER,
+        PRIMARY KEY(conversation_id, sender_user_id, msg_id))''');
+    await db.execute(
+      'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
+    );
+    await db.execute(
+      '''
+      CREATE TABLE peers(
+        user_id INTEGER PRIMARY KEY, nickname TEXT NOT NULL, node_id INTEGER NOT NULL,
+        public_key BLOB NOT NULL, last_seen_ms INTEGER NOT NULL, rssi INTEGER)''',
+    );
+    await db.execute(
+      'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+    );
+  }
+
+  @override
+  Future<StoredData> load() async {
+    final convs = <Conversation>[];
+    for (final r in await _db.query('conversations')) {
+      final c = r['kind'] == 'room'
+          ? Conversation.room(
+              id: r['id'] as String,
+              title: r['title'] as String,
+              roomTag: r['room_tag'] as int,
+              joined: r['joined'] == 1,
+              protectedRoom: r['protected_room'] == 1,
+            )
+          : Conversation.direct(
+              id: r['id'] as String,
+              title: r['title'] as String,
+              peerUserId: r['peer_user_id'] as int,
+            );
+      c.unread = r['unread'] as int;
+      final rows = await _db.query(
+        'messages',
+        where: 'conversation_id = ?',
+        whereArgs: [c.id],
+        orderBy: 'at_ms ASC',
+      );
+      c.messages.addAll(rows.map(_message));
+      convs.add(c);
+    }
+    final peers = (await _db.query('peers'))
+        .map(
+          (r) => Peer(
+            userId: r['user_id'] as int,
+            nickname: r['nickname'] as String,
+            nodeId: r['node_id'] as int,
+            publicKey: Uint8List.fromList(r['public_key'] as List<int>),
+            lastSeen: DateTime.fromMillisecondsSinceEpoch(
+              r['last_seen_ms'] as int,
+            ),
+            rssi: r['rssi'] as int?,
+          ),
+        )
+        .toList();
+    final settings = {
+      for (final r in await _db.query('settings'))
+        r['key'] as String: r['value'] as String,
+    };
+    return StoredData(conversations: convs, peers: peers, settings: settings);
+  }
+
+  static ChatMessage _message(Map<String, Object?> r) => ChatMessage(
+    msgId: r['msg_id'] as int,
+    text: r['text'] as String,
+    outgoing: r['outgoing'] == 1,
+    at: DateTime.fromMillisecondsSinceEpoch(r['at_ms'] as int),
+    senderUserId: r['sender_user_id'] as int,
+    senderName: r['sender_name'] as String,
+    status: DeliveryStatus.values.byName(r['status'] as String),
+    rssi: r['rssi'] as int?,
+  );
+
+  @override
+  Future<void> upsertConversation(Conversation c) =>
+      _db.insert('conversations', {
+        'id': c.id,
+        'kind': c.kind.name == 'room' ? 'room' : 'direct',
+        'title': c.title,
+        'room_tag': c.roomTag,
+        'peer_user_id': c.peerUserId,
+        'unread': c.unread,
+        'joined': c.joined ? 1 : 0,
+        'protected_room': c.protectedRoom ? 1 : 0,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    await _db.delete('messages', where: 'conversation_id = ?', whereArgs: [id]);
+    await _db.delete('conversations', where: 'id = ?', whereArgs: [id]);
+  }
+
+  @override
+  Future<void> upsertMessage(String conversationId, ChatMessage m) =>
+      _db.insert('messages', {
+        'conversation_id': conversationId,
+        'sender_user_id': m.senderUserId,
+        'msg_id': m.msgId,
+        'text': m.text,
+        'outgoing': m.outgoing ? 1 : 0,
+        'at_ms': m.at.millisecondsSinceEpoch,
+        'sender_name': m.senderName,
+        'status': m.status.name,
+        'rssi': m.rssi,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> deleteMessage(String conversationId, ChatMessage m) =>
+      _db.delete(
+        'messages',
+        where: 'conversation_id = ? AND sender_user_id = ? AND msg_id = ?',
+        whereArgs: [conversationId, m.senderUserId, m.msgId],
+      );
+
+  @override
+  Future<void> upsertPeer(Peer peer) => _db.insert('peers', {
+    'user_id': peer.userId,
+    'nickname': peer.nickname,
+    'node_id': peer.nodeId,
+    'public_key': peer.publicKey,
+    'last_seen_ms': peer.lastSeen.millisecondsSinceEpoch,
+    'rssi': peer.rssi,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> setSetting(String key, String value) => _db.insert('settings', {
+    'key': key,
+    'value': value,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> close() => _db.close();
+}

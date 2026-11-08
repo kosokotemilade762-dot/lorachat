@@ -2,32 +2,34 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:cryptography/dart.dart';
-
-import '../chat/payload_cipher.dart';
-import '../chat/user_id.dart';
+import '../crypto/mesh_crypto.dart';
 import '../protocol/frame.dart';
 import '../protocol/payloads.dart';
 
-/// A simulated person (their phone + board) somewhere in the venue.
+/// A simulated person (their phone + board) somewhere in the venue, with a
+/// real X25519 identity so the app's real encryption is exercised end to end.
 class DemoPeer {
-  factory DemoPeer(String nickname, int nodeId, {bool inRange = true}) {
-    // Stand-in public key: deterministic per nickname (real keys arrive in Phase 5).
-    final key = Uint8List.fromList(
-      const DartSha256().hashSync(utf8.encode('demo-peer:$nickname')).bytes,
-    );
-    return DemoPeer._(nickname, nodeId, key, userIdFromPublicKey(key), inRange);
-  }
   DemoPeer._(
     this.nickname,
     this.nodeId,
-    this.publicKey,
-    this.userId,
     this.inRange,
-  );
+    this.privateKey,
+    this.publicKey,
+  ) : userId = MeshCrypto.userId(publicKey);
+
+  static Future<DemoPeer> create(
+    String nickname,
+    int nodeId, {
+    bool inRange = true,
+  }) async {
+    final seed = MeshCrypto.sha256(utf8.encode('demo-peer:$nickname'));
+    final (priv, pub) = await MeshCrypto.newIdentityFromSeed(seed);
+    return DemoPeer._(nickname, nodeId, inRange, priv, pub);
+  }
 
   final String nickname;
   final int nodeId;
+  final Uint8List privateKey;
   final Uint8List publicKey;
   final int userId;
 
@@ -38,23 +40,50 @@ class DemoPeer {
 /// A scheduled frame the demo board will "hear" after [delay].
 typedef DemoReaction = ({Duration delay, Frame frame});
 
+class _DemoRoom {
+  _DemoRoom(this.name, this.key, this.members) : tag = MeshCrypto.roomTag(key);
+  final String name;
+  final Uint8List key;
+  final int tag;
+  final List<String> members;
+}
+
 /// Simulated remote phones for demo mode. They play the *other* ends of
-/// conversations, so they may read demo payloads; the demo board itself never does.
+/// conversations with their own keys; the demo board itself never reads payloads.
 class DemoWorld {
-  DemoWorld({required this.meshRoomTag, Random? random, PayloadCipher? cipher})
-    : _rng = random ?? Random(),
-      _cipher = cipher ?? const InsecureDemoCipher();
+  DemoWorld._(this.peers, this._rooms, this._rng);
 
-  final int meshRoomTag;
+  /// Demo password room, so joining with a password can be tried without hardware.
+  static const crewRoom = '#crew';
+  static const crewPassword = 'backstage';
+
+  static Future<DemoWorld> create({Random? random}) async {
+    final peers = [
+      await DemoPeer.create('Ada', 0x2E11),
+      await DemoPeer.create('Kofi', 0x5A0C),
+      await DemoPeer.create('Mia', 0x7B42),
+      await DemoPeer.create('Sam', 0x91F3, inRange: false),
+    ];
+    final rooms = [
+      _DemoRoom(
+        MeshCrypto.meshRoomName,
+        await MeshCrypto.roomKey(MeshCrypto.meshRoomName, ''),
+        ['Ada', 'Kofi', 'Mia'],
+      ),
+      _DemoRoom(crewRoom, await MeshCrypto.roomKey(crewRoom, crewPassword), [
+        'Kofi',
+        'Mia',
+      ]),
+    ];
+    return DemoWorld._(peers, rooms, random ?? Random());
+  }
+
+  final List<DemoPeer> peers;
+  final List<_DemoRoom> _rooms;
   final Random _rng;
-  final PayloadCipher _cipher;
 
-  final List<DemoPeer> peers = [
-    DemoPeer('Ada', 0x2E11),
-    DemoPeer('Kofi', 0x5A0C),
-    DemoPeer('Mia', 0x7B42),
-    DemoPeer('Sam', 0x91F3, inRange: false),
-  ];
+  /// Phones we've heard ANNOUNCE from: board node id -> (user id, public key).
+  final Map<int, (int, Uint8List)> _phones = {};
 
   static const roomLines = [
     'anyone near the sound desk?',
@@ -67,6 +96,12 @@ class DemoWorld {
     'phone at 9%, radio still going strong',
   ];
 
+  static const crewLines = [
+    'crew: setlist change, encore moved up',
+    'crew: meet at the van at 23:30',
+    'crew: who has the spare batteries?',
+  ];
+
   static const dmReplies = [
     'on my way!',
     'got it, see you there',
@@ -76,12 +111,15 @@ class DemoWorld {
   ];
 
   List<DemoPeer> get inRangePeers => peers.where((p) => p.inRange).toList();
+
   DemoPeer? peerOnNode(int nodeId) {
     for (final p in peers) {
       if (p.nodeId == nodeId) return p;
     }
     return null;
   }
+
+  DemoPeer _named(String n) => peers.firstWhere((p) => p.nickname == n);
 
   int randomMsgId() => _rng.nextInt(0xFFFFFFFF) + 1;
 
@@ -97,64 +135,34 @@ class DemoWorld {
     ).encode(),
   );
 
-  /// A random in-range peer says something in #mesh.
+  /// Someone says something: usually in #mesh, sometimes in #crew.
   Future<Frame> chatterFrame() async {
-    final p = inRangePeers[_rng.nextInt(inRangePeers.length)];
-    return _roomFrame(p, roomLines[_rng.nextInt(roomLines.length)]);
+    final crew = _rng.nextDouble() < 0.3;
+    final room = _rooms[crew ? 1 : 0];
+    final p = _named(room.members[_rng.nextInt(room.members.length)]);
+    final lines = crew ? crewLines : roomLines;
+    return _roomFrame(room, p, lines[_rng.nextInt(lines.length)]);
   }
 
   /// What the venue does after our board transmits [sent].
   Future<List<DemoReaction>> reactTo(Frame sent) async {
     switch (sent.type) {
+      case FrameType.announce:
+        final a = AnnouncePayload.decode(sent.payload);
+        _phones[sent.src] = (MeshCrypto.userId(a.publicKey), a.publicKey);
+        return const [];
       case FrameType.dm:
-        final peer = peerOnNode(sent.dst);
-        if (peer == null || !peer.inRange) return const [];
-        final dm = DmPayload.decode(sent.payload);
-        if (dm.toUser != peer.userId) return const [];
-        final plain = await _cipher.open(
-          'dm:${peer.userId}',
-          dm.ciphertext,
-          nonce: dm.nonce,
-          ad: sent.associatedData(),
-        );
-        if (plain == null) return const [];
-        final phoneUser = InnerPlaintext.decode(plain).sender;
-        final mac = await _cipher.ackMac('dm:${peer.userId}', sent.msgId);
-        final reactions = <DemoReaction>[
-          (
-            delay: Duration(milliseconds: 1200 + _rng.nextInt(1400)),
-            frame: Frame(
-              type: FrameType.dmAck,
-              ttl: _rng.nextInt(3),
-              src: peer.nodeId,
-              dst: sent.src,
-              msgId: randomMsgId(),
-              payload: DmAckPayload(
-                toUser: phoneUser,
-                ackedMsgId: sent.msgId,
-                mac: mac,
-              ).encode(),
-            ),
-          ),
-        ];
-        if (_rng.nextDouble() < 0.6) {
-          reactions.add((
-            delay: Duration(milliseconds: 4000 + _rng.nextInt(3000)),
-            frame: await _dmFrame(
-              peer,
-              sent.src,
-              phoneUser,
-              dmReplies[_rng.nextInt(dmReplies.length)],
-            ),
-          ));
-        }
-        return reactions;
+        return _reactToDm(sent);
       case FrameType.roomMsg:
-        if (_rng.nextDouble() >= 0.35) return const [];
+        final tag = RoomMsgPayload.decode(sent.payload).roomTag;
+        final room = _rooms.where((r) => r.tag == tag).firstOrNull;
+        if (room == null || _rng.nextDouble() >= 0.35) return const [];
+        final p = _named(room.members[_rng.nextInt(room.members.length)]);
+        final lines = room.name == crewRoom ? crewLines : roomLines;
         return [
           (
             delay: Duration(milliseconds: 4000 + _rng.nextInt(4000)),
-            frame: await chatterFrame(),
+            frame: await _roomFrame(room, p, lines[_rng.nextInt(lines.length)]),
           ),
         ];
       default:
@@ -162,7 +170,77 @@ class DemoWorld {
     }
   }
 
-  Future<Frame> _roomFrame(DemoPeer p, String text) async {
+  Future<List<DemoReaction>> _reactToDm(Frame sent) async {
+    final peer = peerOnNode(sent.dst);
+    final phone = _phones[sent.src];
+    if (peer == null || !peer.inRange || phone == null) return const [];
+    final (phoneUser, phonePub) = phone;
+    final dm = DmPayload.decode(sent.payload);
+    if (dm.toUser != peer.userId) return const [];
+    final key = await MeshCrypto.dmKey(
+      peer.privateKey,
+      phonePub,
+      peer.userId,
+      phoneUser,
+    );
+    final plain = await MeshCrypto.open(
+      key,
+      dm.nonce,
+      dm.ciphertext,
+      sent.associatedData(),
+    );
+    if (plain == null || InnerPlaintext.decode(plain).sender != phoneUser) {
+      return const [];
+    }
+
+    final mac = await MeshCrypto.ackMac(key, sent.msgId);
+    final reactions = <DemoReaction>[
+      (
+        delay: Duration(milliseconds: 1200 + _rng.nextInt(1400)),
+        frame: Frame(
+          type: FrameType.dmAck,
+          ttl: _rng.nextInt(3),
+          src: peer.nodeId,
+          dst: sent.src,
+          msgId: randomMsgId(),
+          payload: DmAckPayload(
+            toUser: phoneUser,
+            ackedMsgId: sent.msgId,
+            mac: mac,
+          ).encode(),
+        ),
+      ),
+    ];
+    if (_rng.nextDouble() < 0.6) {
+      final text = dmReplies[_rng.nextInt(dmReplies.length)];
+      final inner = _inner(peer, text);
+      final nonce = _nonce();
+      final shell = Frame(
+        type: FrameType.dm,
+        ttl: _rng.nextInt(3),
+        src: peer.nodeId,
+        dst: sent.src,
+        msgId: randomMsgId(),
+        payload: Uint8List(4 + nonceLength + inner.length + macTagLength),
+      );
+      final ct = await MeshCrypto.seal(
+        key,
+        nonce,
+        inner,
+        shell.associatedData(),
+      );
+      reactions.add((
+        delay: Duration(milliseconds: 4000 + _rng.nextInt(3000)),
+        frame: _withPayload(
+          shell,
+          DmPayload(toUser: phoneUser, nonce: nonce, ciphertext: ct).encode(),
+        ),
+      ));
+    }
+    return reactions;
+  }
+
+  Future<Frame> _roomFrame(_DemoRoom room, DemoPeer p, String text) async {
     final inner = _inner(p, text);
     final nonce = _nonce();
     final shell = Frame(
@@ -173,47 +251,15 @@ class DemoWorld {
       msgId: randomMsgId(),
       payload: Uint8List(2 + nonceLength + inner.length + macTagLength),
     );
-    final ct = await _cipher.seal(
-      'room:mesh',
+    final ct = await MeshCrypto.seal(
+      room.key,
+      nonce,
       inner,
-      nonce: nonce,
-      ad: shell.associatedData(),
+      shell.associatedData(),
     );
     return _withPayload(
       shell,
-      RoomMsgPayload(
-        roomTag: meshRoomTag,
-        nonce: nonce,
-        ciphertext: ct,
-      ).encode(),
-    );
-  }
-
-  Future<Frame> _dmFrame(
-    DemoPeer p,
-    int dstNode,
-    int toUser,
-    String text,
-  ) async {
-    final inner = _inner(p, text);
-    final nonce = _nonce();
-    final shell = Frame(
-      type: FrameType.dm,
-      ttl: _rng.nextInt(3),
-      src: p.nodeId,
-      dst: dstNode,
-      msgId: randomMsgId(),
-      payload: Uint8List(4 + nonceLength + inner.length + macTagLength),
-    );
-    final ct = await _cipher.seal(
-      'dm:${p.userId}',
-      inner,
-      nonce: nonce,
-      ad: shell.associatedData(),
-    );
-    return _withPayload(
-      shell,
-      DmPayload(toUser: toUser, nonce: nonce, ciphertext: ct).encode(),
+      RoomMsgPayload(roomTag: room.tag, nonce: nonce, ciphertext: ct).encode(),
     );
   }
 

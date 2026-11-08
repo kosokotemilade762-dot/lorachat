@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../crypto/key_ring.dart';
+import '../../demo/demo_world.dart';
 import '../../demo/fake_node_link.dart';
 import '../../link/node_link.dart';
 import '../../settings/app_settings.dart';
@@ -8,9 +10,10 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/nickname_field.dart';
 import 'gallery_screen.dart';
 
-const appVersion = '0.2.0';
+const appVersion = '0.3.0';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -38,9 +41,10 @@ class SettingsScreen extends StatelessWidget {
       String title,
       VoidCallback? onTap, {
       String? subtitle,
+      bool? enabled,
     }) => ListTile(
       minTileHeight: 60,
-      enabled: onTap != null,
+      enabled: enabled ?? onTap != null,
       leading: Icon(icon, size: AppSizes.icon),
       title: Text(title, style: text.bodyLarge),
       subtitle: subtitle == null
@@ -65,6 +69,20 @@ class SettingsScreen extends StatelessWidget {
             0,
           ),
           child: Text('Settings', style: text.headlineSmall),
+        ),
+        section('You'),
+        action(
+          AppIcons.user,
+          settings.nickname,
+          () => _editNickname(context, settings),
+          subtitle: 'Your nickname · tap to change',
+        ),
+        action(
+          AppIcons.fingerprint,
+          'Your key fingerprint',
+          null,
+          subtitle: context.read<KeyRing>().identity.fingerprintText(),
+          enabled: true,
         ),
         section('Haptics'),
         SwitchListTile(
@@ -112,6 +130,15 @@ class SettingsScreen extends StatelessWidget {
             connected ? demo.simulateIncoming : null,
             subtitle: 'Someone posts in #mesh',
           ),
+          action(
+            AppIcons.lock,
+            'Demo password room',
+            null,
+            subtitle:
+                'Join ${DemoWorld.crewRoom} with password "${DemoWorld.crewPassword}" '
+                'to read Kofi and Mia\'s crew chat',
+            enabled: true,
+          ),
         ],
         section('Design'),
         action(AppIcons.palette, 'Design gallery', () {
@@ -125,10 +152,57 @@ class SettingsScreen extends StatelessWidget {
           'LoRaChat $appVersion',
           null,
           subtitle: demo != null
-              ? 'Demo mode: no real radio, and messages are not encrypted yet.'
+              ? 'Demo mode: simulated board and people. Messages are end-to-end encrypted.'
               : null,
+          enabled: true,
         ),
       ],
     );
+  }
+
+  static Future<void> _editNickname(
+    BuildContext context,
+    AppSettings settings,
+  ) async {
+    final controller = TextEditingController(text: settings.nickname);
+    final text = Theme.of(context).textTheme;
+    Future<void> save(BuildContext sheet) async {
+      if (controller.text.trim().isEmpty) return;
+      Navigator.of(sheet).pop();
+      AppHaptics.selection();
+      await settings.setNickname(controller.text);
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          AppSizes.pagePadding,
+          0,
+          AppSizes.pagePadding,
+          AppSizes.pagePadding + MediaQuery.viewInsetsOf(sheet).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Your nickname', style: text.titleLarge),
+            const SizedBox(height: AppSizes.gapLarge),
+            NicknameField(
+              controller: controller,
+              autofocus: true,
+              onSubmitted: (_) => save(sheet),
+            ),
+            const SizedBox(height: AppSizes.gapLarge),
+            FilledButton(
+              onPressed: () => save(sheet),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
   }
 }

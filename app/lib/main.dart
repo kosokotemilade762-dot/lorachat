@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,49 +8,115 @@ import 'app.dart';
 import 'chat/chat_service.dart';
 import 'chat/chat_store.dart';
 import 'chat/models.dart';
-import 'chat/payload_cipher.dart';
+import 'crypto/identity.dart';
+import 'crypto/key_ring.dart';
+import 'crypto/mesh_cipher.dart';
 import 'demo/demo_world.dart';
 import 'demo/fake_node_link.dart';
 import 'link/node_link.dart';
 import 'settings/app_settings.dart';
+import 'storage/chat_repository.dart';
+import 'storage/secret_store.dart';
+import 'storage/sqlite_chat_repository.dart';
+import 'theme/app_colors.dart';
 import 'theme/app_haptics.dart';
 
-/// #mesh room tag in demo mode. The real tag comes from the room key (PLAN.md §7.3).
-const demoMeshRoomTag = 0x6D73;
+/// Everything the app needs, created once at startup.
+class AppServices {
+  AppServices({
+    required this.link,
+    required this.store,
+    required this.service,
+    required this.settings,
+    required this.keys,
+  });
+  final NodeLink link;
+  final ChatStore store;
+  final ChatService service;
+  final AppSettings settings;
+  final KeyRing keys;
 
-/// Builds the app's object graph. Demo mode only until the BLE link lands (Phase 4).
-Widget buildApp({NodeLink? link, ChatStore? store, Duration? ackTimeout}) {
-  final nodeLink =
-      link ?? FakeNodeLink(world: DemoWorld(meshRoomTag: demoMeshRoomTag));
-  final chatStore =
-      store ??
-      ChatStore(
-        me: LocalUser(
-          userId: Random.secure().nextInt(0xFFFFFFFF) + 1,
-          nickname: 'You',
-        ),
-      );
+  void dispose() {
+    service.dispose();
+    link.dispose();
+  }
+}
+
+/// Builds the services. On the phone: secure storage + SQLite.
+/// In the web preview: memory only (fresh identity per page load; DECISIONS #28).
+/// Tests pass memory stores and their own link.
+Future<AppServices> createServices({
+  NodeLink? link,
+  ChatRepository? repo,
+  SecretStore? secrets,
+  Duration ackTimeout = const Duration(seconds: 12),
+  Random? random,
+}) async {
+  final secretStore =
+      secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
+  final chatRepo =
+      repo ??
+      (kIsWeb ? MemoryChatRepository() : await SqliteChatRepository.open());
+
+  final identity = await IdentityStore(secretStore)
+      .loadOrCreate(random: random);
+  final data = await chatRepo.load();
+  final store = ChatStore(
+    me: LocalUser(
+      userId: identity.userId,
+      nickname: data.settings['nickname'] ?? '',
+    ),
+    repo: chatRepo,
+  )..hydrate(data);
+
+  final keys = KeyRing(identity, secretStore);
+  await keys.loadRooms(
+    store.allConversations
+        .where((c) => c.kind == ConversationKind.room)
+        .map((c) => c.title),
+  );
+
+  // Demo mode only until the BLE link lands (Phase 4).
+  final nodeLink = link ?? FakeNodeLink(world: await DemoWorld.create());
   final service = ChatService(
     link: nodeLink,
-    store: chatStore,
-    // The demo cipher is only ever paired with the demo board (DECISIONS #19).
-    cipher: const InsecureDemoCipher(),
-    meshRoomTag: demoMeshRoomTag,
-    ackTimeout: ackTimeout ?? const Duration(seconds: 12),
+    store: store,
+    cipher: MeshCipher(
+      keys,
+      peerPublicKey: (uid) => store.peer(uid)?.publicKey,
+    ),
+    keys: keys,
+    ackTimeout: ackTimeout,
+    random: random,
   );
-  return MultiProvider(
-    providers: [
-      ChangeNotifierProvider<NodeLink>.value(value: nodeLink),
-      ChangeNotifierProvider<ChatStore>.value(value: chatStore),
-      Provider<ChatService>.value(value: service),
-      ChangeNotifierProvider(create: (_) => AppSettings()),
-    ],
-    child: const LoRaChatApp(),
+  await service.ensureMeshRoom();
+
+  final settings = AppSettings(repo: chatRepo, store: store, service: service)
+    ..load(data.settings);
+  return AppServices(
+    link: nodeLink,
+    store: store,
+    service: service,
+    settings: settings,
+    keys: keys,
   );
 }
 
+Widget buildApp(AppServices s) => MultiProvider(
+  providers: [
+    ChangeNotifierProvider<NodeLink>.value(value: s.link),
+    ChangeNotifierProvider<ChatStore>.value(value: s.store),
+    Provider<ChatService>.value(value: s.service),
+    Provider<KeyRing>.value(value: s.keys),
+    ChangeNotifierProvider<AppSettings>.value(value: s.settings),
+  ],
+  child: const LoRaChatApp(),
+);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
+  runApp(const ColoredBox(color: AppColors.background));
   await AppHaptics.init();
-  runApp(buildApp());
+  runApp(buildApp(await createServices()));
 }

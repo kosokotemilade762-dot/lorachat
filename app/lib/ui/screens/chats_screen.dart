@@ -9,6 +9,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
+import '../conversation_labels.dart';
 import '../format.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
@@ -108,10 +109,12 @@ class _ConversationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = conversation;
-    final last = c.last!;
+    final last = c.last; // null for a freshly joined, empty room
     final text = Theme.of(context).textTheme;
     final reduced = AppMotion.reduced(context);
-    final preview = last.outgoing
+    final preview = last == null
+        ? conversationSubtitle(c)
+        : last.outgoing
         ? 'You: ${last.text}'
         : (c.kind == ConversationKind.room
               ? '${last.senderName}: ${last.text}'
@@ -142,7 +145,7 @@ class _ConversationTile extends StatelessWidget {
             radius: 24,
             backgroundColor: AppColors.surfaceRaised,
             child: Icon(
-              c.kind == ConversationKind.room ? AppIcons.room : AppIcons.user,
+              conversationIcon(c),
               size: AppSizes.icon,
               color: AppColors.accent,
             ),
@@ -159,7 +162,7 @@ class _ConversationTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                formatTime(last.at),
+                last == null ? '' : formatTime(last.at),
                 style: text.labelMedium?.copyWith(
                   color: AppColors.textSecondary,
                 ),

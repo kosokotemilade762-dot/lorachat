@@ -10,6 +10,8 @@ class LocalUser {
   const LocalUser({required this.userId, required this.nickname});
   final int userId;
   final String nickname;
+
+  LocalUser withNickname(String n) => LocalUser(userId: userId, nickname: n);
 }
 
 class Peer {
@@ -27,6 +29,15 @@ class Peer {
   final Uint8List publicKey;
   DateTime lastSeen;
   int? rssi;
+
+  Peer copy() => Peer(
+    userId: userId,
+    nickname: nickname,
+    nodeId: nodeId,
+    publicKey: publicKey,
+    lastSeen: lastSeen,
+    rssi: rssi,
+  );
 }
 
 class ChatMessage {
@@ -48,6 +59,17 @@ class ChatMessage {
   final String senderName;
   DeliveryStatus status;
   final int? rssi;
+
+  ChatMessage copy() => ChatMessage(
+    msgId: msgId,
+    text: text,
+    outgoing: outgoing,
+    at: at,
+    senderUserId: senderUserId,
+    senderName: senderName,
+    status: status,
+    rssi: rssi,
+  );
 }
 
 class Conversation {
@@ -55,6 +77,8 @@ class Conversation {
     required this.id,
     required this.title,
     required int this.roomTag,
+    this.joined = false,
+    this.protectedRoom = false,
   }) : kind = ConversationKind.room,
        peerUserId = null;
   Conversation.direct({
@@ -62,7 +86,9 @@ class Conversation {
     required this.title,
     required int this.peerUserId,
   }) : kind = ConversationKind.direct,
-       roomTag = null;
+       roomTag = null,
+       joined = false,
+       protectedRoom = false;
 
   final String id;
   final ConversationKind kind;
@@ -71,6 +97,27 @@ class Conversation {
   final int? peerUserId;
   final List<ChatMessage> messages = [];
   int unread = 0;
+
+  /// Rooms the user joined explicitly stay listed even when empty.
+  /// #mesh is joined automatically and is only listed once it has messages.
+  bool joined;
+
+  /// True for rooms with a password (only people who know it can read them).
+  final bool protectedRoom;
+
+  Conversation copyWithoutMessages() {
+    final c = kind == ConversationKind.room
+        ? Conversation.room(
+            id: id,
+            title: title,
+            roomTag: roomTag!,
+            joined: joined,
+            protectedRoom: protectedRoom,
+          )
+        : Conversation.direct(id: id, title: title, peerUserId: peerUserId!);
+    c.unread = unread;
+    return c;
+  }
 
   ChatMessage? get last => messages.isEmpty ? null : messages.last;
 }

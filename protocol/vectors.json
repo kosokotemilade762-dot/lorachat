@@ -635,5 +635,90 @@
         "error": "INVALID"
       }
     ]
+  },
+  "crypto": {
+    "argon2id": {
+      "memory_kib": 19456,
+      "iterations": 2,
+      "parallelism": 1,
+      "length": 32
+    },
+    "room_name_regex": "^#[a-z0-9][a-z0-9_-]{0,23}$",
+    "rooms": [
+      {
+        "name_input": "#mesh",
+        "name": "#mesh",
+        "password": "",
+        "salt_hex": "9416bca604e7d7b5c067e6f4fd80eff6c3e99ae8cb5018344c8e50be5fb77c94",
+        "key_hex": "9dc238831a0649f28f7d10e4b464387f7b47e03fd39892fe65da1a1bce9f90e7",
+        "room_tag": 47894
+      },
+      {
+        "name_input": "Crew",
+        "name": "#crew",
+        "password": "backstage",
+        "salt_hex": "7e46ba63a3bad0b2baa7a9c5dad0f52b90ab8e241d931daf9cc59c852ebb6632",
+        "key_hex": "5c26a857b1a1e325cfd1940572d1d6ad8f9304d665a5185e77ebfda54c1d0ce0",
+        "room_tag": 2027
+      },
+      {
+        "name_input": "  #Stage-Left_2 ",
+        "name": "#stage-left_2",
+        "password": "pässwörd 🎸",
+        "salt_hex": "63265949b30055e365a2431ba75561b10da4a60769fcf531bc7bc55150dd15d2",
+        "key_hex": "eef4482cd265d67e60922d0147102b2449f3cb89d9ff701de72a1c7e70b7e408",
+        "room_tag": 35374
+      }
+    ],
+    "invalid_room_names": [
+      "",
+      "#",
+      "#-abc",
+      "#_abc",
+      "#has space",
+      "#aaaaaaaaaaaaaaaaaaaaaaaaa",
+      "#ümlaut",
+      "##x"
+    ],
+    "identities": [
+      {
+        "name": "alice",
+        "private_hex": "355e2ac9be73e5c9e620808d0043fc94b3082b8842350e35de0fff99ff47958b",
+        "public_hex": "9af88f2ffc605089c73596335287cb7a1b961e7e1474748b25961ce06b03e12b",
+        "user_id": 3885468161,
+        "fingerprint_hex": "e7978a0125809ee353f1d17dbe4f7d1cc7e7dc285ca9063f14c83a534441146d"
+      },
+      {
+        "name": "bob",
+        "private_hex": "f84dedabafa78143654f7d4a341d9c63db170284ec71c518bcc9f51d7c416d3f",
+        "public_hex": "b13da9aa1e82992d705b0412fd1e95e4d48923a0d904658066e7ef227f48702d",
+        "user_id": 354448957,
+        "fingerprint_hex": "1520763d0d1e6e583bd706339d76e9fef53b4966390937c35f89141f7722c072"
+      }
+    ],
+    "dm": {
+      "shared_hex": "84cd68d8f28ca82b12c0c37f6e4c69943c06dcbe28acde5aa3bca2436e3d347c",
+      "dm_key_hex": "4c7f6cfb42f2e22faa834b17c8df7356460c4deabe12dc22ef4551628a887df1"
+    },
+    "room_message": {
+      "room": "#crew",
+      "password": "backstage",
+      "nonce_hex": "bb52e1408988fd01a39e66a1",
+      "inner_hex": "e7978a01690e88006d65657420617420746865206c65667420626172",
+      "ciphertext_hex": "c204db21581d53d4e4c813e79374672d0d10309aa4ebd07af31cea167425bc02f44daaa452f256769ca2dea9",
+      "frame_hex": "12202e11ffff0a0b0c0d3a07ebbb52e1408988fd01a39e66a1c204db21581d53d4e4c813e79374672d0d10309aa4ebd07af31cea167425bc02f44daaa452f256769ca2dea9455d"
+    },
+    "dm_message": {
+      "from": "alice",
+      "to": "bob",
+      "nonce_hex": "ac5cbc56aff30e70f479c1af",
+      "inner_hex": "e7978a01690e886477686572652061726520796f753f20f09f8ea4",
+      "ciphertext_hex": "8beb0e46b7d7f3fde10b931c7817a9afd87bd565c8b14cde2c569096589da1bc2bee7df25bb63beb201005",
+      "frame_hex": "13302e115a0c112233443b1520763dac5cbc56aff30e70f479c1af8beb0e46b7d7f3fde10b931c7817a9afd87bd565c8b14cde2c569096589da1bc2bee7df25bb63beb20100580f3"
+    },
+    "dm_ack": {
+      "acked_msg_id": 287454020,
+      "mac_hex": "0b9cd96e9e07655f"
+    }
   }
 }

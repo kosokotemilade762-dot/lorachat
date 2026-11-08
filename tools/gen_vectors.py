@@ -4,6 +4,7 @@
 This file is a small, independent reference implementation of protocol/PROTOCOL.md.
 The C++ (mesh_core) and Dart (app) codecs must both agree with it.
 
+Needs: pip install cryptography argon2-cffi   (crypto vectors only)
 Usage:  python3 tools/gen_vectors.py            # rewrite protocol/vectors.json
         python3 tools/gen_vectors.py --check    # exit 1 if the file is out of date (CI)
 """
@@ -301,6 +302,127 @@ def ble_vectors():
     return {"valid": valid, "invalid": invalid}
 
 
+# ---------------------------------------------------------------- crypto (PROTOCOL.md §5)
+# Uses OpenSSL (python `cryptography`) and reference Argon2 (`argon2-cffi`), independent
+# of the Dart implementation.  pip install cryptography argon2-cffi
+
+ROOM_NAME_RE = r"^#[a-z0-9][a-z0-9_-]{0,23}$"
+ARGON2 = {"memory_kib": 19456, "iterations": 2, "parallelism": 1, "length": 32}
+
+
+def normalize_room(name: str):
+    import re
+    n = name.strip().lower()
+    if not n.startswith("#"):
+        n = "#" + n
+    return n if re.match(ROOM_NAME_RE, n) else None
+
+
+def room_key(name: str, password: str) -> bytes:
+    from argon2.low_level import Type, hash_secret_raw
+    salt = hashlib.sha256(b"lorachat-room-v1:" + name.encode()).digest()
+    return hash_secret_raw(password.encode("utf-8"), salt, time_cost=ARGON2["iterations"],
+                           memory_cost=ARGON2["memory_kib"], parallelism=ARGON2["parallelism"],
+                           hash_len=ARGON2["length"], type=Type.ID, version=19)
+
+
+def room_tag(key: bytes) -> int:
+    return int.from_bytes(hashlib.sha256(key).digest()[:2], "big")
+
+
+def x25519_pub(priv: bytes) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    k = X25519PrivateKey.from_private_bytes(priv)
+    return k.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+def x25519_shared(priv: bytes, pub: bytes) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+    return X25519PrivateKey.from_private_bytes(priv).exchange(X25519PublicKey.from_public_bytes(pub))
+
+
+def dm_key(shared: bytes, uid_a: int, uid_b: int) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    lo, hi = sorted((uid_a, uid_b))
+    info = lo.to_bytes(4, "big") + hi.to_bytes(4, "big")
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=b"lorachat-dm-v1", info=info).derive(shared)
+
+
+def aead_seal(key: bytes, nonce: bytes, plaintext: bytes, ad: bytes) -> bytes:
+    from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+    return ChaCha20Poly1305(key).encrypt(nonce, plaintext, ad)
+
+
+def ack_mac(key: bytes, acked: int) -> bytes:
+    import hmac
+    return hmac.new(key, b"ack" + acked.to_bytes(4, "big"), hashlib.sha256).digest()[:8]
+
+
+def associated_data(frame_bytes: bytes) -> bytes:
+    return frame_bytes[0:1] + frame_bytes[2:11]
+
+
+def sealed_frame(type_, ttl, src, dst, msg_id, key, nonce, inner_pt, prefix: bytes):
+    """Builds header first (len known), then encrypts with AD from that header."""
+    payload_len = len(prefix) + 12 + len(inner_pt) + 16
+    shell = frame(type_, ttl, src, dst, msg_id, bytes(payload_len))
+    ct = aead_seal(key, nonce, inner_pt, associated_data(shell))
+    return frame(type_, ttl, src, dst, msg_id, prefix + nonce + ct), ct
+
+
+def crypto_vectors():
+    rooms = []
+    for raw_name, password in [("#mesh", ""), ("Crew", "backstage"),
+                               ("  #Stage-Left_2 ", "pässwörd 🎸")]:
+        name = normalize_room(raw_name)
+        key = room_key(name, password)
+        rooms.append({"name_input": raw_name, "name": name, "password": password,
+                      "salt_hex": hashlib.sha256(b"lorachat-room-v1:" + name.encode()).hexdigest(),
+                      "key_hex": key.hex(), "room_tag": room_tag(key)})
+    invalid_names = ["", "#", "#-abc", "#_abc", "#has space", "#" + "a" * 25, "#ümlaut", "##x"]
+
+    alice_priv, bob_priv = det_bytes("x25519-alice", 32), det_bytes("x25519-bob", 32)
+    alice_pub, bob_pub = x25519_pub(alice_priv), x25519_pub(bob_priv)
+    uid_a, uid_b = user_id(alice_pub), user_id(bob_pub)
+    shared = x25519_shared(alice_priv, bob_pub)
+    assert shared == x25519_shared(bob_priv, alice_pub)
+    k_ab = dm_key(shared, uid_a, uid_b)
+    identities = [
+        {"name": n, "private_hex": pr.hex(), "public_hex": pu.hex(), "user_id": user_id(pu),
+         "fingerprint_hex": hashlib.sha256(pu).hexdigest()}
+        for n, pr, pu in [("alice", alice_priv, alice_pub), ("bob", bob_priv, bob_pub)]
+    ]
+
+    crew = room_key("#crew", "backstage")
+    room_nonce = det_bytes("room-nonce", 12)
+    room_inner = inner(uid_a, 1762560000, "meet at the left bar")
+    room_frame, room_ct = sealed_frame(TYPES["ROOM_MSG"], 2, 0x2E11, BROADCAST, 0x0A0B0C0D, crew,
+                                       room_nonce, room_inner, room_tag(crew).to_bytes(2, "big"))
+
+    dm_nonce = det_bytes("dm-nonce", 12)
+    dm_inner = inner(uid_a, 1762560100, "where are you? 🎤")
+    dm_frame, dm_ct = sealed_frame(TYPES["DM"], 3, 0x2E11, 0x5A0C, 0x11223344, k_ab, dm_nonce,
+                                   dm_inner, uid_b.to_bytes(4, "big"))
+
+    return {
+        "argon2id": ARGON2,
+        "room_name_regex": ROOM_NAME_RE,
+        "rooms": rooms,
+        "invalid_room_names": invalid_names,
+        "identities": identities,
+        "dm": {"shared_hex": shared.hex(), "dm_key_hex": k_ab.hex()},
+        "room_message": {"room": "#crew", "password": "backstage", "nonce_hex": room_nonce.hex(),
+                         "inner_hex": room_inner.hex(), "ciphertext_hex": room_ct.hex(),
+                         "frame_hex": room_frame.hex()},
+        "dm_message": {"from": "alice", "to": "bob", "nonce_hex": dm_nonce.hex(),
+                       "inner_hex": dm_inner.hex(), "ciphertext_hex": dm_ct.hex(),
+                       "frame_hex": dm_frame.hex()},
+        "dm_ack": {"acked_msg_id": 0x11223344, "mac_hex": ack_mac(k_ab, 0x11223344).hex()},
+    }
+
+
 def build():
     return {
         "_comment": "GENERATED by tools/gen_vectors.py — do not edit by hand. Spec: protocol/PROTOCOL.md",
@@ -315,6 +437,7 @@ def build():
         "frames": frame_vectors(),
         "ble": ble_vectors(),
         "payloads": payload_vectors(),
+        "crypto": crypto_vectors(),
     }
 
 

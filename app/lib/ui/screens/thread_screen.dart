@@ -8,6 +8,7 @@ import '../../link/node_link.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../conversation_labels.dart';
 import '../widgets/composer.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
@@ -56,7 +57,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final store = context.watch<ChatStore>();
     final link = context.watch<NodeLink>();
     final service = context.read<ChatService>();
-    final conv = store.conversation(widget.conversationId)!;
+    final conv = store.conversation(widget.conversationId);
+    if (conv == null) return const SizedBox.shrink(); // just left this room
     final text = Theme.of(context).textTheme;
     final isRoom = conv.kind == ConversationKind.room;
     if (conv.unread > 0) {
@@ -89,7 +91,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     ),
                   ),
                   Icon(
-                    isRoom ? AppIcons.room : AppIcons.user,
+                    conversationIcon(conv),
                     size: AppSizes.icon,
                     color: AppColors.accent,
                   ),
@@ -104,7 +106,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          isRoom ? 'Room · everyone nearby' : 'Direct message',
+                          conversationSubtitle(conv),
+                          overflow: TextOverflow.ellipsis,
                           style: text.labelMedium?.copyWith(
                             color: AppColors.textSecondary,
                           ),
@@ -112,6 +115,21 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       ],
                     ),
                   ),
+                  if (isRoom && conv.id != ChatService.meshRoomId)
+                    IconButton(
+                      tooltip: 'Leave room',
+                      onPressed: () =>
+                          _confirmLeave(context, conv.id, conv.title),
+                      constraints: const BoxConstraints.tightFor(
+                        width: AppSizes.minTapTarget,
+                        height: AppSizes.minTapTarget,
+                      ),
+                      icon: Icon(
+                        AppIcons.leave,
+                        size: AppSizes.icon,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -161,5 +179,41 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmLeave(
+    BuildContext context,
+    String id,
+    String name,
+  ) async {
+    final service = context.read<ChatService>();
+    final nav = Navigator.of(context);
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: AppColors.surfaceRaised,
+        title: Text('Leave $name?'),
+        content: const Text(
+          'This deletes the room\'s messages from this phone and forgets its key. '
+          'You can join again with the password.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(d).pop(false),
+            child: const Text('Stay'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(d).pop(true),
+            child: const Text(
+              'Leave',
+              style: TextStyle(color: AppColors.error),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (leave != true) return;
+    nav.pop();
+    await service.leaveRoom(id);
   }
 }

@@ -38,6 +38,13 @@ abstract final class PhosphorLight {
   static const cellSignalMedium = IconData(0xe148, fontFamily: _family);
   static const cellSignalLow = IconData(0xe146, fontFamily: _family);
   static const cellSignalNone = IconData(0xe14a, fontFamily: _family);
+  static const lockSimple = IconData(0xe308, fontFamily: _family);
+  static const signOut = IconData(0xe42a, fontFamily: _family);
+  static const fingerprint = IconData(0xe23e, fontFamily: _family);
+  static const pencilSimple = IconData(0xe3b4, fontFamily: _family);
+  static const globe = IconData(0xe288, fontFamily: _family);
+  static const eye = IconData(0xe220, fontFamily: _family);
+  static const eyeSlash = IconData(0xe224, fontFamily: _family);
 }
 
 abstract final class PhosphorFill {
@@ -75,4 +82,11 @@ abstract final class PhosphorFill {
   static const cellSignalMedium = IconData(0xe148, fontFamily: _family);
   static const cellSignalLow = IconData(0xe146, fontFamily: _family);
   static const cellSignalNone = IconData(0xe14a, fontFamily: _family);
+  static const lockSimple = IconData(0xe308, fontFamily: _family);
+  static const signOut = IconData(0xe42a, fontFamily: _family);
+  static const fingerprint = IconData(0xe23e, fontFamily: _family);
+  static const pencilSimple = IconData(0xe3b4, fontFamily: _family);
+  static const globe = IconData(0xe288, fontFamily: _family);
+  static const eye = IconData(0xe220, fontFamily: _family);
+  static const eyeSlash = IconData(0xe224, fontFamily: _family);
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../storage/chat_repository.dart';
 import 'models.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
@@ -13,29 +14,81 @@ class ChatEvent {
   final String conversationId;
 }
 
-/// In-memory chat state. Persistence (sqflite, behind this same API) comes in
-/// Phase 5; the web preview keeps the in-memory version (DECISIONS #20).
+/// Chat state for the UI. Every change is written through to [repo]
+/// (SQLite on the phone, in-memory in the web preview and tests).
 class ChatStore extends ChangeNotifier {
-  ChatStore({required this.me});
+  ChatStore({required this._me, ChatRepository? repo})
+    : repo = repo ?? MemoryChatRepository();
 
-  final LocalUser me;
+  final ChatRepository repo;
+  LocalUser _me;
   final Map<String, Conversation> _conversations = {};
   final Map<int, Peer> _peers = {};
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;
+  Future<void> _writes = Future.value();
+
+  LocalUser get me => _me;
 
   /// Conversation currently open on screen (its messages count as read).
   String? openConversationId;
 
   Stream<ChatEvent> get events => _events.stream;
 
-  /// Conversations with at least one message, newest activity first.
+  /// Resolves when all pending database writes are done (used by tests).
+  Future<void> flush() => _writes;
+
+  /// Writes run one after another, in order; a failed write doesn't block later ones.
+  void _persist(Future<void> Function() write) {
+    _writes = _writes.then((_) => write()).catchError((Object e) {
+      debugPrint('ChatStore: write failed: $e');
+    });
+  }
+
+  /// Loads saved state at startup. Messages that were still in flight when the
+  /// app closed can't complete any more, so they become [DeliveryStatus.failed].
+  void hydrate(StoredData data) {
+    for (final p in data.peers) {
+      _peers[p.userId] = p;
+    }
+    for (final c in data.conversations) {
+      for (final m in c.messages) {
+        final stuck =
+            m.outgoing &&
+            (m.status == DeliveryStatus.queued ||
+                (m.status == DeliveryStatus.transmitted &&
+                    c.kind == ConversationKind.direct));
+        if (stuck) {
+          m.status = DeliveryStatus.failed;
+          _persist(() => repo.upsertMessage(c.id, m));
+        }
+        if (m.outgoing && m.status != DeliveryStatus.failed) {
+          _hadFirstSuccess = true;
+        }
+      }
+      _conversations[c.id] = c;
+    }
+    notifyListeners();
+  }
+
+  void setNickname(String nickname) {
+    _me = _me.withNickname(nickname);
+    notifyListeners();
+  }
+
+  /// Conversations shown in the Chats list, newest activity first:
+  /// any with messages, plus rooms the user joined explicitly.
   List<Conversation> get activeConversations {
     final list =
-        _conversations.values.where((c) => c.messages.isNotEmpty).toList()
-          ..sort((a, b) => b.last!.at.compareTo(a.last!.at));
+        _conversations.values
+            .where((c) => c.messages.isNotEmpty || c.joined)
+            .toList()
+          ..sort((a, b) => _lastActivity(b).compareTo(_lastActivity(a)));
     return list;
   }
+
+  static DateTime _lastActivity(Conversation c) =>
+      c.last?.at ?? DateTime.fromMillisecondsSinceEpoch(0);
 
   Conversation? conversation(String id) => _conversations[id];
   Iterable<Conversation> get allConversations => _conversations.values;
@@ -44,41 +97,87 @@ class ChatStore extends ChangeNotifier {
       _peers.values.toList()..sort((a, b) => a.nickname.compareTo(b.nickname));
   Peer? peer(int userId) => _peers[userId];
 
-  Conversation ensureRoom(String id, String title, int roomTag) =>
-      _conversations.putIfAbsent(
-        id,
-        () => Conversation.room(id: id, title: title, roomTag: roomTag),
-      );
+  Conversation ensureRoom(
+    String id,
+    String title,
+    int roomTag, {
+    bool joined = false,
+    bool protectedRoom = false,
+  }) {
+    final existing = _conversations[id];
+    if (existing != null) {
+      if (joined && !existing.joined) {
+        existing.joined = true;
+        _persist(() => repo.upsertConversation(existing));
+        notifyListeners();
+      }
+      return existing;
+    }
+    final c = Conversation.room(
+      id: id,
+      title: title,
+      roomTag: roomTag,
+      joined: joined,
+      protectedRoom: protectedRoom,
+    );
+    _conversations[id] = c;
+    _persist(() => repo.upsertConversation(c));
+    notifyListeners();
+    return c;
+  }
 
-  Conversation ensureDirect(Peer p) => _conversations.putIfAbsent(
-    'dm:${p.userId}',
-    () => Conversation.direct(
-      id: 'dm:${p.userId}',
+  void removeConversation(String id) {
+    if (_conversations.remove(id) == null) return;
+    _persist(() => repo.deleteConversation(id));
+    notifyListeners();
+  }
+
+  Conversation ensureDirect(Peer p) {
+    final id = 'dm:${p.userId}';
+    final existing = _conversations[id];
+    if (existing != null) return existing;
+    final c = Conversation.direct(
+      id: id,
       title: p.nickname,
       peerUserId: p.userId,
-    ),
-  );
+    );
+    _conversations[id] = c;
+    _persist(() => repo.upsertConversation(c));
+    return c;
+  }
 
   void upsertPeer(Peer p) {
     final existing = _peers[p.userId];
+    final Peer saved;
     if (existing == null) {
       _peers[p.userId] = p;
+      saved = p;
     } else {
       existing
         ..nickname = p.nickname
         ..nodeId = p.nodeId
         ..lastSeen = p.lastSeen
         ..rssi = p.rssi ?? existing.rssi;
-      _conversations['dm:${p.userId}']?.title = p.nickname;
+      saved = existing;
+      final dm = _conversations['dm:${p.userId}'];
+      if (dm != null && dm.title != p.nickname) {
+        dm.title = p.nickname;
+        _persist(() => repo.upsertConversation(dm));
+      }
     }
+    _persist(() => repo.upsertPeer(saved));
     notifyListeners();
   }
 
   void addMessage(String conversationId, ChatMessage m) {
     final c = _conversations[conversationId]!;
     c.messages.add(m);
+    _persist(() => repo.upsertMessage(c.id, m));
     if (!m.outgoing) {
-      if (openConversationId != conversationId) c.unread++;
+      if (openConversationId != conversationId) {
+        c.unread++;
+        _persist(() => repo.upsertConversation(c));
+      }
       _events.add(ChatEvent(ChatEventKind.incoming, conversationId));
     }
     notifyListeners();
@@ -88,6 +187,7 @@ class ChatStore extends ChangeNotifier {
     final c = _conversations[conversationId];
     if (c == null || c.unread == 0) return;
     c.unread = 0;
+    _persist(() => repo.upsertConversation(c));
     notifyListeners();
   }
 
@@ -109,6 +209,7 @@ class ChatStore extends ChangeNotifier {
     // Never move backwards (e.g. a late TX_DONE after the ACK).
     if (m.status == DeliveryStatus.delivered) return;
     m.status = status;
+    _persist(() => repo.upsertMessage(c.id, m));
     if (status == DeliveryStatus.delivered) {
       _events.add(ChatEvent(ChatEventKind.delivered, c.id));
     }
@@ -127,9 +228,13 @@ class ChatStore extends ChangeNotifier {
   }
 
   void removeMessage(String conversationId, int msgId) {
-    _conversations[conversationId]?.messages.removeWhere(
-      (m) => m.msgId == msgId,
-    );
+    final c = _conversations[conversationId];
+    if (c == null) return;
+    final gone = c.messages.where((m) => m.msgId == msgId).toList();
+    c.messages.removeWhere((m) => m.msgId == msgId);
+    for (final m in gone) {
+      _persist(() => repo.deleteMessage(c.id, m));
+    }
     notifyListeners();
   }
 

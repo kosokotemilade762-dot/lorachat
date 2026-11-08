@@ -128,7 +128,11 @@ class _AppShellState extends State<AppShell> {
                       fillColor: AppColors.background,
                       child: child,
                     ),
-                child: KeyedSubtree(key: ValueKey(_tab), child: body),
+                // Own Material so list-row ripples show above the transition's fill.
+                child: KeyedSubtree(
+                  key: ValueKey(_tab),
+                  child: Material(type: MaterialType.transparency, child: body),
+                ),
               ),
             ),
           ],

@@ -11,6 +11,7 @@ import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import 'join_room_sheet.dart';
 import 'thread_screen.dart';
 
 /// Pick #mesh or a nearby person, then open the thread.
@@ -77,6 +78,25 @@ class _NewMessageSheet extends StatelessWidget {
                 ),
               ),
               onTap: () => _open(context, ChatService.meshRoomId),
+            ),
+            ListTile(
+              minTileHeight: 64,
+              leading: Icon(
+                AppIcons.lock,
+                size: AppSizes.icon,
+                color: AppColors.accent,
+              ),
+              title: Text('Join or create a room', style: text.titleMedium),
+              subtitle: Text(
+                'Private rooms need a password',
+                style: text.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                showJoinRoomSheet(context);
+              },
             ),
             const Divider(),
             Padding(
