@@ -9,7 +9,12 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 1 — Repo + CI** (Phase 0 hardware bring-up is run by the owner in parallel)
+**Phase 1 — Repo + CI: done in CI (2026-11-08).**
+
+Still pending:
+- The owner's hardware tests for Phase 0 and Phase 1 (no board available right now).
+- The two signing secrets. The key is in `~/lorachat-signing/`, outside the repo, and the
+  owner has to log in with `gh` before the secrets can be set.
 
 ## Hardware facts (do not change)
 
