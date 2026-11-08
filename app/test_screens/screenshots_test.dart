@@ -1,0 +1,137 @@
+// Renders key screens to PNG for design review (not run in CI).
+//   flutter test test_screens --dart-define=SHOTS=/some/dir
+import 'dart:io';
+import 'dart:math';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/chat/chat_store.dart';
+import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/demo/demo_world.dart';
+import 'package:lorachat/demo/fake_node_link.dart';
+import 'package:lorachat/main.dart';
+import 'package:lorachat/theme/app_theme.dart';
+import 'package:lorachat/ui/screens/gallery_screen.dart';
+
+const outDir = String.fromEnvironment('SHOTS');
+
+Future<void> loadFonts() async {
+  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ??
+      '${Platform.environment['HOME']}/flutter';
+  final roboto = FontLoader('Roboto');
+  for (final w in ['Regular', 'Medium', 'Bold']) {
+    final f = File('$flutterRoot/bin/cache/artifacts/material_fonts/Roboto-$w.ttf');
+    roboto.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+  }
+  await roboto.load();
+  for (final (family, file) in [
+    ('PhosphorLight', 'Phosphor-Light.ttf'),
+    ('PhosphorFill', 'Phosphor-Fill.ttf'),
+  ]) {
+    final l = FontLoader(family)
+      ..addFont(Future.value(
+          ByteData.sublistView(File('assets/fonts/phosphor/$file').readAsBytesSync())));
+    await l.load();
+  }
+}
+
+Future<void> shot(WidgetTester tester, String name) async {
+  await tester.runAsync(() async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+    final image = await boundary.toImage(pixelRatio: 1.5);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('$outDir/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+  });
+}
+
+Widget framed(Widget child) => RepaintBoundary(key: const Key('shot'), child: child);
+
+void main() {
+  setUpAll(loadFonts);
+
+  testWidgets('screens', (tester) async {
+    if (outDir.isEmpty) return;
+    tester.view.physicalSize = const Size(412 * 2, 860 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+
+    final link = FakeNodeLink(
+      world: DemoWorld(meshRoomTag: demoMeshRoomTag, random: Random(5)),
+      random: Random(6),
+      timings: const DemoTimings(chatterMin: Duration(seconds: 6), chatterJitterMs: 2000),
+    );
+    final store = ChatStore(me: const LocalUser(userId: 0x0BADCAFE, nickname: 'You'));
+    await tester.pumpWidget(framed(buildApp(link: link, store: store, ackTimeout: const Duration(seconds: 6))));
+    await tester.pump();
+    await shot(tester, '01_no_board');
+
+    await tester.tap(find.text('Pair board'));
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    await tester.tap(find.text('Pair board'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shot(tester, '02_scanning');
+
+    await tester.tap(find.text('LoRaChat-1A2B'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 1));
+    await shot(tester, '03_board_connected');
+
+    // Let peers chatter, then DM Ada and Sam (out of range).
+    await tester.pump(const Duration(seconds: 20));
+    final service = store;
+    final ada = service.peers.firstWhere((p) => p.nickname == 'Ada');
+    final sam = service.peers.firstWhere((p) => p.nickname == 'Sam');
+    store.ensureDirect(ada);
+    store.ensureDirect(sam);
+
+    await tester.tap(find.text('Chats'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await shot(tester, '04_chats_list');
+
+    await tester.tap(find.text('#mesh'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'meet at the left bar after this song');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Send'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await shot(tester, '05_thread_queued');
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 150)); // mid-ripple + celebration
+    await shot(tester, '06_thread_transmitted_celebration');
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    await shot(tester, '07_thread_after');
+
+    await link.disconnect();
+    await tester.pump(const Duration(milliseconds: 10)); // let flutter_animate's
+    await tester.pump(const Duration(milliseconds: 10)); // zero-delay start timers run
+    await tester.pumpWidget(const SizedBox());
+    link.dispose();
+  });
+
+  testWidgets('gallery', (tester) async {
+    if (outDir.isEmpty) return;
+    tester.view.physicalSize = const Size(412 * 2, 2600 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(framed(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.dark(),
+      home: const GalleryScreen(),
+    )));
+    await tester.pump(const Duration(milliseconds: 500));
+    await shot(tester, '08_gallery');
+  });
+}

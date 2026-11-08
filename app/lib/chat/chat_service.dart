@@ -1,0 +1,360 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import '../link/node_link.dart';
+import '../protocol/ble_message.dart';
+import '../protocol/frame.dart';
+import '../protocol/payloads.dart';
+import 'chat_store.dart';
+import 'models.dart';
+import 'payload_cipher.dart';
+import 'user_id.dart';
+
+class _Pending {
+  _Pending({required this.conversationId, required this.isDm, this.peerUserId});
+  final String conversationId;
+  final bool isDm;
+  final int? peerUserId;
+  Timer? ackTimer;
+}
+
+/// Glue between the board link and the chat store: builds and parses frames,
+/// tracks delivery state. Knows nothing about widgets.
+class ChatService {
+  ChatService({
+    required this.link,
+    required this.store,
+    required this.cipher,
+    required this.meshRoomTag,
+    this.ackTimeout = const Duration(seconds: 20),
+    this.ttl = 3,
+    Random? random,
+  }) : _rng = random ?? Random.secure() {
+    store.ensureRoom(meshRoomId, '#mesh', meshRoomTag);
+    _sub = link.messages.listen(_onMessage);
+    link.addListener(_onLinkChanged);
+  }
+
+  static const meshRoomId = 'room:mesh';
+
+  final NodeLink link;
+  final ChatStore store;
+  final PayloadCipher cipher;
+  final int meshRoomTag;
+
+  /// How long a DM waits for its ACK before showing "failed".
+  /// The full retry schedule from PLAN.md §7.2 arrives with real DMs in Phase 6.
+  final Duration ackTimeout;
+  final int ttl;
+  final Random _rng;
+
+  late final StreamSubscription<BleMessage> _sub;
+  final Map<int, _Pending> _pending = {};
+  final Set<int> _seen = {}; // src * 2^32 + msgId of frames already handled
+  LinkState _lastState = LinkState.idle;
+
+  /// Sends [text] to a conversation. Returns null on success or a short,
+  /// user-facing reason why it couldn't be sent.
+  Future<String?> sendText(String conversationId, String text) async {
+    final conv = store.conversation(conversationId);
+    if (conv == null) return 'Conversation not found';
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return 'Nothing to send';
+    if (utf8.encode(trimmed).length > maxTextBytes) {
+      return 'Message is too long';
+    }
+    final nodeId = link.nodeInfo?.nodeId;
+    if (link.state != LinkState.connected || nodeId == null) {
+      return 'Connect a board to send';
+    }
+
+    Peer? peer;
+    if (conv.kind == ConversationKind.direct) {
+      peer = store.peer(conv.peerUserId!);
+      if (peer == null) return 'Unknown contact';
+    }
+
+    final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
+    final now = link.now();
+    store.addMessage(
+      conversationId,
+      ChatMessage(
+        msgId: msgId,
+        text: trimmed,
+        outgoing: true,
+        at: now,
+        senderUserId: store.me.userId,
+        senderName: store.me.nickname,
+      ),
+    );
+
+    final inner = InnerPlaintext(
+      sender: store.me.userId,
+      sentAt: now.millisecondsSinceEpoch ~/ 1000,
+      text: trimmed,
+    ).encode();
+    final nonce = _randomBytes(nonceLength);
+    final isDm = peer != null;
+    final type = isDm ? FrameType.dm : FrameType.roomMsg;
+    final dst = isDm ? peer.nodeId : broadcastId;
+    final payloadLen =
+        (isDm ? 4 : 2) + nonceLength + inner.length + macTagLength;
+    final ad = Frame(
+      type: type,
+      ttl: 0,
+      src: nodeId,
+      dst: dst,
+      msgId: msgId,
+      payload: Uint8List(payloadLen),
+    ).associatedData();
+    final keyId = isDm ? 'dm:${peer.userId}' : conv.id;
+    final ct = await cipher.seal(keyId, inner, nonce: nonce, ad: ad);
+    final payload = isDm
+        ? DmPayload(toUser: peer.userId, nonce: nonce, ciphertext: ct).encode()
+        : RoomMsgPayload(
+            roomTag: conv.roomTag!,
+            nonce: nonce,
+            ciphertext: ct,
+          ).encode();
+
+    _pending[msgId] = _Pending(
+      conversationId: conversationId,
+      isDm: isDm,
+      peerUserId: peer?.userId,
+    );
+    try {
+      await link.send(
+        BleSend(type: type, dst: dst, ttl: ttl, msgId: msgId, payload: payload),
+      );
+    } catch (_) {
+      _fail(msgId);
+    }
+    return null;
+  }
+
+  /// Re-sends a failed message as a new message.
+  Future<String?> retry(String conversationId, int msgId) async {
+    final found = store.findOutgoing(msgId);
+    if (found == null || found.$2.status != DeliveryStatus.failed) return null;
+    final text = found.$2.text;
+    final error = await sendText(conversationId, text);
+    if (error == null) store.removeMessage(conversationId, msgId);
+    return error;
+  }
+
+  /// Opens (or creates) the DM conversation with [peer].
+  String openDirect(Peer peer) => store.ensureDirect(peer).id;
+
+  void _fail(int msgId) {
+    final p = _pending.remove(msgId);
+    p?.ackTimer?.cancel();
+    store.setStatus(msgId, DeliveryStatus.failed);
+  }
+
+  void _onLinkChanged() {
+    final s = link.state;
+    if (s == _lastState) return;
+    final wasConnected = _lastState == LinkState.connected;
+    _lastState = s;
+    if (s == LinkState.connected) {
+      link.send(const BleGetPeers());
+    } else if (wasConnected) {
+      // Anything the board hadn't transmitted yet is lost with the link.
+      final queued = _pending.entries
+          .where((e) => e.value.ackTimer == null)
+          .map((e) => e.key)
+          .toList();
+      queued.forEach(_fail);
+    }
+  }
+
+  Future<void> _onMessage(BleMessage m) async {
+    switch (m) {
+      case BleTxDone t:
+        _onTxDone(t);
+      case BleRecv r:
+        await _onFrame(r.frame, r.rssi, ageS: 0, isPeerReplay: false);
+      case BlePeer p:
+        await _onFrame(p.frame, p.rssi, ageS: p.ageS, isPeerReplay: true);
+      default:
+        break;
+    }
+  }
+
+  void _onTxDone(BleTxDone t) {
+    final p = _pending[t.msgId];
+    if (p == null) return; // e.g. our own DM_ACKs
+    if (t.status != TxStatus.sent) {
+      _fail(t.msgId);
+      return;
+    }
+    store.setStatus(t.msgId, DeliveryStatus.transmitted);
+    if (p.isDm) {
+      p.ackTimer = Timer(ackTimeout, () => _fail(t.msgId));
+    } else {
+      _pending.remove(t.msgId);
+    }
+  }
+
+  Future<void> _onFrame(
+    Uint8List raw,
+    int rssi, {
+    required int ageS,
+    required bool isPeerReplay,
+  }) async {
+    final Frame f;
+    try {
+      f = Frame.decode(raw);
+    } on FrameFormatException {
+      return;
+    }
+    if (!isPeerReplay) {
+      final key =
+          f.src * 0x100000000 +
+          f.msgId; // not `<< 32`: web ints are 32-bit for shifts
+      if (!_seen.add(key)) return;
+      if (_seen.length > 2048) _seen.remove(_seen.first);
+    }
+    try {
+      switch (f.type) {
+        case FrameType.announce:
+          _onAnnounce(f, rssi, ageS);
+        case FrameType.roomMsg:
+          await _onRoomMsg(f, rssi);
+        case FrameType.dm:
+          await _onDm(f, rssi);
+        case FrameType.dmAck:
+          await _onDmAck(f);
+        default:
+          break; // PING and unknown types: nothing to show
+      }
+    } on PayloadFormatException {
+      return; // malformed payload: ignore
+    }
+  }
+
+  void _onAnnounce(Frame f, int rssi, int ageS) {
+    final a = AnnouncePayload.decode(f.payload);
+    final uid = userIdFromPublicKey(a.publicKey);
+    if (uid == store.me.userId) return;
+    store.upsertPeer(
+      Peer(
+        userId: uid,
+        nickname: a.nickname,
+        nodeId: f.src,
+        publicKey: a.publicKey,
+        lastSeen: link.now().subtract(Duration(seconds: ageS)),
+        rssi: rssi,
+      ),
+    );
+  }
+
+  Future<void> _onRoomMsg(Frame f, int rssi) async {
+    final p = RoomMsgPayload.decode(f.payload);
+    for (final conv in store.allConversations.toList()) {
+      if (conv.kind != ConversationKind.room || conv.roomTag != p.roomTag) {
+        continue;
+      }
+      final plain = await cipher.open(
+        conv.id,
+        p.ciphertext,
+        nonce: p.nonce,
+        ad: f.associatedData(),
+      );
+      if (plain == null) continue; // tag collision: try the next room
+      final inner = InnerPlaintext.decode(plain);
+      if (inner.sender == store.me.userId) return;
+      store.addMessage(conv.id, _incoming(f, inner, rssi));
+      return;
+    }
+  }
+
+  Future<void> _onDm(Frame f, int rssi) async {
+    final p = DmPayload.decode(f.payload);
+    if (p.toUser != store.me.userId) return;
+    // Try the keys of every peer we know on the sending node.
+    for (final peer in store.peers.where((x) => x.nodeId == f.src)) {
+      final plain = await cipher.open(
+        'dm:${peer.userId}',
+        p.ciphertext,
+        nonce: p.nonce,
+        ad: f.associatedData(),
+      );
+      if (plain == null) continue;
+      final inner = InnerPlaintext.decode(plain);
+      if (inner.sender != peer.userId) continue;
+      final conv = store.ensureDirect(peer);
+      store.addMessage(conv.id, _incoming(f, inner, rssi));
+      await _sendAck(peer, f);
+      return;
+    }
+  }
+
+  Future<void> _sendAck(Peer peer, Frame dmFrame) async {
+    final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
+    final payload = DmAckPayload(
+      toUser: peer.userId,
+      ackedMsgId: dmFrame.msgId,
+      mac: mac,
+    ).encode();
+    await link.send(
+      BleSend(
+        type: FrameType.dmAck,
+        dst: dmFrame.src,
+        ttl: ttl,
+        msgId: _rng.nextInt(0xFFFFFFFF) + 1,
+        payload: payload,
+      ),
+    );
+  }
+
+  Future<void> _onDmAck(Frame f) async {
+    final a = DmAckPayload.decode(f.payload);
+    if (a.toUser != store.me.userId) return;
+    final p = _pending[a.ackedMsgId];
+    if (p == null || !p.isDm) return;
+    final expected = await cipher.ackMac('dm:${p.peerUserId}', a.ackedMsgId);
+    if (!_equal(expected, a.mac)) return;
+    p.ackTimer?.cancel();
+    _pending.remove(a.ackedMsgId);
+    store.setStatus(a.ackedMsgId, DeliveryStatus.delivered);
+  }
+
+  ChatMessage _incoming(Frame f, InnerPlaintext inner, int rssi) {
+    final peer = store.peer(inner.sender);
+    return ChatMessage(
+      msgId: f.msgId,
+      text: inner.text,
+      outgoing: false,
+      at: link.now(),
+      senderUserId: inner.sender,
+      senderName:
+          peer?.nickname ??
+          'Unknown ${inner.sender.toRadixString(16).padLeft(8, '0')}',
+      status: DeliveryStatus.delivered,
+      rssi: rssi,
+    );
+  }
+
+  Uint8List _randomBytes(int n) =>
+      Uint8List.fromList(List<int>.generate(n, (_) => _rng.nextInt(256)));
+
+  static bool _equal(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
+  }
+
+  void dispose() {
+    _sub.cancel();
+    link.removeListener(_onLinkChanged);
+    for (final p in _pending.values) {
+      p.ackTimer?.cancel();
+    }
+  }
+}

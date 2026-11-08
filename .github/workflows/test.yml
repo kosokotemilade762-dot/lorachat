@@ -12,7 +12,7 @@ jobs:
   mesh-core:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: mesh_core must not use Arduino APIs
         run: |
@@ -43,7 +43,7 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -51,4 +51,6 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test  # includes test/protocol/vectors_test.dart (golden vectors)
+      - run: flutter test  # includes golden vectors + UI guideline checks
+      - name: Web preview still builds (UI_GUIDELINES.md checklist)
+        run: flutter build web --release

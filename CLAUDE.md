@@ -9,17 +9,16 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 2 — Protocol spec + codecs: done (2026-11-08). Next: app UI with a fake node, waiting for the owner's go-ahead.**
+**App UI 1 (demo mode) — done in CI (2026-11-08), waiting for the owner's review.**
 
-Order agreed with the owner on 2026-11-08 (see DECISIONS #9):
-1. Phase 2.
-2. App UI against a fake in-app node ("demo mode").
-3. Firmware Phases 3–4 once the owner has a board again.
+Order agreed 2026-11-08 (DECISIONS #9):
+1. Phase 2 (done).
+2. App UI against the fake in-app board (this step).
+3. Phase 5 identity + rooms (real crypto).
+4. Firmware Phases 3–4 when the owner has a board.
 
 Still pending:
 - The owner's hardware tests for Phases 0 and 1.
-- The two signing secrets. The key is in `~/lorachat-signing/`, outside the repo; the owner has
-  to log in with `gh` before the secrets can be set.
 
 ## Hardware facts (do not change)
 
@@ -70,6 +69,12 @@ arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir build/
 
 # app
 cd app && flutter pub get && flutter analyze && flutter test
+
+# web preview (layout/animations; open the forwarded port 8080)
+cd app && flutter run -d web-server --web-port 8080 --web-hostname 0.0.0.0
+
+# screenshots for design review (PNG files into /some/dir)
+cd app && FLUTTER_ROOT=~/flutter flutter test test_screens --dart-define=SHOTS=/some/dir
 ```
 
 ## Repo layout
@@ -83,6 +88,12 @@ firmware/phase0_test/      standalone hardware bring-up sketch
 firmware/tests/            CMake + doctest host tests for mesh_core
 tools/sim/                 20-node simulator built on mesh_core
 app/                       Flutter app
+  lib/theme/               design tokens (colors, motion, haptics, icons, sizes)
+  lib/protocol/            frame / BLE / payload codecs
+  lib/link/                NodeLink (phone <-> board); real BLE arrives in Phase 4
+  lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
+  lib/chat/                ChatStore, ChatService, PayloadCipher seam
+  lib/ui/                  screens + widgets (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, test.yml
 tools/                     merge_bin.sh, make_android_keystore.sh

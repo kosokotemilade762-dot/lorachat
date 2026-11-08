@@ -19,17 +19,24 @@ abstract final class FrameType {
 }
 
 /// Names match the `error` strings in protocol/vectors.json.
-enum FrameError { tooShort, tooLong, lengthMismatch, badCrc, badVersion, badTtl }
+enum FrameError {
+  tooShort,
+  tooLong,
+  lengthMismatch,
+  badCrc,
+  badVersion,
+  badTtl,
+}
 
 extension FrameErrorCode on FrameError {
   String get code => switch (this) {
-        FrameError.tooShort => 'TOO_SHORT',
-        FrameError.tooLong => 'TOO_LONG',
-        FrameError.lengthMismatch => 'LENGTH_MISMATCH',
-        FrameError.badCrc => 'BAD_CRC',
-        FrameError.badVersion => 'BAD_VERSION',
-        FrameError.badTtl => 'BAD_TTL',
-      };
+    FrameError.tooShort => 'TOO_SHORT',
+    FrameError.tooLong => 'TOO_LONG',
+    FrameError.lengthMismatch => 'LENGTH_MISMATCH',
+    FrameError.badCrc => 'BAD_CRC',
+    FrameError.badVersion => 'BAD_VERSION',
+    FrameError.badTtl => 'BAD_TTL',
+  };
 }
 
 class FrameFormatException implements Exception {
@@ -61,7 +68,9 @@ class Frame {
   /// Decodes frame bytes (RSSI byte already stripped). Throws [FrameFormatException].
   static Frame decode(Uint8List b) {
     final n = b.length;
-    if (n < frameOverhead) throw const FrameFormatException(FrameError.tooShort);
+    if (n < frameOverhead) {
+      throw const FrameFormatException(FrameError.tooShort);
+    }
     if (n > maxFrame) throw const FrameFormatException(FrameError.tooLong);
     final len = b[10];
     if (frameOverhead + len != n) {
@@ -116,5 +125,7 @@ class Frame {
 }
 
 void _check(int v, int min, int max, String name) {
-  if (v < min || v > max) throw ArgumentError.value(v, name, 'must be $min..$max');
+  if (v < min || v > max) {
+    throw ArgumentError.value(v, name, 'must be $min..$max');
+  }
 }

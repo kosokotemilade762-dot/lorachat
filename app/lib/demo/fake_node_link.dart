@@ -1,0 +1,274 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+
+import '../link/node_link.dart';
+import '../protocol/ble_message.dart';
+import '../protocol/frame.dart';
+import 'demo_world.dart';
+
+/// Timing of the simulated board. Tests pass shorter values.
+class DemoTimings {
+  const DemoTimings({
+    this.firstBoard = const Duration(milliseconds: 1100),
+    this.secondBoard = const Duration(milliseconds: 2100),
+    this.scanTimeout = const Duration(seconds: 20),
+    this.connect = const Duration(milliseconds: 900),
+    this.txMin = const Duration(milliseconds: 350),
+    this.txJitterMs = 450,
+    this.chatterMin = const Duration(seconds: 18),
+    this.chatterJitterMs = 17000,
+    this.nodeInfoEvery = const Duration(seconds: 30),
+  });
+  final Duration firstBoard;
+  final Duration secondBoard;
+  final Duration scanTimeout;
+  final Duration connect;
+  final Duration txMin;
+  final int txJitterMs;
+  final Duration chatterMin;
+  final int chatterJitterMs;
+  final Duration nodeInfoEvery;
+}
+
+/// An in-app stand-in for an ESP32-C3 + E220 board (demo mode, DECISIONS #9).
+/// It speaks the real BLE message format and never reads payloads, like the real
+/// board. The other people in the venue are simulated by [DemoWorld].
+class FakeNodeLink extends NodeLink {
+  FakeNodeLink({
+    required this.world,
+    this.timings = const DemoTimings(),
+    Random? random,
+    super.now,
+  }) : _rng = random ?? Random();
+
+  final DemoWorld world;
+  final DemoTimings timings;
+  final Random _rng;
+
+  static const demoBoards = [
+    DiscoveredBoard(id: 'demo-1a2b', name: 'LoRaChat-1A2B', rssi: -52),
+    DiscoveredBoard(id: 'demo-0c0d', name: 'LoRaChat-0C0D', rssi: -77),
+  ];
+  static const fwVersion = '0.1.0-demo';
+  static const fullBatteryMv = 4050;
+  static const lowBatteryMv = 3420;
+
+  final List<Timer> _scanTimers = [];
+  final List<Timer> _worldTimers = [];
+  int _batteryMv = fullBatteryMv;
+  int _defaultTtl = 3;
+  int _loraRssi = -82;
+
+  @override
+  bool get isDemo => true;
+
+  int get _nodeId => int.parse(board!.name.split('-').last, radix: 16);
+
+  @override
+  Future<void> startScan() async {
+    if (state == LinkState.connected || state == LinkState.connecting) return;
+    _cancel(_scanTimers);
+    setDiscovered(const []);
+    setState(LinkState.scanning);
+    _scanTimers
+      ..add(
+        Timer(
+          timings.firstBoard,
+          () => setDiscovered(demoBoards.sublist(0, 1)),
+        ),
+      )
+      ..add(Timer(timings.secondBoard, () => setDiscovered(demoBoards)))
+      ..add(
+        Timer(timings.scanTimeout, () {
+          if (state == LinkState.scanning) setState(LinkState.idle);
+        }),
+      );
+  }
+
+  @override
+  Future<void> stopScan() async {
+    _cancel(_scanTimers);
+    if (state == LinkState.scanning) setState(LinkState.idle);
+  }
+
+  @override
+  Future<void> connect(DiscoveredBoard b) async {
+    _cancel(_scanTimers);
+    _cancel(_worldTimers);
+    setState(LinkState.connecting);
+    _scanTimers.add(
+      Timer(timings.connect, () {
+        setBoard(b);
+        setDiscovered(const []);
+        setState(LinkState.connected);
+        _sendInfo();
+        _startWorld();
+      }),
+    );
+  }
+
+  @override
+  Future<void> disconnect() async {
+    _cancel(_scanTimers);
+    _cancel(_worldTimers);
+    setBoard(null);
+    setState(LinkState.idle);
+  }
+
+  // ---- demo controls (Settings > Demo controls) ----
+
+  /// Pretend the board walked out of BLE range.
+  void simulateSignalLoss() {
+    if (state != LinkState.connected) return;
+    _cancel(_worldTimers);
+    setState(LinkState.lost);
+  }
+
+  Future<void> reconnect() async {
+    final b = board;
+    if (b != null) await connect(b);
+  }
+
+  void simulateLowBattery() {
+    _batteryMv = lowBatteryMv;
+    if (state == LinkState.connected) _sendInfo();
+  }
+
+  Future<void> simulateIncoming() async {
+    if (state != LinkState.connected) return;
+    _hear(await world.chatterFrame());
+  }
+
+  // ---- the "board" ----
+
+  @override
+  Future<void> writeBytes(Uint8List bytes) async {
+    if (state != LinkState.connected) return;
+    final BleMessage msg;
+    try {
+      msg = BleMessage.decode(bytes);
+    } on BleFormatException {
+      return;
+    }
+    switch (msg) {
+      case BleGetInfo():
+        _sendInfo();
+      case BleGetPeers():
+        _sendPeers();
+      case BleSetTtl s:
+        _defaultTtl = s.ttl;
+        _sendInfo();
+      case BleSend s:
+        _transmit(s);
+      default:
+        break; // node -> phone kinds are never written by the phone
+    }
+  }
+
+  void _transmit(BleSend s) {
+    final frame = Frame(
+      type: s.type,
+      ttl: s.ttl,
+      src: _nodeId,
+      dst: s.dst,
+      msgId: s.msgId,
+      payload: s.payload,
+    );
+    final delay =
+        timings.txMin +
+        Duration(milliseconds: _rng.nextInt(timings.txJitterMs + 1));
+    _worldTimers.add(
+      Timer(delay, () async {
+        if (state != LinkState.connected) return;
+        _toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.sent));
+        final reactions = await world.reactTo(frame);
+        if (state != LinkState.connected) return; // disconnected while waiting
+        for (final r in reactions) {
+          _worldTimers.add(Timer(r.delay, () => _hear(r.frame)));
+        }
+      }),
+    );
+  }
+
+  void _startWorld() {
+    var t = 300;
+    for (final p in world.inRangePeers) {
+      final f = world.announceFrame(p);
+      _worldTimers.add(Timer(Duration(milliseconds: t), () => _hear(f)));
+      t += 350;
+    }
+    _scheduleChatter();
+    _worldTimers.add(
+      Timer.periodic(timings.nodeInfoEvery, (_) {
+        _batteryMv = max(3300, _batteryMv - 3);
+        _sendInfo();
+      }),
+    );
+  }
+
+  void _scheduleChatter() {
+    final wait =
+        timings.chatterMin +
+        Duration(milliseconds: _rng.nextInt(timings.chatterJitterMs + 1));
+    _worldTimers.add(
+      Timer(wait, () async {
+        if (state != LinkState.connected) return;
+        final f = await world.chatterFrame();
+        if (state != LinkState.connected) return; // disconnected while waiting
+        _hear(f);
+        _scheduleChatter();
+      }),
+    );
+  }
+
+  /// The board's radio received [f]: forward it to the phone with a LoRa RSSI.
+  void _hear(Frame f) {
+    if (state != LinkState.connected) return;
+    if (f.dst != broadcastId && f.dst != _nodeId) {
+      return; // not for us: the board only relays it
+    }
+    _loraRssi = (_loraRssi + _rng.nextInt(13) - 6).clamp(-118, -55);
+    _toPhone(BleRecv(rssi: _loraRssi, frame: f.encode()));
+  }
+
+  void _sendPeers() {
+    for (final p in world.peers) {
+      _toPhone(
+        BlePeer(
+          rssi: p.inRange ? -70 - _rng.nextInt(30) : -121,
+          ageS: p.inRange ? 5 + _rng.nextInt(60) : 900,
+          frame: world.announceFrame(p).encode(),
+        ),
+      );
+    }
+  }
+
+  void _sendInfo() => _toPhone(
+    BleNodeInfo(
+      nodeId: _nodeId,
+      protoVer: protocolVersion,
+      defaultTtl: _defaultTtl,
+      queueDepth: 0,
+      batteryMv: _batteryMv,
+      fwVersion: fwVersion,
+    ),
+  );
+
+  /// Everything to the phone goes through the real encoder/decoder.
+  void _toPhone(BleMessage m) => onBytesFromNode(m.encode());
+
+  static void _cancel(List<Timer> timers) {
+    for (final t in timers) {
+      t.cancel();
+    }
+    timers.clear();
+  }
+
+  @override
+  void dispose() {
+    _cancel(_scanTimers);
+    _cancel(_worldTimers);
+    super.dispose();
+  }
+}

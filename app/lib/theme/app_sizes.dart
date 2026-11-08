@@ -1,0 +1,22 @@
+/// Sizes and spacing shared by all widgets.
+abstract final class AppSizes {
+  static const minTapTarget = 48.0;
+
+  // Icon sizes (UI_GUIDELINES.md §4)
+  static const icon = 24.0;
+  static const iconDense = 20.0;
+  static const iconTabBar = 28.0;
+
+  static const radius = 18.0;
+  static const radiusSmall = 10.0;
+
+  static const gap = 8.0;
+  static const gapLarge = 16.0;
+  static const pagePadding = 16.0;
+
+  static const statusBarHeight = 44.0;
+  static const tabBarHeight = 72.0;
+  static const mascot = 132.0;
+  static const signalBarWidth = 4.0;
+  static const signalBarMaxHeight = 16.0;
+}

@@ -1,0 +1,61 @@
+import 'package:flutter/widgets.dart';
+
+/// The only place durations, curves and springs are defined.
+abstract final class AppMotion {
+  static const fast = Duration(milliseconds: 150);
+  static const normal = Duration(milliseconds: 250);
+  static const slow = Duration(milliseconds: 400);
+
+  /// One outward ripple when a message is transmitted over LoRa.
+  static const ripple = Duration(milliseconds: 700);
+
+  /// Horizontal shake when a message fails.
+  static const shake = Duration(milliseconds: 450);
+  static const shakeDistance = 8.0;
+
+  /// Refresh rate of "heard 12s ago" labels.
+  static const uiTick = Duration(seconds: 1);
+
+  /// Signal bars drop to zero when no LoRa packet was heard for this long.
+  static const signalStaleAfter = Duration(seconds: 90);
+
+  /// One cycle of the radio-wave rings while scanning.
+  static const scanPulse = Duration(milliseconds: 1800);
+
+  /// Antenna wiggle on the mascot while scanning.
+  static const wiggle = Duration(milliseconds: 900);
+
+  /// Duration of the "you're on the air" celebration.
+  static const celebration = Duration(milliseconds: 2600);
+
+  static const standard = Curves.easeOutCubic;
+  static const emphasized = Curves.easeOutBack;
+  static const exit = Curves.easeInCubic;
+  static const rippleCurve = Curves.easeOut;
+
+  /// Quick, nearly-critically-damped spring (snaps into place).
+  static const springSnappy = SpringDescription(
+    mass: 1,
+    stiffness: 520,
+    damping: 34,
+  );
+
+  /// Bouncier spring (visible overshoot) for celebratory moments.
+  static const springBouncy = SpringDescription(
+    mass: 1,
+    stiffness: 320,
+    damping: 13,
+  );
+
+  /// Tab icon bounce: 1.0 -> 1.15 -> 1.0.
+  static const tabBounceScale = 1.15;
+
+  /// True when the OS asks for reduced motion. Springs, shakes and ripples are
+  /// then replaced with short fades (UI_GUIDELINES.md §1 Accessibility).
+  static bool reduced(BuildContext context) =>
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  /// [normal] normally, [fast] under reduced motion.
+  static Duration adaptive(BuildContext context) =>
+      reduced(context) ? fast : normal;
+}

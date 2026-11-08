@@ -1,0 +1,144 @@
+import 'dart:async';
+
+import 'package:animations/animations.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../chat/chat_store.dart';
+import '../../link/node_link.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_haptics.dart';
+import '../../theme/app_icons.dart';
+import '../../theme/app_motion.dart';
+import '../widgets/app_tab_bar.dart';
+import '../widgets/celebration_overlay.dart';
+import '../widgets/status_bar.dart';
+import 'board_screen.dart';
+import 'chats_screen.dart';
+import 'settings_screen.dart';
+
+/// Root layout: status bar on top, tab content, tab bar at the bottom.
+/// Also the single place where chat/link events turn into haptics.
+class AppShell extends StatefulWidget {
+  const AppShell({super.key});
+
+  static const chatsTab = 0;
+  static const boardTab = 1;
+  static const settingsTab = 2;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  int _tab = AppShell.chatsTab;
+  OverlayEntry? _celebration;
+  StreamSubscription<ChatEvent>? _events;
+  NodeLink? _link;
+  LinkState _lastLinkState = LinkState.idle;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _events ??= context.read<ChatStore>().events.listen(_onChatEvent);
+    if (_link == null) {
+      _link = context.read<NodeLink>()..addListener(_onLinkChanged);
+      _lastLinkState = _link!.state;
+    }
+  }
+
+  @override
+  void dispose() {
+    _events?.cancel();
+    _endCelebration();
+    _link?.removeListener(_onLinkChanged);
+    super.dispose();
+  }
+
+  void _onChatEvent(ChatEvent e) {
+    switch (e.kind) {
+      case ChatEventKind.incoming:
+        AppHaptics.incoming();
+      case ChatEventKind.delivered:
+        AppHaptics.delivered();
+      case ChatEventKind.failed:
+        AppHaptics.failed();
+      case ChatEventKind.firstSuccess:
+        _celebrate();
+    }
+  }
+
+  /// Shown in the root overlay so it appears above any open chat thread.
+  void _celebrate() {
+    if (!mounted || _celebration != null) return;
+    final entry = OverlayEntry(
+      builder: (_) =>
+          Positioned.fill(child: CelebrationOverlay(onDone: _endCelebration)),
+    );
+    _celebration = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
+  }
+
+  void _endCelebration() {
+    _celebration?.remove();
+    _celebration = null;
+  }
+
+  void _onLinkChanged() {
+    final s = _link!.state;
+    if (s == _lastLinkState) return;
+    if (s == LinkState.connected) AppHaptics.connected();
+    if (s == LinkState.lost) AppHaptics.disconnected();
+    _lastLinkState = s;
+  }
+
+  void _select(int i) => setState(() => _tab = i);
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = context.watch<ChatStore>().activeConversations.any(
+      (c) => c.unread > 0,
+    );
+    final tabs = [
+      AppTab(label: 'Chats', icon: AppIcons.chats, badge: unread),
+      const AppTab(label: 'Board', icon: AppIcons.board),
+      const AppTab(label: 'Settings', icon: AppIcons.settings),
+    ];
+    final body = switch (_tab) {
+      AppShell.chatsTab => ChatsScreen(
+        onPairBoard: () => _select(AppShell.boardTab),
+      ),
+      AppShell.boardTab => const BoardScreen(),
+      _ => const SettingsScreen(),
+    };
+
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            const StatusBar(),
+            Expanded(
+              child: PageTransitionSwitcher(
+                duration: AppMotion.adaptive(context),
+                transitionBuilder: (child, primary, secondary) =>
+                    FadeThroughTransition(
+                      animation: primary,
+                      secondaryAnimation: secondary,
+                      fillColor: AppColors.background,
+                      child: child,
+                    ),
+                child: KeyedSubtree(key: ValueKey(_tab), child: body),
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: AppTabBar(
+        tabs: tabs,
+        index: _tab,
+        onSelect: _select,
+      ),
+    );
+  }
+}

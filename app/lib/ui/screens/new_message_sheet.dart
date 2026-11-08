@@ -1,0 +1,126 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../chat/chat_service.dart';
+import '../../chat/chat_store.dart';
+import '../../link/node_link.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_haptics.dart';
+import '../../theme/app_icons.dart';
+import '../../theme/app_sizes.dart';
+import '../format.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/mascot_view.dart';
+import 'thread_screen.dart';
+
+/// Pick #mesh or a nearby person, then open the thread.
+Future<void> showNewMessageSheet(BuildContext context) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _NewMessageSheet(),
+    );
+
+class _NewMessageSheet extends StatelessWidget {
+  const _NewMessageSheet();
+
+  void _open(BuildContext context, String conversationId) {
+    AppHaptics.selection();
+    final nav = Navigator.of(context);
+    nav.pop();
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ThreadScreen(conversationId: conversationId),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<ChatStore>();
+    final service = context.read<ChatService>();
+    final link = context.watch<NodeLink>();
+    final text = Theme.of(context).textTheme;
+    final now = link.now();
+    final peers = store.peers;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: AppSizes.gapLarge),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSizes.pagePadding,
+                0,
+                AppSizes.pagePadding,
+                8,
+              ),
+              child: Text('New message', style: text.titleLarge),
+            ),
+            ListTile(
+              minTileHeight: 64,
+              leading: Icon(
+                AppIcons.room,
+                size: AppSizes.icon,
+                color: AppColors.accent,
+              ),
+              title: Text('#mesh', style: text.titleMedium),
+              subtitle: Text(
+                'Everyone nearby',
+                style: text.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              onTap: () => _open(context, ChatService.meshRoomId),
+            ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSizes.pagePadding,
+                12,
+                AppSizes.pagePadding,
+                4,
+              ),
+              child: Text(
+                'People nearby',
+                style: text.labelLarge?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            if (peers.isEmpty)
+              const EmptyState(
+                compact: true,
+                illustration: MascotView(pose: MascotPose.waiting, size: 72),
+                title: 'Nobody has announced themselves yet',
+              )
+            else
+              for (final p in peers)
+                ListTile(
+                  minTileHeight: 64,
+                  leading: Icon(
+                    AppIcons.user,
+                    size: AppSizes.icon,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text(p.nickname, style: text.titleMedium),
+                  subtitle: Text(
+                    'Board ${hex4(p.nodeId)} · heard ${formatAgo(now.difference(p.lastSeen))} ago'
+                    '${p.rssi == null ? '' : ' · ${p.rssi} dBm'}',
+                    style: text.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  onTap: () => _open(context, service.openDirect(p)),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}

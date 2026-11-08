@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+
+import 'app_colors.dart';
+import 'app_sizes.dart';
+
+/// Dark-first theme built only from tokens. Large, readable text; 48dp targets.
+abstract final class AppTheme {
+  static ThemeData dark() {
+    const scheme = ColorScheme.dark(
+      primary: AppColors.accent,
+      onPrimary: AppColors.textOnAccent,
+      secondary: AppColors.accent,
+      surface: AppColors.surface,
+      onSurface: AppColors.textPrimary,
+      error: AppColors.error,
+      outline: AppColors.outline,
+    );
+    final base = ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      brightness: Brightness.dark,
+    );
+    final text = base.textTheme
+        .copyWith(
+          headlineSmall: base.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+          titleLarge: base.textTheme.titleLarge?.copyWith(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+          ),
+          titleMedium: base.textTheme.titleMedium?.copyWith(
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+          ),
+          bodyLarge: base.textTheme.bodyLarge?.copyWith(
+            fontSize: 18,
+            height: 1.35,
+          ),
+          bodyMedium: base.textTheme.bodyMedium?.copyWith(
+            fontSize: 16,
+            height: 1.35,
+          ),
+          labelLarge: base.textTheme.labelLarge?.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+          labelMedium: base.textTheme.labelMedium?.copyWith(fontSize: 13),
+        )
+        .apply(
+          bodyColor: AppColors.textPrimary,
+          displayColor: AppColors.textPrimary,
+        );
+
+    return base.copyWith(
+      scaffoldBackgroundColor: AppColors.background,
+      textTheme: text,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: VisualDensity.standard,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: AppColors.background,
+        foregroundColor: AppColors.textPrimary,
+        elevation: 0,
+        centerTitle: false,
+      ),
+      dividerTheme: const DividerThemeData(
+        color: AppColors.outline,
+        thickness: 1,
+        space: 1,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(
+            AppSizes.minTapTarget * 3,
+            AppSizes.minTapTarget + 4,
+          ),
+          textStyle: text.labelLarge,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppSizes.radius),
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(AppSizes.minTapTarget, AppSizes.minTapTarget),
+          textStyle: text.labelLarge,
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: AppColors.surfaceRaised,
+        hintStyle: text.bodyLarge?.copyWith(color: AppColors.textSecondary),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppSizes.radius),
+          borderSide: BorderSide.none,
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected)
+              ? AppColors.accent
+              : AppColors.textSecondary,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected)
+              ? AppColors.accentMuted
+              : AppColors.surfaceRaised,
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        minVerticalPadding: 12,
+        iconColor: AppColors.textSecondary,
+        textColor: AppColors.textPrimary,
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.surface,
+        showDragHandle: true,
+      ),
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: AppColors.surfaceRaised,
+        contentTextStyle: TextStyle(color: AppColors.textPrimary, fontSize: 16),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+}

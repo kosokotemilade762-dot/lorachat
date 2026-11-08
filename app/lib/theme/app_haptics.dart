@@ -1,0 +1,121 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:vibration/vibration.dart';
+
+/// One method per haptic event (UI_GUIDELINES.md §3). Screens call these,
+/// never HapticFeedback or Vibration directly.
+abstract final class AppHaptics {
+  /// Non-essential haptics (everything except [incoming]). Settings toggle.
+  static bool enabled = true;
+
+  /// Incoming-message pulses. Only off if the user explicitly disables it.
+  static bool incomingEnabled = true;
+
+  // Patterns: [wait, buzz, wait, buzz, ...] in ms; intensities 0-255 per segment.
+  static const incomingPattern = [0, 180, 120, 180];
+  static const incomingIntensities = [0, 255, 0, 255];
+  static const failedPattern = [0, 60, 70, 60];
+  static const failedIntensities = [0, 255, 0, 255];
+  static const disconnectedPattern = [0, 110, 90, 110, 90, 110];
+  static const disconnectedIntensities = [0, 170, 0, 170, 0, 170];
+  static const deliveredMs = 22;
+  static const deliveredAmplitude = 90;
+
+  static bool? _hasVibrator;
+  static bool? _hasAmplitude;
+
+  /// Platform haptics only exist on phones; the web preview must not crash.
+  static bool get _supported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  static Future<void> init() async {
+    if (!_supported) return;
+    try {
+      _hasVibrator = await Vibration.hasVibrator();
+      _hasAmplitude = await Vibration.hasAmplitudeControl();
+    } catch (_) {
+      _hasVibrator = false;
+      _hasAmplitude = false;
+    }
+  }
+
+  static Future<void> send() => _simple(HapticFeedback.lightImpact);
+  static Future<void> connected() => _simple(HapticFeedback.heavyImpact);
+  static Future<void> tabChange() => _simple(HapticFeedback.mediumImpact);
+  static Future<void> selection() => _simple(HapticFeedback.selectionClick);
+
+  static Future<void> delivered() async {
+    if (!enabled || !_supported) return;
+    if (_hasAmplitude == true) {
+      await _vibrate(duration: deliveredMs, amplitude: deliveredAmplitude);
+    } else {
+      await HapticFeedback.lightImpact();
+    }
+  }
+
+  static Future<void> incoming() async {
+    if (!incomingEnabled) return;
+    await _pattern(
+      incomingPattern,
+      incomingIntensities,
+      fallback: HapticFeedback.heavyImpact,
+    );
+  }
+
+  static Future<void> failed() async {
+    if (!enabled) return;
+    await _pattern(
+      failedPattern,
+      failedIntensities,
+      fallback: HapticFeedback.vibrate,
+    );
+  }
+
+  static Future<void> disconnected() async {
+    if (!enabled) return;
+    await _pattern(
+      disconnectedPattern,
+      disconnectedIntensities,
+      fallback: HapticFeedback.mediumImpact,
+    );
+  }
+
+  static Future<void> _simple(Future<void> Function() f) async {
+    if (!enabled || !_supported) return;
+    await f();
+  }
+
+  static Future<void> _pattern(
+    List<int> pattern,
+    List<int> intensities, {
+    required Future<void> Function() fallback,
+  }) async {
+    if (!_supported) return;
+    if (_hasVibrator != true) return fallback();
+    if (_hasAmplitude == true) {
+      await _vibrate(pattern: pattern, intensities: intensities);
+    } else {
+      await _vibrate(pattern: pattern);
+    }
+  }
+
+  static Future<void> _vibrate({
+    int duration = 500,
+    List<int> pattern = const [],
+    List<int> intensities = const [],
+    int amplitude = -1,
+  }) async {
+    try {
+      await Vibration.vibrate(
+        duration: duration,
+        pattern: pattern,
+        intensities: intensities,
+        amplitude: amplitude,
+      );
+    } catch (_) {
+      // Haptics are best-effort; never crash the UI over them.
+    }
+  }
+}

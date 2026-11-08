@@ -1,45 +1,55 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-const String appVersion = '0.1.0';
+import 'app.dart';
+import 'chat/chat_service.dart';
+import 'chat/chat_store.dart';
+import 'chat/models.dart';
+import 'chat/payload_cipher.dart';
+import 'demo/demo_world.dart';
+import 'demo/fake_node_link.dart';
+import 'link/node_link.dart';
+import 'settings/app_settings.dart';
+import 'theme/app_haptics.dart';
 
-void main() {
-  runApp(const LoRaChatApp());
-}
+/// #mesh room tag in demo mode. The real tag comes from the room key (PLAN.md §7.3).
+const demoMeshRoomTag = 0x6D73;
 
-class LoRaChatApp extends StatelessWidget {
-  const LoRaChatApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'LoRaChat',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-      ),
-      home: const PlaceholderHome(),
-    );
-  }
-}
-
-/// Phase 1 placeholder. Replaced by the connect screen in Phase 4.
-class PlaceholderHome extends StatelessWidget {
-  const PlaceholderHome({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('LoRaChat')),
-      body: const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.cell_tower, size: 64),
-            SizedBox(height: 16),
-            Text('LoRaChat v$appVersion'),
-            Text('Phase 1 placeholder build'),
-          ],
+/// Builds the app's object graph. Demo mode only until the BLE link lands (Phase 4).
+Widget buildApp({NodeLink? link, ChatStore? store, Duration? ackTimeout}) {
+  final nodeLink =
+      link ?? FakeNodeLink(world: DemoWorld(meshRoomTag: demoMeshRoomTag));
+  final chatStore =
+      store ??
+      ChatStore(
+        me: LocalUser(
+          userId: Random.secure().nextInt(0xFFFFFFFF) + 1,
+          nickname: 'You',
         ),
-      ),
-    );
-  }
+      );
+  final service = ChatService(
+    link: nodeLink,
+    store: chatStore,
+    // The demo cipher is only ever paired with the demo board (DECISIONS #19).
+    cipher: const InsecureDemoCipher(),
+    meshRoomTag: demoMeshRoomTag,
+    ackTimeout: ackTimeout ?? const Duration(seconds: 12),
+  );
+  return MultiProvider(
+    providers: [
+      ChangeNotifierProvider<NodeLink>.value(value: nodeLink),
+      ChangeNotifierProvider<ChatStore>.value(value: chatStore),
+      Provider<ChatService>.value(value: service),
+      ChangeNotifierProvider(create: (_) => AppSettings()),
+    ],
+    child: const LoRaChatApp(),
+  );
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppHaptics.init();
+  runApp(buildApp());
 }

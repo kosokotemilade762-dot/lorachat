@@ -8,7 +8,13 @@ import 'package:lorachat/protocol/payloads.dart';
 
 void main() {
   Frame frame({int ttl = 3, int type = 2, int len = 0}) => Frame(
-      type: type, ttl: ttl, src: 1, dst: broadcastId, msgId: 0xFFFFFFFF, payload: Uint8List(len));
+    type: type,
+    ttl: ttl,
+    src: 1,
+    dst: broadcastId,
+    msgId: 0xFFFFFFFF,
+    payload: Uint8List(len),
+  );
 
   test('encode refuses out-of-range fields', () {
     expect(() => frame(ttl: 8).encode(), throwsArgumentError);
@@ -20,13 +26,14 @@ void main() {
   test('relay: decrement ttl keeps the frame valid', () {
     final f = Frame.decode(frame().encode());
     final relayed = Frame(
-        type: f.type,
-        ttl: f.ttl - 1,
-        flags: f.flags,
-        src: f.src,
-        dst: f.dst,
-        msgId: f.msgId,
-        payload: f.payload);
+      type: f.type,
+      ttl: f.ttl - 1,
+      flags: f.flags,
+      src: f.src,
+      dst: f.dst,
+      msgId: f.msgId,
+      payload: f.payload,
+    );
     final g = Frame.decode(relayed.encode());
     expect(g.ttl, 2);
     expect(g.msgId, 0xFFFFFFFF);
@@ -42,26 +49,44 @@ void main() {
   test('ble encode refuses out-of-range fields', () {
     expect(() => const BleSetTtl(0).encode(), throwsArgumentError);
     expect(
-        () => const BleNodeInfo(
-                nodeId: 1, protoVer: 1, defaultTtl: 3, queueDepth: 0, batteryMv: 0, fwVersion: 'é')
-            .encode(),
-        throwsArgumentError);
+      () => const BleNodeInfo(
+        nodeId: 1,
+        protoVer: 1,
+        defaultTtl: 3,
+        queueDepth: 0,
+        batteryMv: 0,
+        fwVersion: 'é',
+      ).encode(),
+      throwsArgumentError,
+    );
   });
 
   test('text limit is 140 UTF-8 bytes, not characters', () {
     // 47 three-byte characters = 141 bytes.
-    expect(() => InnerPlaintext(sender: 1, sentAt: 0, text: '€' * 47).encode(),
-        throwsA(isA<PayloadFormatException>()));
-    expect(InnerPlaintext(sender: 1, sentAt: 0, text: '€' * 46).encode().length, 8 + 138);
+    expect(
+      () => InnerPlaintext(sender: 1, sentAt: 0, text: '€' * 47).encode(),
+      throwsA(isA<PayloadFormatException>()),
+    );
+    expect(
+      InnerPlaintext(sender: 1, sentAt: 0, text: '€' * 46).encode().length,
+      8 + 138,
+    );
   });
 
   test('worst-case room message fits in one LoRa frame', () {
-    final inner = InnerPlaintext(sender: 1, sentAt: 0, text: 'x' * maxTextBytes).encode();
+    final inner = InnerPlaintext(
+      sender: 1,
+      sentAt: 0,
+      text: 'x' * maxTextBytes,
+    ).encode();
     final payload = RoomMsgPayload(
-            roomTag: 1,
-            nonce: Uint8List(nonceLength),
-            ciphertext: Uint8List(inner.length + macTagLength))
-        .encode();
-    expect(frame(len: payload.length).encode().length, lessThanOrEqualTo(maxFrame));
+      roomTag: 1,
+      nonce: Uint8List(nonceLength),
+      ciphertext: Uint8List(inner.length + macTagLength),
+    ).encode();
+    expect(
+      frame(len: payload.length).encode().length,
+      lessThanOrEqualTo(maxFrame),
+    );
   });
 }

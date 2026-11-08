@@ -12,11 +12,11 @@ enum BleError { empty, unknownKind, badLength, badField }
 
 extension BleErrorCode on BleError {
   String get code => switch (this) {
-        BleError.empty => 'EMPTY',
-        BleError.unknownKind => 'UNKNOWN_KIND',
-        BleError.badLength => 'BAD_LENGTH',
-        BleError.badField => 'BAD_FIELD',
-      };
+    BleError.empty => 'EMPTY',
+    BleError.unknownKind => 'UNKNOWN_KIND',
+    BleError.badLength => 'BAD_LENGTH',
+    BleError.badField => 'BAD_FIELD',
+  };
 }
 
 class BleFormatException implements Exception {
@@ -74,7 +74,10 @@ sealed class BleMessage {
         return BleSetTtl(b[0]);
       case BleRecv.kindId:
         len(n >= 1 + frameOverhead && n <= 1 + maxFrame);
-        return BleRecv(rssi: b[0].toSigned(8), frame: Uint8List.fromList(b.sublist(1)));
+        return BleRecv(
+          rssi: b[0].toSigned(8),
+          frame: Uint8List.fromList(b.sublist(1)),
+        );
       case BleTxDone.kindId:
         len(n == 5);
         return BleTxDone(msgId: readU32(b, 0), status: b[4]);
@@ -240,7 +243,11 @@ class BleNodeInfo extends BleMessage {
     _check(batteryMv, 0, 0xFFFF, 'batteryMv');
     final v = fwVersion.codeUnits;
     if (v.length > maxFwVersion || v.any((c) => c < 0x20 || c > 0x7E)) {
-      throw ArgumentError.value(fwVersion, 'fwVersion', 'must be <=16 printable ASCII chars');
+      throw ArgumentError.value(
+        fwVersion,
+        'fwVersion',
+        'must be <=16 printable ASCII chars',
+      );
     }
     writeU16(out, nodeId);
     out.add([protoVer, defaultTtl, queueDepth]);
@@ -269,5 +276,7 @@ class BlePeer extends BleMessage {
 }
 
 void _check(int v, int min, int max, String name) {
-  if (v < min || v > max) throw ArgumentError.value(v, name, 'must be $min..$max');
+  if (v < min || v > max) {
+    throw ArgumentError.value(v, name, 'must be $min..$max');
+  }
 }

@@ -35,7 +35,8 @@ class AnnouncePayload {
   final String nickname;
 
   static AnnouncePayload decode(Uint8List b) {
-    if (b.length < publicKeyLength + 1 || b.length > publicKeyLength + maxNicknameBytes) {
+    if (b.length < publicKeyLength + 1 ||
+        b.length > publicKeyLength + maxNicknameBytes) {
       _bad('announce length ${b.length}');
     }
     return AnnouncePayload(
@@ -46,20 +47,30 @@ class AnnouncePayload {
 
   Uint8List encode() {
     final nick = utf8.encode(nickname);
-    if (publicKey.length != publicKeyLength) _bad('public key must be 32 bytes');
-    if (nick.isEmpty || nick.length > maxNicknameBytes) _bad('nickname must be 1-16 bytes');
+    if (publicKey.length != publicKeyLength) {
+      _bad('public key must be 32 bytes');
+    }
+    if (nick.isEmpty || nick.length > maxNicknameBytes) {
+      _bad('nickname must be 1-16 bytes');
+    }
     return Uint8List.fromList([...publicKey, ...nick]);
   }
 }
 
 class RoomMsgPayload {
-  RoomMsgPayload({required this.roomTag, required this.nonce, required this.ciphertext});
+  RoomMsgPayload({
+    required this.roomTag,
+    required this.nonce,
+    required this.ciphertext,
+  });
   final int roomTag;
   final Uint8List nonce;
   final Uint8List ciphertext; // ciphertext || 16-byte tag
 
   static RoomMsgPayload decode(Uint8List b) {
-    if (b.length < 2 + nonceLength + macTagLength) _bad('room msg length ${b.length}');
+    if (b.length < 2 + nonceLength + macTagLength) {
+      _bad('room msg length ${b.length}');
+    }
     return RoomMsgPayload(
       roomTag: readU16(b, 0),
       nonce: Uint8List.fromList(b.sublist(2, 14)),
@@ -81,13 +92,19 @@ class RoomMsgPayload {
 }
 
 class DmPayload {
-  DmPayload({required this.toUser, required this.nonce, required this.ciphertext});
+  DmPayload({
+    required this.toUser,
+    required this.nonce,
+    required this.ciphertext,
+  });
   final int toUser;
   final Uint8List nonce;
   final Uint8List ciphertext;
 
   static DmPayload decode(Uint8List b) {
-    if (b.length < 4 + nonceLength + macTagLength) _bad('dm length ${b.length}');
+    if (b.length < 4 + nonceLength + macTagLength) {
+      _bad('dm length ${b.length}');
+    }
     return DmPayload(
       toUser: readU32(b, 0),
       nonce: Uint8List.fromList(b.sublist(4, 16)),
@@ -109,7 +126,11 @@ class DmPayload {
 }
 
 class DmAckPayload {
-  DmAckPayload({required this.toUser, required this.ackedMsgId, required this.mac});
+  DmAckPayload({
+    required this.toUser,
+    required this.ackedMsgId,
+    required this.mac,
+  });
   final int toUser;
   final int ackedMsgId;
   final Uint8List mac;
@@ -153,14 +174,20 @@ class PingPayload {
 
 /// Plaintext inside ROOM_MSG / DM ciphertext (PROTOCOL.md §3.6).
 class InnerPlaintext {
-  InnerPlaintext({required this.sender, required this.sentAt, required this.text});
+  InnerPlaintext({
+    required this.sender,
+    required this.sentAt,
+    required this.text,
+  });
   final int sender; // user_id
   final int sentAt; // unix seconds
   final String text;
 
   static InnerPlaintext decode(Uint8List b) {
     if (b.length < 8) _bad('inner length ${b.length}');
-    if (b.length - 8 > maxTextBytes) _bad('text longer than $maxTextBytes bytes');
+    if (b.length - 8 > maxTextBytes) {
+      _bad('text longer than $maxTextBytes bytes');
+    }
     return InnerPlaintext(
       sender: readU32(b, 0),
       sentAt: readU32(b, 4),
