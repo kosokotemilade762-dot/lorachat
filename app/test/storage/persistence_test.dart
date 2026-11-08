@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,17 @@ Future<void> roundTrip(ChatRepository repo) async {
       lastSeen: DateTime.fromMillisecondsSinceEpoch(1762560000000),
     ),
   );
+  store.upsertPeer(
+    Peer(
+      userId: 5,
+      nickname: 'Ada',
+      nodeId: 0x2E11,
+      publicKey: Uint8List.fromList(List.filled(32, 8)),
+      lastSeen: DateTime.fromMillisecondsSinceEpoch(1762560000000),
+      keyChangedFrom: 2,
+    ),
+  );
+  store.setVerified(2, true);
   final dm = store.ensureDirect(store.peer(2)!);
   store.addMessage(dm.id, msg(3)); // still queued when the "app closes"
   store.addMessage(
@@ -75,6 +87,10 @@ Future<void> roundTrip(ChatRepository repo) async {
   expect(crew.messages.last.rssi, -90);
   expect(again.peer(2)!.nickname, 'Ada');
   expect(again.peer(2)!.publicKey, List.filled(32, 7));
+  expect(again.peer(2)!.verified, isTrue);
+  expect(again.peer(2)!.keyChangedFrom, isNull);
+  expect(again.peer(5)!.verified, isFalse);
+  expect(again.peer(5)!.keyChangedFrom, 2);
   final dmAgain = again.conversation(dm.id)!.messages;
   expect(dmAgain.map((m) => m.status), [
     DeliveryStatus.failed,
@@ -105,6 +121,60 @@ void main() {
     );
     await roundTrip(repo);
     await repo.close();
+  });
+
+  test('SQLite: a Phase 5 (v1) database upgrades and keeps its peers', () async {
+    sqfliteFfiInit();
+    final dir = await Directory.systemTemp.createTemp('lorachat_db');
+    final path = '${dir.path}/lorachat.db';
+    final v1 = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onCreate: (db, _) async {
+          // The exact Phase 5 schema.
+          await db.execute('''
+            CREATE TABLE conversations(
+              id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+              room_tag INTEGER, peer_user_id INTEGER, unread INTEGER NOT NULL,
+              joined INTEGER NOT NULL, protected_room INTEGER NOT NULL)''');
+          await db.execute('''
+            CREATE TABLE messages(
+              conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL,
+              text TEXT NOT NULL, outgoing INTEGER NOT NULL, at_ms INTEGER NOT NULL,
+              sender_name TEXT NOT NULL, status TEXT NOT NULL, rssi INTEGER,
+              PRIMARY KEY(conversation_id, sender_user_id, msg_id))''');
+          await db.execute(
+            'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+          );
+          await db.execute(
+            '''
+            CREATE TABLE peers(
+              user_id INTEGER PRIMARY KEY, nickname TEXT NOT NULL, node_id INTEGER NOT NULL,
+              public_key BLOB NOT NULL, last_seen_ms INTEGER NOT NULL, rssi INTEGER)''',
+          );
+          await db.insert('peers', {
+            'user_id': 2,
+            'nickname': 'Ada',
+            'node_id': 0x2E11,
+            'public_key': Uint8List(32),
+            'last_seen_ms': 0,
+          });
+        },
+      ),
+    );
+    await v1.close();
+
+    final repo = await SqliteChatRepository.open(
+      factory: databaseFactoryFfi,
+      path: path,
+    );
+    final peers = (await repo.load()).peers;
+    expect(peers.single.nickname, 'Ada');
+    expect(peers.single.verified, isFalse);
+    expect(peers.single.keyChangedFrom, isNull);
+    await repo.close();
+    await dir.delete(recursive: true);
   });
 
   test(

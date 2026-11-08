@@ -39,5 +39,13 @@ abstract final class AppColors {
   static const ripple = accent;
   static const scanRing = accent;
   static const scrim = Color(0xCC000000);
+
+  /// QR codes stay dark-on-white even in the dark theme: phone scanners
+  /// read that most reliably, and it's what the venue lighting needs.
+  static const qrBackground = Color(0xFFFFFFFF);
+  static const qrModules = Color(0xFF0A0C0F);
+
+  /// Tinted card behind the key-change warning.
+  static const warningSurface = Color(0xFF3A2E0B);
   static const transparent = Color(0x00000000);
 }

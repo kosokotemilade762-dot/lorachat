@@ -6,7 +6,7 @@ import '../storage/chat_repository.dart';
 import 'models.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
-enum ChatEventKind { incoming, delivered, failed, firstSuccess }
+enum ChatEventKind { incoming, delivered, failed, firstSuccess, keyChanged }
 
 class ChatEvent {
   const ChatEvent(this.kind, this.conversationId);
@@ -152,6 +152,9 @@ class ChatStore extends ChangeNotifier {
     if (existing == null) {
       _peers[p.userId] = p;
       saved = p;
+      if (p.keyChangedFrom != null) {
+        _events.add(ChatEvent(ChatEventKind.keyChanged, 'dm:${p.userId}'));
+      }
     } else {
       existing
         ..nickname = p.nickname
@@ -166,6 +169,58 @@ class ChatStore extends ChangeNotifier {
       }
     }
     _persist(() => repo.upsertPeer(saved));
+    notifyListeners();
+  }
+
+  /// A contact = someone you've messaged directly or verified.
+  /// Only contacts trigger the key-change warning (nicknames aren't unique).
+  bool isContact(Peer p) {
+    if (p.verified) return true;
+    final dm = _conversations['dm:${p.userId}'];
+    return dm != null && dm.messages.isNotEmpty;
+  }
+
+  /// The contact that a newly heard key might be replacing (PLAN.md §7.4):
+  /// same nickname (ignoring case) or same board, but a different key.
+  Peer? keyChangeCandidate({
+    required int userId,
+    required String nickname,
+    required int nodeId,
+  }) {
+    if (_peers.containsKey(userId)) return null;
+    final name = nickname.toLowerCase();
+    Peer? match;
+    for (final p in _peers.values) {
+      if (!isContact(p)) continue;
+      if (p.nickname.toLowerCase() == name) return p; // strongest signal
+      if (p.nodeId == nodeId) match ??= p;
+    }
+    return match;
+  }
+
+  /// Contacts whose key may have been replaced by [p] (for the old thread's banner).
+  Peer? replacementFor(int userId) {
+    for (final p in _peers.values) {
+      if (p.keyChangedFrom == userId) return p;
+    }
+    return null;
+  }
+
+  void setVerified(int userId, bool verified) {
+    final p = _peers[userId];
+    if (p == null) return;
+    p.verified = verified;
+    if (verified) p.keyChangedFrom = null;
+    _persist(() => repo.upsertPeer(p));
+    notifyListeners();
+  }
+
+  /// "I know about this, stop warning me" without verifying.
+  void dismissKeyWarning(int userId) {
+    final p = _peers[userId];
+    if (p == null || p.keyChangedFrom == null) return;
+    p.keyChangedFrom = null;
+    _persist(() => repo.upsertPeer(p));
     notifyListeners();
   }
 

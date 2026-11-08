@@ -9,18 +9,19 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 5 — Identity + rooms: done in CI (2026-11-08), waiting for the owner's review.**
+**Phase 6 — DMs, contacts, verification: done in CI (2026-11-08), waiting for the owner's review.**
 
 Order agreed 2026-11-08 (DECISIONS #9):
 1. Phase 2 (done).
 2. App UI 1 (done).
-3. Phase 5 (this step). DM crypto was pulled forward (DECISIONS #29).
-4. Phase 6 remainder: retries, contacts, QR, key-change warning.
+3. Phase 5 (done). DM crypto was pulled forward (DECISIONS #29).
+4. Phase 6 remainder: retries, contacts, QR, key-change warning (this step).
 5. Firmware Phases 3–4 when the owner has a board.
 
 Still pending:
 - The owner's hardware tests for Phases 0 and 1.
 - The owner's haptics feedback on the APK.
+- The owner's decision on DECISIONS #44 (mesh dedupe vs DM retries), needed before Phase 3.
 
 ## Hardware facts (do not change)
 
@@ -95,7 +96,7 @@ app/                       Flutter app
   lib/link/                NodeLink (phone <-> board); real BLE arrives in Phase 4
   lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
-  lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher
+  lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLite / memory)
   lib/ui/                  screens + widgets (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)

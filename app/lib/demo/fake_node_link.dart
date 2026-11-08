@@ -135,6 +135,15 @@ class FakeNodeLink extends NodeLink {
     if (state == LinkState.connected) _sendInfo();
   }
 
+  /// Ada "reinstalls the app": she announces a new key with the same
+  /// nickname and board, which should trigger the key-change warning.
+  Future<void> simulateKeyChange() async {
+    if (state != LinkState.connected) return;
+    final ada = world.peers.firstWhere((p) => p.nickname == 'Ada');
+    await ada.newKey();
+    _hear(world.announceFrame(ada));
+  }
+
   Future<void> simulateIncoming() async {
     if (state != LinkState.connected) return;
     _hear(await world.chatterFrame());

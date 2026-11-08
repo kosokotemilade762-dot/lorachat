@@ -45,6 +45,12 @@ abstract final class PhosphorLight {
   static const globe = IconData(0xe288, fontFamily: _family);
   static const eye = IconData(0xe220, fontFamily: _family);
   static const eyeSlash = IconData(0xe224, fontFamily: _family);
+  static const addressBook = IconData(0xe6f8, fontFamily: _family);
+  static const qrCode = IconData(0xe3e6, fontFamily: _family);
+  static const scan = IconData(0xebb6, fontFamily: _family);
+  static const sealCheck = IconData(0xe606, fontFamily: _family);
+  static const shieldWarning = IconData(0xe412, fontFamily: _family);
+  static const camera = IconData(0xe10e, fontFamily: _family);
 }
 
 abstract final class PhosphorFill {
@@ -89,4 +95,10 @@ abstract final class PhosphorFill {
   static const globe = IconData(0xe288, fontFamily: _family);
   static const eye = IconData(0xe220, fontFamily: _family);
   static const eyeSlash = IconData(0xe224, fontFamily: _family);
+  static const addressBook = IconData(0xe6f8, fontFamily: _family);
+  static const qrCode = IconData(0xe3e6, fontFamily: _family);
+  static const scan = IconData(0xebb6, fontFamily: _family);
+  static const sealCheck = IconData(0xe606, fontFamily: _family);
+  static const shieldWarning = IconData(0xe412, fontFamily: _family);
+  static const camera = IconData(0xe10e, fontFamily: _family);
 }

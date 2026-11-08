@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,17 +10,38 @@ import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/crypto/key_ring.dart';
 import 'package:lorachat/crypto/mesh_cipher.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
+import 'package:lorachat/crypto/verify_code.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
 import 'package:lorachat/link/node_link.dart';
+import 'package:lorachat/protocol/ble_message.dart';
+import 'package:lorachat/protocol/frame.dart';
+import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/secret_store.dart';
+
+/// FakeNodeLink that also records every SEND the app gives the board.
+class RecordingLink extends FakeNodeLink {
+  RecordingLink({required super.world, super.random, super.now, super.timings});
+  final sent = <BleSend>[];
+
+  @override
+  Future<void> writeBytes(Uint8List bytes) {
+    final m = BleMessage.decode(bytes);
+    if (m is BleSend) sent.add(m);
+    return super.writeBytes(bytes);
+  }
+
+  /// Pretend the radio heard [f] (bypasses DemoWorld).
+  void hearFrame(Frame f, {int rssi = -80}) =>
+      onBytesFromNode(BleRecv(rssi: rssi, frame: f.encode()).encode());
+}
 
 /// Slow async setup (Argon2, X25519) happens outside fake time; the board,
 /// timers and chat logic run inside it.
 class Harness {
   Harness(FakeAsync fake, this.world, this.identity, {DemoTimings? timings}) {
     final clock = fake.getClock(DateTime(2026, 11, 8, 20));
-    link = FakeNodeLink(
+    link = RecordingLink(
       world: world,
       random: Random(2),
       now: clock.now,
@@ -35,7 +57,6 @@ class Harness {
       store: store,
       cipher: MeshCipher(keys, peerPublicKey: (u) => store.peer(u)?.publicKey),
       keys: keys,
-      ackTimeout: const Duration(seconds: 10),
       random: Random(3),
     );
     store.events.listen(events.add);
@@ -44,7 +65,7 @@ class Harness {
   }
   final DemoWorld world;
   final Identity identity;
-  late final FakeNodeLink link;
+  late final RecordingLink link;
   late final MemorySecretStore secrets;
   late final KeyRing keys;
   late final ChatStore store;
@@ -72,10 +93,12 @@ const fastChatter = DemoTimings(
 
 void main() {
   late DemoWorld world;
+  late DemoWorld lossyWorld; // every first ACK is lost
   late Identity identity;
 
   setUp(() async {
-    world = await DemoWorld.create(random: Random(1));
+    world = await DemoWorld.create(random: Random(1), ackLossRate: 0);
+    lossyWorld = await DemoWorld.create(random: Random(1), ackLossRate: 1);
     identity = await IdentityStore(MemorySecretStore())
         .loadOrCreate(random: Random(9));
     await MeshCrypto.roomKey(
@@ -139,30 +162,44 @@ void main() {
     });
   });
 
-  test(
-    'DM to out-of-range peer fails after the ACK timeout; retry re-sends',
-    () {
-      fakeAsync((fake) {
-        final h = Harness(fake, world, identity);
-        h.connect(fake);
-        final sam = h.store.peer(h.peerNamed('Sam').userId)!;
-        final convId = h.service.openDirect(sam);
-        h.service.sendText(convId, 'you there?');
-        fake.elapse(const Duration(seconds: 1));
-        final msg = h.store.conversation(convId)!.messages.first;
-        expect(msg.status, DeliveryStatus.transmitted);
-        fake.elapse(const Duration(seconds: 10));
-        expect(msg.status, DeliveryStatus.failed);
+  test('DM to out-of-range peer: 3 retries (8/20/45 s), then failed; tap-retry re-sends', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      final sam = h.store.peer(h.peerNamed('Sam').userId)!;
+      final convId = h.service.openDirect(sam);
+      h.service.sendText(convId, 'you there?');
+      fake.elapse(const Duration(seconds: 1));
+      final msg = h.store.conversation(convId)!.messages.first;
+      expect(msg.status, DeliveryStatus.transmitted);
+      expect(h.service.attemptsFor(msg.msgId), 1);
+      fake.elapse(const Duration(seconds: 9)); // first wait (8 s) is over
+      expect(h.service.attemptsFor(msg.msgId), 2);
+      fake.elapse(const Duration(seconds: 21));
+      expect(h.service.attemptsFor(msg.msgId), 3);
+      fake.elapse(const Duration(seconds: 46));
+      expect(h.service.attemptsFor(msg.msgId), 4);
+      expect(msg.status, DeliveryStatus.transmitted); // still hoping
+      fake.elapse(const Duration(seconds: 46)); // last 45 s wait
+      expect(msg.status, DeliveryStatus.failed);
+      expect(h.service.attemptsFor(msg.msgId), isNull);
+      final dmSends = h.link.sent
+          .where((s) => s.type == FrameType.dm && s.msgId == msg.msgId)
+          .toList();
+      expect(dmSends, hasLength(4)); // same msg_id every time (PLAN.md §7.2)
+      final nonces = dmSends
+          .map((s) => DmPayload.decode(s.payload).nonce.join(','))
+          .toSet();
+      expect(nonces, hasLength(4)); // fresh nonce every time
 
-        h.service.retry(convId, msg.msgId);
-        fake.flushMicrotasks();
-        final msgs = h.store.conversation(convId)!.messages;
-        expect(msgs, hasLength(1));
-        expect(msgs.single.msgId, isNot(msg.msgId));
-        expect(msgs.single.status, DeliveryStatus.queued);
-      });
-    },
-  );
+      h.service.retry(convId, msg.msgId);
+      fake.flushMicrotasks();
+      final msgs = h.store.conversation(convId)!.messages;
+      expect(msgs, hasLength(1));
+      expect(msgs.single.msgId, isNot(msg.msgId));
+      expect(msgs.single.status, DeliveryStatus.queued);
+    });
+  });
 
   test('queued messages fail when the board link is lost', () {
     fakeAsync((fake) {
@@ -270,6 +307,155 @@ void main() {
           .then((e) => err = e);
       fake.flushMicrotasks();
       expect(err, 'Message is too long');
+    });
+  });
+  test('lost ACK: the retry (same msg_id) gets the ACK -> delivered', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, lossyWorld, identity);
+      h.connect(fake);
+      final ada = h.store.peer(h.peerNamed('Ada').userId)!;
+      final convId = h.service.openDirect(ada);
+      h.service.sendText(convId, 'meet at the bar');
+      fake.elapse(const Duration(seconds: 5));
+      final msg = h.store.conversation(convId)!.messages.first;
+      expect(msg.status, DeliveryStatus.transmitted); // ACK was lost
+      fake.elapse(const Duration(seconds: 8)); // retry at ~8 s, ACK ~2 s later
+      expect(msg.status, DeliveryStatus.delivered);
+      expect(h.link.sent.where((s) => s.type == FrameType.dm), hasLength(2));
+      fake.elapse(const Duration(minutes: 3));
+      expect(msg.status, DeliveryStatus.delivered); // no more retries
+      expect(h.link.sent.where((s) => s.type == FrameType.dm), hasLength(2));
+    });
+  });
+
+  test('receiving a DM retry: shown once, ACKed again', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      final ada = h.peerNamed('Ada');
+      Future<Frame> dmFromAda(int msgId, int nonceByte) async {
+        final key = await MeshCrypto.dmKey(
+          ada.privateKey,
+          identity.publicKey,
+          ada.userId,
+          identity.userId,
+        );
+        final inner = InnerPlaintext(
+          sender: ada.userId,
+          sentAt: 0,
+          text: 'did you get this?',
+        ).encode();
+        final nonce = Uint8List(nonceLength)..fillRange(0, 12, nonceByte);
+        Frame shell(Uint8List payload) => Frame(
+          type: FrameType.dm,
+          ttl: 2,
+          src: ada.nodeId,
+          dst: 0x1A2B,
+          msgId: msgId,
+          payload: payload,
+        );
+        final ad = shell(
+          Uint8List(4 + nonceLength + inner.length + macTagLength),
+        ).associatedData();
+        final ct = await MeshCrypto.seal(key, nonce, inner, ad);
+        return shell(
+          DmPayload(
+            toUser: identity.userId,
+            nonce: nonce,
+            ciphertext: ct,
+          ).encode(),
+        );
+      }
+
+      late Frame first, again, retry;
+      dmFromAda(77, 1).then((f) => first = f);
+      dmFromAda(77, 1).then((f) => again = f); // same copy via another relay
+      dmFromAda(77, 2).then((f) => retry = f); // retry: fresh nonce
+      fake.flushMicrotasks();
+      int acks() => h.link.sent
+          .where(
+            (s) =>
+                s.type == FrameType.dmAck &&
+                DmAckPayload.decode(s.payload).ackedMsgId == 77,
+          )
+          .length;
+
+      h.link.hearFrame(first);
+      fake.flushMicrotasks();
+      h.link.hearFrame(again);
+      fake.flushMicrotasks();
+      expect(acks(), 1);
+      h.link.hearFrame(retry);
+      fake.flushMicrotasks();
+      expect(acks(), 2);
+      final conv = h.store.conversation('dm:${ada.userId}')!;
+      expect(conv.messages.where((m) => m.msgId == 77), hasLength(1));
+    });
+  });
+
+  test('key change: contact re-announces with a new key -> warning', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      final oldAda = h.store.peer(h.peerNamed('Ada').userId)!;
+      h.service.sendText(h.service.openDirect(oldAda), 'hi');
+      fake.elapse(const Duration(seconds: 5)); // Ada is now a contact
+
+      // Kofi isn't a contact: his new key is just a new person, no warning.
+      final kofi = h.peerNamed('Kofi');
+      final oldKofiId = kofi.userId;
+      kofi.newKey().then((_) => h.link.hearFrame(world.announceFrame(kofi)));
+      // Ada reinstalls: same nickname and board, new key.
+      h.link.simulateKeyChange();
+      fake.elapse(const Duration(seconds: 1));
+
+      final newKofi = h.store.peer(kofi.userId)!;
+      expect(newKofi.userId, isNot(oldKofiId));
+      expect(newKofi.keyChangedFrom, isNull);
+
+      final newAda = h.store.peer(h.peerNamed('Ada').userId)!;
+      expect(newAda.userId, isNot(oldAda.userId));
+      expect(newAda.keyChangedFrom, oldAda.userId);
+      expect(h.store.replacementFor(oldAda.userId)?.userId, newAda.userId);
+      expect(
+        h.events.where((e) => e.kind == ChatEventKind.keyChanged),
+        hasLength(1),
+      );
+
+      h.store.dismissKeyWarning(newAda.userId);
+      expect(newAda.keyChangedFrom, isNull);
+    });
+  });
+
+  test('QR verification outcomes', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      final ada = h.peerNamed('Ada');
+      final mia = h.peerNamed('Mia');
+      final adaCode = VerifyCode.encode(ada.publicKey);
+
+      expect(h.service.verifyScanned('hello'), VerifyOutcome.notACode);
+      expect(
+        h.service.verifyScanned(h.service.myVerifyCode),
+        VerifyOutcome.yourOwn,
+      );
+      expect(
+        h.service.verifyScanned(adaCode, expectUserId: mia.userId),
+        VerifyOutcome.mismatch,
+      );
+      expect(h.store.peer(mia.userId)!.verified, isFalse);
+      final stranger = Uint8List(32)..fillRange(0, 32, 9);
+      expect(
+        h.service.verifyScanned(VerifyCode.encode(stranger)),
+        VerifyOutcome.unknown,
+      );
+      expect(
+        h.service.verifyScanned(adaCode, expectUserId: ada.userId),
+        VerifyOutcome.verified,
+      );
+      expect(h.store.peer(ada.userId)!.verified, isTrue);
+      expect(h.store.isContact(h.store.peer(ada.userId)!), isTrue);
     });
   });
 }

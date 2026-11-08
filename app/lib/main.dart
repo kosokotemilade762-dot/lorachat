@@ -49,7 +49,7 @@ Future<AppServices> createServices({
   NodeLink? link,
   ChatRepository? repo,
   SecretStore? secrets,
-  Duration ackTimeout = const Duration(seconds: 12),
+  List<Duration> ackWaits = ChatService.defaultAckWaits,
   Random? random,
 }) async {
   final secretStore =
@@ -86,7 +86,7 @@ Future<AppServices> createServices({
       peerPublicKey: (uid) => store.peer(uid)?.publicKey,
     ),
     keys: keys,
-    ackTimeout: ackTimeout,
+    ackWaits: ackWaits,
     random: random,
   );
   await service.ensureMeshRoom();

@@ -25,7 +25,7 @@ void main() {
       // timers run in the same zone as the widgets.
       final world = (await tester.runAsync(() async {
         await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
-        return DemoWorld.create(random: Random(1));
+        return DemoWorld.create(random: Random(1), ackLossRate: 0);
       }))!;
       final link = FakeNodeLink(
         world: world,

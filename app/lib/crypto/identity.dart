@@ -17,15 +17,20 @@ class Identity {
   final Uint8List fingerprint;
 
   /// "4c7f 6cfb 42f2 …" — first [groups] groups of 4 hex digits.
-  String fingerprintText({int groups = 8}) {
-    final hex = fingerprint
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
-    return [
-      for (var i = 0; i < groups * 4 && i < hex.length; i += 4)
-        hex.substring(i, i + 4),
-    ].join(' ');
-  }
+  String fingerprintText({int groups = 8}) =>
+      fingerprintTextOf(publicKey, groups: groups);
+}
+
+/// Fingerprint of any public key as groups of 4 hex digits (PROTOCOL.md §5.1).
+/// 16 groups = the whole SHA-256, used when comparing in person.
+String fingerprintTextOf(Uint8List publicKey, {int groups = 16}) {
+  final hex = MeshCrypto.sha256(publicKey)
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return [
+    for (var i = 0; i < groups * 4 && i < hex.length; i += 4)
+      hex.substring(i, i + 4),
+  ].join(' ');
 }
 
 /// Loads the identity from secure storage, creating it on first run.

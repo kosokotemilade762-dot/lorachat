@@ -22,6 +22,8 @@ class Peer {
     required this.publicKey,
     required this.lastSeen,
     this.rssi,
+    this.verified = false,
+    this.keyChangedFrom,
   });
   final int userId;
   String nickname;
@@ -30,6 +32,14 @@ class Peer {
   DateTime lastSeen;
   int? rssi;
 
+  /// True after a QR scan or an in-person fingerprint check (PLAN.md §7.4).
+  bool verified;
+
+  /// Set when this key showed up with the nickname or board of an existing
+  /// contact (user id of that contact). Cleared once the user verifies or
+  /// dismisses the warning.
+  int? keyChangedFrom;
+
   Peer copy() => Peer(
     userId: userId,
     nickname: nickname,
@@ -37,6 +47,8 @@ class Peer {
     publicKey: publicKey,
     lastSeen: lastSeen,
     rssi: rssi,
+    verified: verified,
+    keyChangedFrom: keyChangedFrom,
   );
 }
 

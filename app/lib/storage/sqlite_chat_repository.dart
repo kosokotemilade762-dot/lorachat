@@ -11,7 +11,7 @@ class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._db);
   final Database _db;
 
-  static const _version = 1;
+  static const _version = 2;
 
   static Future<SqliteChatRepository> open({
     DatabaseFactory? factory,
@@ -21,7 +21,11 @@ class SqliteChatRepository implements ChatRepository {
     final dbPath = path ?? p.join(await f.getDatabasesPath(), 'lorachat.db');
     final db = await f.openDatabase(
       dbPath,
-      options: OpenDatabaseOptions(version: _version, onCreate: _create),
+      options: OpenDatabaseOptions(
+        version: _version,
+        onCreate: _create,
+        onUpgrade: _upgrade,
+      ),
     );
     return SqliteChatRepository._(db);
   }
@@ -41,15 +45,24 @@ class SqliteChatRepository implements ChatRepository {
     await db.execute(
       'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
     );
-    await db.execute(
-      '''
+    await db.execute('''
       CREATE TABLE peers(
         user_id INTEGER PRIMARY KEY, nickname TEXT NOT NULL, node_id INTEGER NOT NULL,
-        public_key BLOB NOT NULL, last_seen_ms INTEGER NOT NULL, rssi INTEGER)''',
-    );
+        public_key BLOB NOT NULL, last_seen_ms INTEGER NOT NULL, rssi INTEGER,
+        verified INTEGER NOT NULL DEFAULT 0, key_changed_from INTEGER)''');
     await db.execute(
       'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
     );
+  }
+
+  /// v1 (Phase 5) -> v2 (Phase 6): contact verification + key-change warning.
+  static Future<void> _upgrade(Database db, int from, int to) async {
+    if (from < 2) {
+      await db.execute(
+        'ALTER TABLE peers ADD COLUMN verified INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute('ALTER TABLE peers ADD COLUMN key_changed_from INTEGER');
+    }
   }
 
   @override
@@ -90,6 +103,8 @@ class SqliteChatRepository implements ChatRepository {
               r['last_seen_ms'] as int,
             ),
             rssi: r['rssi'] as int?,
+            verified: r['verified'] == 1,
+            keyChangedFrom: r['key_changed_from'] as int?,
           ),
         )
         .toList();
@@ -160,6 +175,8 @@ class SqliteChatRepository implements ChatRepository {
     'public_key': peer.publicKey,
     'last_seen_ms': peer.lastSeen.millisecondsSinceEpoch,
     'rssi': peer.rssi,
+    'verified': peer.verified ? 1 : 0,
+    'key_changed_from': peer.keyChangedFrom,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override

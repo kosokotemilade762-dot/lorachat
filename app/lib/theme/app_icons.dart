@@ -16,6 +16,8 @@ abstract final class AppIcons {
       _w(PhosphorLight.broadcast, PhosphorFill.broadcast, active);
   static IconData settings({bool active = false}) =>
       _w(PhosphorLight.gear, PhosphorFill.gear, active);
+  static IconData people({bool active = false}) =>
+      _w(PhosphorLight.addressBook, PhosphorFill.addressBook, active);
 
   // Messaging
   static IconData get send => PhosphorLight.paperPlaneRight;
@@ -34,6 +36,15 @@ abstract final class AppIcons {
   static IconData get edit => PhosphorLight.pencilSimple;
   static IconData get show => PhosphorLight.eye;
   static IconData get hide => PhosphorLight.eyeSlash;
+
+  // Contacts / verification
+  static IconData get qrCode => PhosphorLight.qrCode;
+  static IconData get scan => PhosphorLight.scan;
+  static IconData get keyChanged => PhosphorLight.shieldWarning;
+  static IconData get camera => PhosphorLight.camera;
+
+  /// Always Fill: the badge must read as solid at small sizes.
+  static IconData get verified => PhosphorFill.sealCheck;
 
   // Board / radio
   static IconData get bluetooth => PhosphorLight.bluetooth;

@@ -16,6 +16,7 @@ import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/theme/app_theme.dart';
 import 'package:lorachat/ui/screens/gallery_screen.dart';
+import 'package:lorachat/ui/screens/scan_screen.dart';
 
 const outDir = String.fromEnvironment('SHOTS');
 
@@ -73,7 +74,7 @@ void main() {
     final world = (await tester.runAsync(() async {
       await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
       await MeshCrypto.roomKey('#crew', 'backstage');
-      return DemoWorld.create(random: Random(5));
+      return DemoWorld.create(random: Random(5), ackLossRate: 0);
     }))!;
     late final AppServices services;
     createServices(
@@ -87,7 +88,7 @@ void main() {
       ),
       repo: MemoryChatRepository(),
       secrets: MemorySecretStore(),
-      ackTimeout: const Duration(seconds: 6),
+      ackWaits: const [Duration(seconds: 6)],
     ).then((s) => services = s);
     await tester.pump();
     final link = services.link as FakeNodeLink;
@@ -187,6 +188,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
     await shot(tester, '11_settings');
+
+    // Phase 6: People, contact, my code, key change, scan.
+    Future<void> go() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+    }
+
+    await tester.tap(find.text('People'));
+    await go();
+    await shot(tester, '12_people');
+    await tester.tap(find.text('Ada'));
+    await go();
+    await shot(tester, '13_contact');
+    await tester.tap(find.text('Compare fingerprints instead'));
+    await go();
+    await shot(tester, '14_compare_dialog');
+    await tester.tap(find.text('They match'));
+    await go();
+    await tester.tap(find.byTooltip('Back'));
+    await go();
+    link.simulateKeyChange();
+    await tester.pump(const Duration(milliseconds: 300));
+    await go();
+    await shot(tester, '15_people_key_change');
+    await tester.tap(find.text('New key · verify before trusting'));
+    await go();
+    await shot(tester, '16_contact_key_change');
+    await tester.tap(find.byTooltip('Back'));
+    await go();
+    await tester.tap(find.byTooltip('My code'));
+    await go();
+    await shot(tester, '17_my_code');
+    ScanScreen.useCamera = false; // no camera plugin in tests
+    await tester.tap(find.text("Scan someone's code"));
+    await go();
+    await tester.tap(find.text("Kofi's code"));
+    await go();
+    await shot(tester, '18_after_scan');
 
     await link.disconnect();
     await tester.pump(

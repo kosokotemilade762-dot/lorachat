@@ -11,6 +11,7 @@ import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/verified_badge.dart';
 import 'join_room_sheet.dart';
 import 'thread_screen.dart';
 
@@ -128,7 +129,11 @@ class _NewMessageSheet extends StatelessWidget {
                     size: AppSizes.icon,
                     color: AppColors.textPrimary,
                   ),
-                  title: Text(p.nickname, style: text.titleMedium),
+                  title: PersonName(
+                    name: p.nickname,
+                    verified: p.verified,
+                    style: text.titleMedium,
+                  ),
                   subtitle: Text(
                     'Board ${hex4(p.nodeId)} · heard ${formatAgo(now.difference(p.lastSeen))} ago'
                     '${p.rssi == null ? '' : ' · ${p.rssi} dBm'}',

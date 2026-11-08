@@ -286,3 +286,24 @@ A failed tag check means "not for me / not authentic", and the message is silent
 
 The app sends its ANNOUNCE (§3.1) when its board connects, when the nickname changes, and
 then every 10 min ± 2 min (uniform random jitter).
+
+### 5.7 Verification QR code
+
+The QR code shown under "My code" contains the text:
+
+```
+lorachat:v1:<base64url(X25519 public key), 43 characters, no '=' padding>
+```
+
+That's 55 characters in total. A scanner accepts the code only if it has this prefix and decodes
+to exactly 32 bytes. Leading and trailing whitespace is ignored. The scanned key is accepted
+as verified only if it's **byte-for-byte equal** to the key already heard in that person's
+ANNOUNCE.
+
+### 5.8 DM retries
+
+Defined in PLAN.md §7.2; timing in DECISIONS #37.
+- A retry reuses the original `msg_id`, so the DM_ACK MAC still matches.
+- It has a fresh random nonce, so its ciphertext differs from the first copy.
+- Receivers show a DM once per `(src, msg_id)`. They send a DM_ACK for each copy with a nonce
+  they haven't seen yet.

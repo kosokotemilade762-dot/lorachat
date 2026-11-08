@@ -15,6 +15,7 @@ import '../widgets/celebration_overlay.dart';
 import '../widgets/status_bar.dart';
 import 'board_screen.dart';
 import 'chats_screen.dart';
+import 'people_screen.dart';
 import 'settings_screen.dart';
 
 /// Root layout: status bar on top, tab content, tab bar at the bottom.
@@ -23,8 +24,9 @@ class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
   static const chatsTab = 0;
-  static const boardTab = 1;
-  static const settingsTab = 2;
+  static const peopleTab = 1;
+  static const boardTab = 2;
+  static const settingsTab = 3;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -62,6 +64,7 @@ class _AppShellState extends State<AppShell> {
       case ChatEventKind.delivered:
         AppHaptics.delivered();
       case ChatEventKind.failed:
+      case ChatEventKind.keyChanged:
         AppHaptics.failed();
       case ChatEventKind.firstSuccess:
         _celebrate();
@@ -96,11 +99,12 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final unread = context.watch<ChatStore>().activeConversations.any(
-      (c) => c.unread > 0,
-    );
+    final store = context.watch<ChatStore>();
+    final unread = store.activeConversations.any((c) => c.unread > 0);
+    final keyWarning = store.peers.any((p) => p.keyChangedFrom != null);
     final tabs = [
       AppTab(label: 'Chats', icon: AppIcons.chats, badge: unread),
+      AppTab(label: 'People', icon: AppIcons.people, badge: keyWarning),
       const AppTab(label: 'Board', icon: AppIcons.board),
       const AppTab(label: 'Settings', icon: AppIcons.settings),
     ];
@@ -108,6 +112,7 @@ class _AppShellState extends State<AppShell> {
       AppShell.chatsTab => ChatsScreen(
         onPairBoard: () => _select(AppShell.boardTab),
       ),
+      AppShell.peopleTab => const PeopleScreen(),
       AppShell.boardTab => const BoardScreen(),
       _ => const SettingsScreen(),
     };

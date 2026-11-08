@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../crypto/key_ring.dart';
 import '../crypto/mesh_crypto.dart';
+import '../crypto/verify_code.dart';
 import '../link/node_link.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/frame.dart';
@@ -14,11 +15,27 @@ import 'models.dart';
 import 'payload_cipher.dart';
 import 'user_id.dart';
 
+/// Result of scanning someone's verification QR code.
+enum VerifyOutcome { verified, mismatch, unknown, yourOwn, notACode }
+
 class _Pending {
-  _Pending({required this.conversationId, required this.isDm, this.peerUserId});
+  _Pending({
+    required this.conversationId,
+    required this.isDm,
+    required this.inner,
+    this.peerUserId,
+  });
   final String conversationId;
   final bool isDm;
   final int? peerUserId;
+
+  /// Inner plaintext, kept in RAM so a retry can re-encrypt it with a fresh nonce.
+  final Uint8List inner;
+
+  /// How many times the board has transmitted this DM so far.
+  int attempts = 0;
+
+  /// Running while we wait for the DM_ACK (or the next retry).
   Timer? ackTimer;
 }
 
@@ -30,7 +47,7 @@ class ChatService {
     required this.store,
     required this.cipher,
     required this.keys,
-    this.ackTimeout = const Duration(seconds: 20),
+    this.ackWaits = defaultAckWaits,
     this.ttl = 3,
     this.announceEvery = const Duration(minutes: 10),
     this.announceJitter = const Duration(minutes: 2),
@@ -53,15 +70,24 @@ class ChatService {
   final Duration announceJitter;
   Timer? _announceTimer;
 
-  /// How long a DM waits for its ACK before showing "failed".
-  /// The full retry schedule from PLAN.md §7.2 arrives with real DMs in Phase 6.
-  final Duration ackTimeout;
+  /// PLAN.md §7.2: after each transmission of a DM, wait this long for the ACK.
+  /// Waits 1–3 are followed by a retry (same msg_id, fresh nonce); after the
+  /// last wait the DM shows "failed". So 4 transmissions in total (DECISIONS #37).
+  static const defaultAckWaits = [
+    Duration(seconds: 8),
+    Duration(seconds: 20),
+    Duration(seconds: 45),
+    Duration(seconds: 45),
+  ];
+  final List<Duration> ackWaits;
   final int ttl;
   final Random _rng;
 
   late final StreamSubscription<BleMessage> _sub;
   final Map<int, _Pending> _pending = {};
   final Set<int> _seen = {}; // src * 2^32 + msgId of frames already handled
+  final Set<String> _seenDmCopies =
+      {}; // "src:msgId:nonce" of DMs already ACKed
   LinkState _lastState = LinkState.idle;
 
   // ---------------------------------------------------------------- rooms
@@ -193,44 +219,82 @@ class ChatService {
       sentAt: now.millisecondsSinceEpoch ~/ 1000,
       text: trimmed,
     ).encode();
-    final nonce = _randomBytes(nonceLength);
-    final isDm = peer != null;
-    final type = isDm ? FrameType.dm : FrameType.roomMsg;
-    final dst = isDm ? peer.nodeId : broadcastId;
-    final payloadLen =
-        (isDm ? 4 : 2) + nonceLength + inner.length + macTagLength;
-    final ad = Frame(
-      type: type,
-      ttl: 0,
-      src: nodeId,
-      dst: dst,
-      msgId: msgId,
-      payload: Uint8List(payloadLen),
-    ).associatedData();
-    final keyId = isDm ? 'dm:${peer.userId}' : conv.id;
-    final ct = await cipher.seal(keyId, inner, nonce: nonce, ad: ad);
-    final payload = isDm
-        ? DmPayload(toUser: peer.userId, nonce: nonce, ciphertext: ct).encode()
-        : RoomMsgPayload(
-            roomTag: conv.roomTag!,
-            nonce: nonce,
-            ciphertext: ct,
-          ).encode();
-
-    _pending[msgId] = _Pending(
+    final pending = _Pending(
       conversationId: conversationId,
-      isDm: isDm,
+      isDm: peer != null,
       peerUserId: peer?.userId,
+      inner: inner,
     );
+    _pending[msgId] = pending;
+    await _transmit(msgId, pending, conv, nodeId);
+    return null;
+  }
+
+  /// Encrypts [p] with a fresh nonce and hands it to the board. Used for the
+  /// first send and for every DM retry (same msg_id each time, PLAN.md §7.2).
+  Future<void> _transmit(
+    int msgId,
+    _Pending p,
+    Conversation conv,
+    int nodeId,
+  ) async {
     try {
+      final Peer? peer = p.isDm ? store.peer(p.peerUserId!) : null;
+      if (p.isDm && peer == null) throw StateError('peer gone');
+      final nonce = _randomBytes(nonceLength);
+      final type = p.isDm ? FrameType.dm : FrameType.roomMsg;
+      final dst = p.isDm ? peer!.nodeId : broadcastId;
+      final payloadLen =
+          (p.isDm ? 4 : 2) + nonceLength + p.inner.length + macTagLength;
+      final ad = Frame(
+        type: type,
+        ttl: 0,
+        src: nodeId,
+        dst: dst,
+        msgId: msgId,
+        payload: Uint8List(payloadLen),
+      ).associatedData();
+      final keyId = p.isDm ? 'dm:${peer!.userId}' : conv.id;
+      final ct = await cipher.seal(keyId, p.inner, nonce: nonce, ad: ad);
+      final payload = p.isDm
+          ? DmPayload(
+              toUser: peer!.userId,
+              nonce: nonce,
+              ciphertext: ct,
+            ).encode()
+          : RoomMsgPayload(
+              roomTag: conv.roomTag!,
+              nonce: nonce,
+              ciphertext: ct,
+            ).encode();
       await link.send(
         BleSend(type: type, dst: dst, ttl: ttl, msgId: msgId, payload: payload),
       );
     } catch (_) {
       _fail(msgId);
     }
-    return null;
   }
+
+  /// No ACK yet: transmit again, or give up after the last wait.
+  void _onAckWaitOver(int msgId) {
+    final p = _pending[msgId];
+    if (p == null) return;
+    p.ackTimer = null;
+    final conv = store.conversation(p.conversationId);
+    final nodeId = link.nodeInfo?.nodeId;
+    if (p.attempts >= ackWaits.length ||
+        conv == null ||
+        link.state != LinkState.connected ||
+        nodeId == null) {
+      _fail(msgId);
+      return;
+    }
+    _transmit(msgId, p, conv, nodeId);
+  }
+
+  /// Number of transmissions so far for an outgoing DM still waiting for its ACK
+  /// (null when not pending). Lets the UI say "retrying".
+  int? attemptsFor(int msgId) => _pending[msgId]?.attempts;
 
   /// Re-sends a failed message as a new message.
   Future<String?> retry(String conversationId, int msgId) async {
@@ -263,6 +327,8 @@ class ChatService {
     } else if (wasConnected) {
       _announceTimer?.cancel();
       // Anything the board hadn't transmitted yet is lost with the link.
+      // DMs waiting for an ACK keep waiting; a retry that's due while the link
+      // is down fails instead (see _onAckWaitOver).
       final queued = _pending.entries
           .where((e) => e.value.ackTimer == null)
           .map((e) => e.key)
@@ -286,14 +352,23 @@ class ChatService {
 
   void _onTxDone(BleTxDone t) {
     final p = _pending[t.msgId];
-    if (p == null) return; // e.g. our own DM_ACKs
+    if (p == null || p.ackTimer != null) return; // e.g. our own DM_ACKs
+    p.attempts++;
     if (t.status != TxStatus.sent) {
-      _fail(t.msgId);
-      return;
+      // First try rejected by the board: tell the user now.
+      // A rejected retry just counts as a lost attempt.
+      if (p.attempts == 1) {
+        _fail(t.msgId);
+        return;
+      }
+    } else {
+      store.setStatus(t.msgId, DeliveryStatus.transmitted);
     }
-    store.setStatus(t.msgId, DeliveryStatus.transmitted);
     if (p.isDm) {
-      p.ackTimer = Timer(ackTimeout, () => _fail(t.msgId));
+      p.ackTimer = Timer(
+        ackWaits[p.attempts - 1],
+        () => _onAckWaitOver(t.msgId),
+      );
     } else {
       _pending.remove(t.msgId);
     }
@@ -311,7 +386,9 @@ class ChatService {
     } on FrameFormatException {
       return;
     }
-    if (!isPeerReplay) {
+    // DMs skip this check: a retry reuses the msg_id, and we must ACK it
+    // again in case our first ACK was lost (_onDm has its own dedupe).
+    if (!isPeerReplay && f.type != FrameType.dm) {
       final key =
           f.src * 0x100000000 +
           f.msgId; // not `<< 32`: web ints are 32-bit for shifts
@@ -340,6 +417,12 @@ class ChatService {
     final a = AnnouncePayload.decode(f.payload);
     final uid = userIdFromPublicKey(a.publicKey);
     if (uid == store.me.userId) return;
+    // PLAN.md §7.4: a new key using a contact's nickname or board gets a warning.
+    final replaced = store.keyChangeCandidate(
+      userId: uid,
+      nickname: a.nickname,
+      nodeId: f.src,
+    );
     store.upsertPeer(
       Peer(
         userId: uid,
@@ -348,8 +431,32 @@ class ChatService {
         publicKey: a.publicKey,
         lastSeen: link.now().subtract(Duration(seconds: ageS)),
         rssi: rssi,
+        keyChangedFrom: replaced?.userId,
       ),
     );
+  }
+
+  // ---------------------------------------------------------------- verify
+
+  /// Our own verification QR code text.
+  String get myVerifyCode => VerifyCode.encode(keys.identity.publicKey);
+
+  /// Checks a scanned QR code. With [expectUserId], the code must belong to
+  /// that contact; otherwise any known person is accepted.
+  VerifyOutcome verifyScanned(String code, {int? expectUserId}) {
+    final pub = VerifyCode.decode(code);
+    if (pub == null) return VerifyOutcome.notACode;
+    final uid = userIdFromPublicKey(pub);
+    if (uid == store.me.userId) return VerifyOutcome.yourOwn;
+    if (expectUserId != null && uid != expectUserId) {
+      return VerifyOutcome.mismatch;
+    }
+    final peer = store.peer(uid);
+    if (peer == null || !_equal(peer.publicKey, pub)) {
+      return VerifyOutcome.unknown;
+    }
+    store.setVerified(uid, true);
+    return VerifyOutcome.verified;
   }
 
   Future<void> _onRoomMsg(Frame f, int rssi) async {
@@ -375,6 +482,11 @@ class ChatService {
   Future<void> _onDm(Frame f, int rssi) async {
     final p = DmPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
+    // The same copy arriving twice (e.g. via two relays) is ACKed once;
+    // a retry has a fresh nonce, so it's ACKed again.
+    final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
+    if (!_seenDmCopies.add(copy)) return;
+    if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
     // Try the keys of every peer we know on the sending node.
     for (final peer in store.peers.where((x) => x.nodeId == f.src)) {
       final plain = await cipher.open(
@@ -387,7 +499,10 @@ class ChatService {
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
       final conv = store.ensureDirect(peer);
-      store.addMessage(conv.id, _incoming(f, inner, rssi));
+      final already = conv.messages.any(
+        (m) => !m.outgoing && m.msgId == f.msgId,
+      );
+      if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi));
       await _sendAck(peer, f);
       return;
     }

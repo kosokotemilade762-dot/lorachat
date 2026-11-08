@@ -11,9 +11,11 @@ import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/nickname_field.dart';
+import '../routes.dart';
 import 'gallery_screen.dart';
+import 'my_code_screen.dart';
 
-const appVersion = '0.3.0';
+const appVersion = '0.4.0';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -78,11 +80,13 @@ class SettingsScreen extends StatelessWidget {
           subtitle: 'Your nickname · tap to change',
         ),
         action(
-          AppIcons.fingerprint,
-          'Your key fingerprint',
-          null,
-          subtitle: context.read<KeyRing>().identity.fingerprintText(),
-          enabled: true,
+          AppIcons.qrCode,
+          'My code',
+          () =>
+              Navigator.of(context)
+                  .push(slideRoute<void>(const MyCodeScreen())),
+          subtitle:
+              'Fingerprint ${context.read<KeyRing>().identity.fingerprintText(groups: 4)} …',
         ),
         section('Haptics'),
         SwitchListTile(
@@ -129,6 +133,14 @@ class SettingsScreen extends StatelessWidget {
             'Simulate incoming message',
             connected ? demo.simulateIncoming : null,
             subtitle: 'Someone posts in #mesh',
+          ),
+          action(
+            AppIcons.keyChanged,
+            'Simulate: Ada gets a new key',
+            connected ? demo.simulateKeyChange : null,
+            subtitle:
+                'As if she reinstalled the app. Message Ada first, '
+                'so she is one of your contacts.',
           ),
           action(
             AppIcons.lock,

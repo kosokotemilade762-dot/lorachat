@@ -9,29 +9,39 @@ import '../protocol/payloads.dart';
 /// A simulated person (their phone + board) somewhere in the venue, with a
 /// real X25519 identity so the app's real encryption is exercised end to end.
 class DemoPeer {
-  DemoPeer._(
-    this.nickname,
-    this.nodeId,
-    this.inRange,
-    this.privateKey,
-    this.publicKey,
-  ) : userId = MeshCrypto.userId(publicKey);
+  DemoPeer._(this.nickname, this.nodeId, this.inRange);
 
   static Future<DemoPeer> create(
     String nickname,
     int nodeId, {
     bool inRange = true,
   }) async {
-    final seed = MeshCrypto.sha256(utf8.encode('demo-peer:$nickname'));
-    final (priv, pub) = await MeshCrypto.newIdentityFromSeed(seed);
-    return DemoPeer._(nickname, nodeId, inRange, priv, pub);
+    final p = DemoPeer._(nickname, nodeId, inRange);
+    await p._setKey('demo-peer:$nickname');
+    return p;
   }
 
   final String nickname;
   final int nodeId;
-  final Uint8List privateKey;
-  final Uint8List publicKey;
-  final int userId;
+  late Uint8List privateKey;
+  late Uint8List publicKey;
+  late int userId;
+  int _generation = 0;
+
+  Future<void> _setKey(String seedText) async {
+    final (priv, pub) = await MeshCrypto.newIdentityFromSeed(
+      MeshCrypto.sha256(utf8.encode(seedText)),
+    );
+    privateKey = priv;
+    publicKey = pub;
+    userId = MeshCrypto.userId(pub);
+  }
+
+  /// Simulates reinstalling the app: same nickname and board, new key.
+  Future<void> newKey() async {
+    _generation++;
+    await _setKey('demo-peer:$nickname:$_generation');
+  }
 
   /// Out-of-range peers were heard once (they show in the peer list) but never ACK.
   final bool inRange;
@@ -51,13 +61,18 @@ class _DemoRoom {
 /// Simulated remote phones for demo mode. They play the *other* ends of
 /// conversations with their own keys; the demo board itself never reads payloads.
 class DemoWorld {
-  DemoWorld._(this.peers, this._rooms, this._rng);
+  DemoWorld._(this.peers, this._rooms, this._rng, this.ackLossRate);
 
   /// Demo password room, so joining with a password can be tried without hardware.
   static const crewRoom = '#crew';
   static const crewPassword = 'backstage';
 
-  static Future<DemoWorld> create({Random? random}) async {
+  /// [ackLossRate]: chance that the ACK for a DM's first transmission is
+  /// "lost on the air", so the app's retry (PLAN.md §7.2) can be seen working.
+  static Future<DemoWorld> create({
+    Random? random,
+    double ackLossRate = 0.25,
+  }) async {
     final peers = [
       await DemoPeer.create('Ada', 0x2E11),
       await DemoPeer.create('Kofi', 0x5A0C),
@@ -75,8 +90,13 @@ class DemoWorld {
         'Mia',
       ]),
     ];
-    return DemoWorld._(peers, rooms, random ?? Random());
+    return DemoWorld._(peers, rooms, random ?? Random(), ackLossRate);
   }
+
+  final double ackLossRate;
+
+  /// DM msg_ids each peer has already received (a retry reuses the msg_id).
+  final Map<String, Set<int>> _dmsReceived = {};
 
   final List<DemoPeer> peers;
   final List<_DemoRoom> _rooms;
@@ -193,9 +213,13 @@ class DemoWorld {
       return const [];
     }
 
+    final firstCopy = (_dmsReceived[peer.nickname] ??= {}).add(sent.msgId);
     final mac = await MeshCrypto.ackMac(key, sent.msgId);
-    final reactions = <DemoReaction>[
-      (
+    final reactions = <DemoReaction>[];
+    // Lost ACK: they got the message, but our board never hears the ACK.
+    final ackLost = firstCopy && _rng.nextDouble() < ackLossRate;
+    if (!ackLost) {
+      reactions.add((
         delay: Duration(milliseconds: 1200 + _rng.nextInt(1400)),
         frame: Frame(
           type: FrameType.dmAck,
@@ -209,9 +233,9 @@ class DemoWorld {
             mac: mac,
           ).encode(),
         ),
-      ),
-    ];
-    if (_rng.nextDouble() < 0.6) {
+      ));
+    }
+    if (firstCopy && _rng.nextDouble() < 0.6) {
       final text = dmReplies[_rng.nextInt(dmReplies.length)];
       final inner = _inner(peer, text);
       final nonce = _nonce();

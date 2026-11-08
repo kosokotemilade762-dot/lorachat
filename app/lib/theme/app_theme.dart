@@ -120,9 +120,13 @@ abstract final class AppTheme {
         backgroundColor: AppColors.surface,
         showDragHandle: true,
       ),
-      snackBarTheme: const SnackBarThemeData(
+      snackBarTheme: SnackBarThemeData(
         backgroundColor: AppColors.surfaceRaised,
-        contentTextStyle: TextStyle(color: AppColors.textPrimary, fontSize: 16),
+        // From the text theme so it keeps the app font.
+        contentTextStyle: base.textTheme.bodyLarge?.copyWith(
+          color: AppColors.textPrimary,
+          fontSize: 16,
+        ),
         behavior: SnackBarBehavior.floating,
       ),
     );

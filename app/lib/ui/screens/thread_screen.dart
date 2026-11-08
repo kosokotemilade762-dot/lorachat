@@ -9,7 +9,11 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../conversation_labels.dart';
+import '../routes.dart';
 import '../widgets/composer.dart';
+import '../widgets/key_change_banner.dart';
+import '../widgets/verified_badge.dart';
+import 'contact_screen.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/message_bubble.dart';
@@ -67,6 +71,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
       );
     }
     final messages = conv.messages.reversed.toList();
+    final peer = isRoom ? null : store.peer(conv.peerUserId!);
+    final replacement = peer == null ? null : store.replacementFor(peer.userId);
 
     return Scaffold(
       body: SafeArea(
@@ -100,10 +106,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          conv.title,
+                        PersonName(
+                          name: conv.title,
+                          verified: peer?.verified ?? false,
                           style: text.titleLarge,
-                          overflow: TextOverflow.ellipsis,
                         ),
                         Text(
                           conversationSubtitle(conv),
@@ -130,10 +136,59 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         color: AppColors.textSecondary,
                       ),
                     ),
+                  if (peer != null)
+                    IconButton(
+                      tooltip: 'Contact details',
+                      onPressed: () => Navigator.of(context).push(
+                        slideRoute<void>(ContactScreen(userId: peer.userId)),
+                      ),
+                      constraints: const BoxConstraints.tightFor(
+                        width: AppSizes.minTapTarget,
+                        height: AppSizes.minTapTarget,
+                      ),
+                      icon: Icon(
+                        AppIcons.fingerprint,
+                        size: AppSizes.icon,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                 ],
               ),
             ),
             const Divider(),
+            if (peer?.keyChangedFrom != null)
+              KeyChangeBanner(
+                title: 'New key for "${peer!.nickname}"',
+                body: keyChangeExplanation(
+                  peer,
+                  store.peer(peer.keyChangedFrom!),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      slideRoute<void>(ContactScreen(userId: peer.userId)),
+                    ),
+                    child: const Text('Verify'),
+                  ),
+                ],
+              )
+            else if (replacement != null)
+              KeyChangeBanner(
+                title: 'A new key uses this name',
+                body:
+                    '"${replacement.nickname}" announced a different key. '
+                    'Messages here still go to the key you know.',
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      slideRoute<void>(
+                        ContactScreen(userId: replacement.userId),
+                      ),
+                    ),
+                    child: const Text('See new key'),
+                  ),
+                ],
+              ),
             Expanded(
               child: messages.isEmpty
                   ? const Center(
