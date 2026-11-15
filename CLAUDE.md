@@ -80,6 +80,21 @@ cd app && flutter run -d web-server --web-port 8080 --web-hostname 0.0.0.0
 cd app && FLUTTER_ROOT=~/flutter flutter test test_screens --dart-define=SHOTS=/some/dir
 ```
 
+## iOS sideload testing
+
+CI builds an **unsigned** IPA (`.github/workflows/ios.yml`, DECISIONS #45). No Mac or paid
+Apple account is needed.
+
+1. **Get the IPA:** Actions → "iOS app (unsigned)" → latest green run → Artifacts →
+   `LoRaChat-ipa`. Unzip it to get `LoRaChat.ipa`.
+2. **Install:** on the laptop, open iloader, sign in with your free Apple ID, plug in the
+   iPhone, and install `LoRaChat.ipa`. iloader signs it with your Apple ID.
+3. **On the iPhone (first time only):**
+   - Settings → Privacy & Security → **Developer Mode** → on, then restart and confirm.
+   - Settings → General → **VPN & Device Management** → your Apple ID → **Trust**.
+4. **7-day expiry:** free-account apps stop opening after 7 days. Re-install (or refresh) with
+   iloader to get another 7 days; app data is kept if the bundle ID stays the same.
+
 ## Repo layout
 
 ```
