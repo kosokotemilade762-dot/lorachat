@@ -103,6 +103,22 @@ def inner(sender: int, sent_at: int, text: str) -> bytes:
     return sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + t
 
 
+KIND_REPLY, KIND_REACTION = 0xF8, 0xF9
+
+
+def inner_reply(sender: int, sent_at: int, ref: int, text: str) -> bytes:
+    t = text.encode("utf-8")
+    assert len(t) <= 140
+    return (sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + bytes([KIND_REPLY])
+            + ref.to_bytes(4, "big") + t)
+
+
+def inner_reaction(sender: int, sent_at: int, ref: int, reaction: int) -> bytes:
+    assert 0 <= reaction <= 6
+    return (sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + bytes([KIND_REACTION])
+            + ref.to_bytes(4, "big") + bytes([reaction]))
+
+
 def payload_vectors():
     uid_a, uid_b = user_id(PUBKEY_A), user_id(PUBKEY_B)
     nonce = det_bytes("nonce-1", 12)
@@ -138,6 +154,20 @@ def payload_vectors():
         {"name": "inner plaintext 140 bytes", "frame_type": "INNER",
          "hex": inner(uid_b, 4294967295, "x" * 140).hex(),
          "fields": {"sender": uid_b, "sent_at": 4294967295, "text": "x" * 140}},
+        {"name": "inner reply", "frame_type": "INNER",
+         "hex": inner_reply(uid_a, 1762560000, 0xCAFEF00D, "on my way").hex(),
+         "fields": {"sender": uid_a, "sent_at": 1762560000, "text": "on my way",
+                    "reply_to": 0xCAFEF00D}},
+        {"name": "inner reply 140 bytes", "frame_type": "INNER",
+         "hex": inner_reply(uid_b, 1, 1, "y" * 140).hex(),
+         "fields": {"sender": uid_b, "sent_at": 1, "text": "y" * 140, "reply_to": 1}},
+        {"name": "inner reaction heart", "frame_type": "INNER",
+         "hex": inner_reaction(uid_a, 1762560000, 0xCAFEF00D, 1).hex(),
+         "fields": {"sender": uid_a, "sent_at": 1762560000, "text": "",
+                    "reacts_to": 0xCAFEF00D, "reaction": 1}},
+        {"name": "inner reaction removed", "frame_type": "INNER",
+         "hex": inner_reaction(uid_b, 0, 0x00000001, 0).hex(),
+         "fields": {"sender": uid_b, "sent_at": 0, "text": "", "reacts_to": 1, "reaction": 0}},
     ]
     invalid = [
         {"name": "announce no nickname", "frame_type": "ANNOUNCE", "hex": PUBKEY_A.hex()},
@@ -155,6 +185,16 @@ def payload_vectors():
         {"name": "inner text 141 bytes", "frame_type": "INNER",
          "hex": (bytes(8) + b"x" * 141).hex()},
         {"name": "inner bad utf8", "frame_type": "INNER", "hex": (bytes(8) + b"\xc3").hex()},
+        {"name": "inner reply missing ref", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_REPLY]) + b"\x00\x00\x01").hex()},
+        {"name": "inner reply text 141 bytes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_REPLY]) + bytes(4) + b"x" * 141).hex()},
+        {"name": "inner reaction 7", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_REACTION]) + bytes(4) + b"\x07").hex()},
+        {"name": "inner reaction 15 bytes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_REACTION]) + bytes(4) + b"\x01\x00").hex()},
+        {"name": "inner reserved kind 0xfa", "frame_type": "INNER",
+         "hex": (bytes(8) + b"\xfa" + bytes(5)).hex()},
     ]
     for v in invalid:
         v["error"] = "INVALID"

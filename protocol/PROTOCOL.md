@@ -145,6 +145,31 @@ Invalid if:
 - the text is longer than 140 bytes;
 - the text isn't valid UTF-8.
 
+#### 3.6.1 Replies and reactions (Phase 6b, DECISIONS #46)
+
+If byte 8 is `0xF8`–`0xFF` (bytes that never start valid UTF-8), the body is **not** plain text
+but a typed body. Byte 8 is the body kind:
+
+| Kind | Name | Layout after byte 8 | Meaning |
+|---|---|---|---|
+| `0xF8` | `REPLY` | `ref_msg_id` (4) + text (0–140 B UTF-8) | A message that quotes the message `ref_msg_id` in the same conversation. |
+| `0xF9` | `REACTION` | `ref_msg_id` (4) + `reaction` (1) | Sets the sender's reaction on `ref_msg_id`. `0` = remove; `1`–`6` = ❤️ 👍 👎 😂 ‼️ ❓. |
+| `0xFA`–`0xFF` | reserved | — | Invalid (ignored). |
+
+- `ref_msg_id` is the `msg_id` of the frame that carried the referenced message. msg_ids are
+  random 32-bit values, so a reference is looked up within one conversation only.
+- One reaction per person per message: a new reaction replaces that person's old one.
+- A REACTION is invalid if it isn't exactly 14 bytes, or if `reaction` > 6.
+- A REPLY is invalid if it is shorter than 13 bytes or its text breaks the rules above.
+- Older apps reject typed bodies as invalid UTF-8, so they silently ignore them.
+
+Size check (worst case, a REPLY with 140 bytes of text, 153-byte plaintext):
+room payload 2 + 12 + 153 + 16 = 183, DM payload 4 + 12 + 153 + 16 = 185. Both are ≤ 187, so
+the 140-byte text limit stays the same for replies.
+
+Delivery: REPLY and REACTION travel in ordinary `ROOM_MSG` / `DM` frames with their own new
+`msg_id`. In DMs they are ACKed and retried like any DM (§5.8).
+
 ### 3.7 Associated data (AD) for encryption
 
 AD = frame byte 0 ‖ frame bytes 2–10, which is 10 bytes: ver/type, src, dst, msg_id, len.

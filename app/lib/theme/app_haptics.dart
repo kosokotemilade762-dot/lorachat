@@ -46,6 +46,15 @@ abstract final class AppHaptics {
   static Future<void> tabChange() => _simple(HapticFeedback.mediumImpact);
   static Future<void> selection() => _simple(HapticFeedback.selectionClick);
 
+  /// Someone reacted to your message (lighter than a new message).
+  static Future<void> reaction() => _simple(HapticFeedback.lightImpact);
+
+  /// Long-press opened the reaction bar.
+  static Future<void> longPress() => _simple(HapticFeedback.mediumImpact);
+
+  /// A swipe crossed the "reply" threshold.
+  static Future<void> swipeReply() => _simple(HapticFeedback.selectionClick);
+
   static Future<void> delivered() async {
     if (!enabled || !_supported) return;
     if (_hasAmplitude == true) {

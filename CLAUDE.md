@@ -9,19 +9,18 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 6 — DMs, contacts, verification: done in CI (2026-11-08), waiting for the owner's review.**
+**Phase 6b — replies, reactions, notifications: built (2026-11-16), waiting for the owner's
+phone test.** Phase 6 passed the owner's iPhone test (2026-11-16).
 
-Order agreed 2026-11-08 (DECISIONS #9):
-1. Phase 2 (done).
-2. App UI 1 (done).
-3. Phase 5 (done). DM crypto was pulled forward (DECISIONS #29).
-4. Phase 6 remainder: retries, contacts, QR, key-change warning (this step).
-5. Firmware Phases 3–4 when the owner has a board.
+Order (DECISIONS #9, plus Phase 6b added by the owner 2026-11-16):
+1. Phase 2, App UI 1, Phase 5, Phase 6 (all done).
+2. Phase 6b: replies, six fixed reactions, notifications with inline reply (this step).
+3. Firmware Phases 3–4 when the owner has a board. DECISIONS #44 is approved: dedupe on
+   `(src, msg_id, payload CRC-16)` (PLAN §5).
 
 Still pending:
 - The owner's hardware tests for Phases 0 and 1.
-- The owner's haptics feedback on the APK.
-- The owner's decision on DECISIONS #44 (mesh dedupe vs DM retries), needed before Phase 3.
+- The owner's haptics feedback (now on iPhone).
 
 ## Hardware facts (do not change)
 
@@ -113,6 +112,7 @@ app/                       Flutter app
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLite / memory)
+  lib/notify/              MessageNotifier (local notifications + inline reply)
   lib/ui/                  screens + widgets (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, test.yml

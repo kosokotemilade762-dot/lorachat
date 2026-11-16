@@ -89,4 +89,21 @@ void main() {
       lessThanOrEqualTo(maxFrame),
     );
   });
+
+  test('worst-case reply still fits in one LoRa frame', () {
+    final inner = InnerPlaintext(
+      sender: 1,
+      sentAt: 0,
+      text: 'x' * maxTextBytes,
+      replyTo: 0xFFFFFFFF,
+    ).encode();
+    expect(inner.length, 153);
+    // DM is the bigger payload: to_user (4) + nonce + ciphertext + tag.
+    final dm = DmPayload(
+      toUser: 1,
+      nonce: Uint8List(nonceLength),
+      ciphertext: Uint8List(inner.length + macTagLength),
+    ).encode();
+    expect(dm.length, lessThanOrEqualTo(187));
+  });
 }

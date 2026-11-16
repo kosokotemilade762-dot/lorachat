@@ -11,7 +11,7 @@ class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._db);
   final Database _db;
 
-  static const _version = 2;
+  static const _version = 3;
 
   static Future<SqliteChatRepository> open({
     DatabaseFactory? factory,
@@ -41,6 +41,7 @@ class SqliteChatRepository implements ChatRepository {
         conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL,
         text TEXT NOT NULL, outgoing INTEGER NOT NULL, at_ms INTEGER NOT NULL,
         sender_name TEXT NOT NULL, status TEXT NOT NULL, rssi INTEGER,
+        reply_to INTEGER, reactions TEXT,
         PRIMARY KEY(conversation_id, sender_user_id, msg_id))''');
     await db.execute(
       'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
@@ -63,6 +64,27 @@ class SqliteChatRepository implements ChatRepository {
       );
       await db.execute('ALTER TABLE peers ADD COLUMN key_changed_from INTEGER');
     }
+    if (from < 3) {
+      // v3 (Phase 6b): replies and reactions.
+      await db.execute('ALTER TABLE messages ADD COLUMN reply_to INTEGER');
+      await db.execute('ALTER TABLE messages ADD COLUMN reactions TEXT');
+    }
+  }
+
+  /// Reactions as "userId:reaction,userId:reaction" (null when none).
+  static String? _encodeReactions(Map<int, int> r) =>
+      r.isEmpty ? null : r.entries.map((e) => '${e.key}:${e.value}').join(',');
+
+  static Map<int, int> _decodeReactions(String? s) {
+    final out = <int, int>{};
+    if (s == null || s.isEmpty) return out;
+    for (final part in s.split(',')) {
+      final kv = part.split(':');
+      final k = kv.length == 2 ? int.tryParse(kv[0]) : null;
+      final v = kv.length == 2 ? int.tryParse(kv[1]) : null;
+      if (k != null && v != null) out[k] = v;
+    }
+    return out;
   }
 
   @override
@@ -124,6 +146,8 @@ class SqliteChatRepository implements ChatRepository {
     senderName: r['sender_name'] as String,
     status: DeliveryStatus.values.byName(r['status'] as String),
     rssi: r['rssi'] as int?,
+    replyTo: r['reply_to'] as int?,
+    reactions: _decodeReactions(r['reactions'] as String?),
   );
 
   @override
@@ -157,6 +181,8 @@ class SqliteChatRepository implements ChatRepository {
         'sender_name': m.senderName,
         'status': m.status.name,
         'rssi': m.rssi,
+        'reply_to': m.replyTo,
+        'reactions': _encodeReactions(m.reactions),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override

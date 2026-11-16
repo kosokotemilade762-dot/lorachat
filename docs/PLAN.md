@@ -15,6 +15,8 @@ nodes relay packets to each other in a flood mesh. No internet, no servers, no a
 - Password-protected rooms.
 - End-to-end encrypted direct messages (DMs) with delivery acknowledgement.
 - Nicknames, contact list, and key-fingerprint verification by QR code.
+- Replies (quoting a message), iMessage-style reactions, and message notifications with
+  inline reply (added 2026-11-16 as Phase 6b, DECISIONS #46–#50).
 - Nodes relay for each other, including nodes with no phone attached (repeaters).
 - Android app; firmware for ESP32-C3 + E220-900T22D.
 
@@ -125,8 +127,10 @@ of overhead, so 140 bytes of text gives 191 bytes total. That fits under 200.
 - **Managed flood.** When a node hears a new frame:
   - If `dst` is itself or broadcast, it delivers the frame to its phone (if one is connected).
   - If `dst` is not itself and `ttl > 0`, it decrements `ttl` and queues a rebroadcast.
-- **Dedupe.** A ring buffer of the last 128 `(src, msg_id)` pairs. Duplicates are dropped and
-  not relayed.
+- **Dedupe.** A ring buffer of the last 128 `(src, msg_id, CRC-16 of the payload)` entries.
+  Duplicates are dropped and not relayed. The payload CRC lets a DM retry (same msg_id, fresh
+  nonce, so a different payload) through, while relayed copies of one transmission are still
+  dropped (DECISIONS #44, approved by the owner 2026-11-16).
 - **Rebroadcast delay.** Random 200–1500 ms. If the node hears the same packet relayed twice
   while waiting, it cancels its own relay (counter-based suppression; tune the threshold in sim).
 - **Channel access.** Before transmitting, wait for AUX HIGH, wait until nothing has been
@@ -297,6 +301,11 @@ A checklist goes in `docs/PHASE0.md`. This phase does not block Phase 1.
 **Phase 6 — Direct messages.**
 - DM encrypt/decrypt, ack and retry, delivery status, contacts.
 - QR fingerprint verification, and the key-change warning.
+
+**Phase 6b — Replies, reactions, notifications (added 2026-11-16).**
+- Reply to a message (swipe or long-press); the quote travels as a 4-byte reference.
+- Six fixed reactions (long-press), one per person per message.
+- Local notifications for incoming messages, with inline reply from the notification.
 
 **Phase 7 — Robustness.**
 - BLE auto-reconnect, the foreground service, store-and-forward on the node.

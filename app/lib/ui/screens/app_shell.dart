@@ -4,12 +4,15 @@ import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app.dart';
 import '../../chat/chat_store.dart';
 import '../../link/node_link.dart';
+import '../../notify/message_notifier.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
+import '../routes.dart';
 import '../widgets/app_tab_bar.dart';
 import '../widgets/celebration_overlay.dart';
 import '../widgets/status_bar.dart';
@@ -17,6 +20,7 @@ import 'board_screen.dart';
 import 'chats_screen.dart';
 import 'people_screen.dart';
 import 'settings_screen.dart';
+import 'thread_screen.dart';
 
 /// Root layout: status bar on top, tab content, tab bar at the bottom.
 /// Also the single place where chat/link events turn into haptics.
@@ -38,11 +42,20 @@ class _AppShellState extends State<AppShell> {
   StreamSubscription<ChatEvent>? _events;
   NodeLink? _link;
   LinkState _lastLinkState = LinkState.idle;
+  MessageNotifier? _notifier;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _events ??= context.read<ChatStore>().events.listen(_onChatEvent);
+    if (_notifier == null) {
+      _notifier = context.read<MessageNotifier>();
+      // After onboarding, so the permission prompt has some context.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _notifier!.attachNavigator(_openConversation);
+        _notifier!.requestPermission();
+      });
+    }
     if (_link == null) {
       _link = context.read<NodeLink>()..addListener(_onLinkChanged);
       _lastLinkState = _link!.state;
@@ -52,15 +65,28 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _events?.cancel();
+    _notifier?.onOpen = null;
     _endCelebration();
     _link?.removeListener(_onLinkChanged);
     super.dispose();
   }
 
+  /// A notification was tapped: show that conversation (replacing any open one).
+  void _openConversation(String conversationId) {
+    final nav = appNavigatorKey.currentState;
+    if (nav == null || !mounted) return;
+    nav.popUntil((r) => r.isFirst);
+    setState(() => _tab = AppShell.chatsTab);
+    nav.push(slideRoute<void>(ThreadScreen(conversationId: conversationId)));
+  }
+
   void _onChatEvent(ChatEvent e) {
     switch (e.kind) {
       case ChatEventKind.incoming:
-        AppHaptics.incoming();
+        // In the background the notification does the buzzing.
+        if (_notifier?.inForeground ?? true) AppHaptics.incoming();
+      case ChatEventKind.reaction:
+        if (_notifier?.inForeground ?? true) AppHaptics.reaction();
       case ChatEventKind.delivered:
         AppHaptics.delivered();
       case ChatEventKind.failed:

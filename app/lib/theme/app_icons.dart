@@ -35,6 +35,9 @@ abstract final class AppIcons {
   static IconData get fingerprint => PhosphorLight.fingerprint;
   static IconData get edit => PhosphorLight.pencilSimple;
   static IconData get show => PhosphorLight.eye;
+  static IconData get reply => PhosphorLight.arrowBendUpLeft;
+  static IconData get copy => PhosphorLight.copy;
+  static IconData get notification => PhosphorLight.bell;
   static IconData get hide => PhosphorLight.eyeSlash;
 
   // Contacts / verification

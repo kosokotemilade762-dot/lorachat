@@ -24,6 +24,16 @@ abstract final class AppColors {
   static const bubbleText = Color(0xFFF3F5F7);
   static const bubbleFailed = Color(0xFF5B1D1D);
 
+  // Replies and reactions
+  /// Quoted message inside a bubble (darker than the bubble it sits in).
+  static const quoteOnIncoming = Color(0xFF1A2027);
+  static const quoteOnOutgoing = Color(0xFF0B5A54);
+  static const quoteBar = accent;
+  static const reactionChip = surfaceRaised;
+
+  /// Your own reaction chip / the selected reaction in the picker.
+  static const reactionMine = accentMuted;
+
   // States
   static const success = Color(0xFF4ADE80);
   static const error = Color(0xFFF87171);

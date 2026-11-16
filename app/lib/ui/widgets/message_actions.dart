@@ -1,0 +1,215 @@
+import 'package:flutter/material.dart';
+
+import '../../chat/models.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_haptics.dart';
+import '../../theme/app_icons.dart';
+import '../../theme/app_motion.dart';
+import '../../theme/app_sizes.dart';
+
+/// What the user picked in the long-press menu.
+sealed class MessageAction {
+  const MessageAction();
+}
+
+class ReactAction extends MessageAction {
+  const ReactAction(this.reaction);
+  final int reaction; // 1–6
+}
+
+class ReplyAction extends MessageAction {
+  const ReplyAction();
+}
+
+class CopyAction extends MessageAction {
+  const CopyAction();
+}
+
+/// Long-press menu: the six reactions in a pill above the message (like
+/// iMessage tapbacks) plus Reply and Copy. [anchor] is the bubble's rect on
+/// screen. [current] is your current reaction, highlighted.
+Future<MessageAction?> showMessageActions(
+  BuildContext context, {
+  required Rect anchor,
+  required bool outgoing,
+  int? current,
+  bool canReact = true,
+}) {
+  AppHaptics.longPress();
+  return showGeneralDialog<MessageAction>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Close',
+    barrierColor: AppColors.scrim,
+    transitionDuration: AppMotion.adaptive(context),
+    pageBuilder: (dialogContext, _, _) => _MessageActionsLayout(
+      anchor: anchor,
+      outgoing: outgoing,
+      current: current,
+      canReact: canReact,
+    ),
+    transitionBuilder: (context, animation, _, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: AppMotion.emphasized,
+        reverseCurve: AppMotion.exit,
+      );
+      if (AppMotion.reduced(context)) {
+        return FadeTransition(opacity: animation, child: child);
+      }
+      return FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween(begin: 0.9, end: 1.0).animate(curved),
+          alignment: outgoing ? Alignment.centerRight : Alignment.centerLeft,
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class _MessageActionsLayout extends StatelessWidget {
+  const _MessageActionsLayout({
+    required this.anchor,
+    required this.outgoing,
+    required this.current,
+    required this.canReact,
+  });
+  final Rect anchor;
+  final bool outgoing;
+  final int? current;
+  final bool canReact;
+
+  static const _barHeight = 56.0;
+  static const _menuHeight = 2 * AppSizes.minTapTarget + 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final pad = MediaQuery.paddingOf(context);
+    // Reaction bar above the bubble if there's room, else below it.
+    final barAbove = anchor.top - _barHeight - 8 > pad.top;
+    final barTop = barAbove ? anchor.top - _barHeight - 8 : anchor.bottom + 8;
+    // Menu below the bubble if there's room, else above the bar.
+    final belowStart = barAbove ? anchor.bottom + 8 : barTop + _barHeight + 8;
+    final menuTop = belowStart + _menuHeight < size.height - pad.bottom
+        ? belowStart
+        : (barAbove ? barTop : anchor.top) - _menuHeight - 8;
+    final side = AppSizes.pagePadding;
+    Widget place(double top, Widget child) => Positioned(
+      top: top,
+      left: outgoing ? null : side,
+      right: outgoing ? side : null,
+      child: child,
+    );
+    return Stack(
+      children: [
+        if (canReact) place(barTop, _ReactionBar(current: current)),
+        place(menuTop, const _Menu()),
+      ],
+    );
+  }
+}
+
+class _ReactionBar extends StatelessWidget {
+  const _ReactionBar({required this.current});
+  final int? current;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Material(
+      color: AppColors.surfaceRaised,
+      shape: const StadiumBorder(side: BorderSide(color: AppColors.outline)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var r = 1; r < Reactions.emoji.length; r++)
+              Semantics(
+                button: true,
+                selected: r == current,
+                label: r == current
+                    ? 'Remove ${Reactions.names[r]}'
+                    : Reactions.names[r],
+                child: InkResponse(
+                  onTap: () {
+                    AppHaptics.selection();
+                    Navigator.of(context).pop(ReactAction(r));
+                  },
+                  radius: AppSizes.minTapTarget / 2,
+                  child: Container(
+                    width: AppSizes.minTapTarget,
+                    height: AppSizes.minTapTarget,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: r == current
+                          ? AppColors.reactionMine
+                          : AppColors.transparent,
+                    ),
+                    child: ExcludeSemantics(
+                      child: Text(Reactions.emoji[r], style: text.titleLarge),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Menu extends StatelessWidget {
+  const _Menu();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    Widget item(IconData icon, String label, MessageAction action) => InkWell(
+      onTap: () => Navigator.of(context).pop(action),
+      child: SizedBox(
+        height: AppSizes.minTapTarget,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSizes.gapLarge),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: AppSizes.iconDense,
+                color: AppColors.textPrimary,
+              ),
+              const SizedBox(width: AppSizes.gap + 4),
+              Text(label, style: text.bodyLarge),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Material(
+      color: AppColors.surfaceRaised,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppSizes.radiusSmall),
+        side: const BorderSide(color: AppColors.outline),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: IntrinsicWidth(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              item(AppIcons.reply, 'Reply', const ReplyAction()),
+              item(AppIcons.copy, 'Copy', const CopyAction()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

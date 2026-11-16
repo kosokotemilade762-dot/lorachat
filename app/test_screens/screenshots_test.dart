@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
+import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
@@ -78,6 +79,7 @@ void main() {
     }))!;
     late final AppServices services;
     createServices(
+      notifications: NoNotifications(),
       link: FakeNodeLink(
         world: world,
         random: Random(6),

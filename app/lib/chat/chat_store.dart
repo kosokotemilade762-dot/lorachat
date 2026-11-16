@@ -6,12 +6,34 @@ import '../storage/chat_repository.dart';
 import 'models.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
-enum ChatEventKind { incoming, delivered, failed, firstSuccess, keyChanged }
+enum ChatEventKind {
+  incoming,
+  delivered,
+  failed,
+  firstSuccess,
+  keyChanged,
+
+  /// Someone else reacted to one of your messages.
+  reaction,
+}
 
 class ChatEvent {
-  const ChatEvent(this.kind, this.conversationId);
+  const ChatEvent(
+    this.kind,
+    this.conversationId, {
+    this.message,
+    this.byUserId,
+    this.reaction,
+  });
   final ChatEventKind kind;
   final String conversationId;
+
+  /// [incoming]: the new message. [reaction]: the message reacted to.
+  final ChatMessage? message;
+
+  /// [reaction]: who reacted, and with what (1–6).
+  final int? byUserId;
+  final int? reaction;
 }
 
 /// Chat state for the UI. Every change is written through to [repo]
@@ -233,7 +255,47 @@ class ChatStore extends ChangeNotifier {
         c.unread++;
         _persist(() => repo.upsertConversation(c));
       }
-      _events.add(ChatEvent(ChatEventKind.incoming, conversationId));
+      _events.add(
+        ChatEvent(ChatEventKind.incoming, conversationId, message: m),
+      );
+    }
+    notifyListeners();
+  }
+
+  /// The newest message in [conversationId] carrying [msgId], if any.
+  ChatMessage? findMessage(String conversationId, int msgId) {
+    final c = _conversations[conversationId];
+    if (c == null) return null;
+    for (final m in c.messages.reversed) {
+      if (m.msgId == msgId) return m;
+    }
+    return null;
+  }
+
+  /// Sets [userId]'s reaction on a message (0 removes it). Unknown messages
+  /// are ignored: a reaction can't be shown without the message it's on.
+  void setReaction(String conversationId, int msgId, int userId, int reaction) {
+    final m = findMessage(conversationId, msgId);
+    if (m == null) return;
+    final old = m.reactions[userId];
+    if (reaction == 0) {
+      if (old == null) return;
+      m.reactions.remove(userId);
+    } else {
+      if (old == reaction) return;
+      m.reactions[userId] = reaction;
+    }
+    _persist(() => repo.upsertMessage(conversationId, m));
+    if (reaction != 0 && m.outgoing && userId != _me.userId) {
+      _events.add(
+        ChatEvent(
+          ChatEventKind.reaction,
+          conversationId,
+          message: m,
+          byUserId: userId,
+          reaction: reaction,
+        ),
+      );
     }
     notifyListeners();
   }

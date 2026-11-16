@@ -144,6 +144,18 @@ class FakeNodeLink extends NodeLink {
     _hear(world.announceFrame(ada));
   }
 
+  /// Ada sends you a DM after [delay], so you have time to lock the phone or
+  /// switch screens and see the notification.
+  Future<void> simulateDmLater({
+    Duration delay = const Duration(seconds: 6),
+  }) async {
+    if (state != LinkState.connected) return;
+    final ada = world.peers.firstWhere((p) => p.nickname == 'Ada');
+    final f = await world.dmToPhone(ada, _nodeId, 'are you near the stage?');
+    if (f == null) return;
+    _worldTimers.add(Timer(delay, () => _hear(f)));
+  }
+
   Future<void> simulateIncoming() async {
     if (state != LinkState.connected) return;
     _hear(await world.chatterFrame());

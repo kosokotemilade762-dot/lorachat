@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
@@ -111,6 +112,7 @@ Future<void> roundTrip(ChatRepository repo) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('memory repository round trip', () => roundTrip(MemoryChatRepository()));
 
   test('SQLite repository round trip (same schema as on the phone)', () async {
@@ -182,7 +184,11 @@ void main() {
     () async {
       final repo = MemoryChatRepository();
       final secrets = MemorySecretStore();
-      final first = await createServices(repo: repo, secrets: secrets);
+      final first = await createServices(
+        notifications: NoNotifications(),
+        repo: repo,
+        secrets: secrets,
+      );
       expect(first.settings.hasNickname, isFalse);
       await first.settings.setNickname('Zoë');
       final (id, err) = await first.service.joinRoom('crew', 'backstage');
@@ -191,7 +197,11 @@ void main() {
       await first.store.flush();
       first.dispose();
 
-      final second = await createServices(repo: repo, secrets: secrets);
+      final second = await createServices(
+        notifications: NoNotifications(),
+        repo: repo,
+        secrets: secrets,
+      );
       expect(second.store.me.userId, userId);
       expect(second.settings.nickname, 'Zoë');
       expect(second.keys.hasRoom('#crew'), isTrue);
@@ -200,4 +210,48 @@ void main() {
       second.dispose();
     },
   );
+
+  test('SQLite: replies and reactions survive a restart (v3)', () async {
+    sqfliteFfiInit();
+    final dir = await Directory.systemTemp.createTemp('lorachat_db3');
+    final path = '${dir.path}/lorachat.db';
+    var repo = await SqliteChatRepository.open(
+      factory: databaseFactoryFfi,
+      path: path,
+    );
+    final store = ChatStore(
+      me: const LocalUser(userId: 1, nickname: 'You'),
+      repo: repo,
+    );
+    store.ensureRoom('room:#crew', '#crew', 2027, joined: true);
+    store.addMessage('room:#crew', msg(1, outgoing: false));
+    store.addMessage(
+      'room:#crew',
+      ChatMessage(
+        msgId: 2,
+        text: 'yes',
+        outgoing: true,
+        at: DateTime.fromMillisecondsSinceEpoch(1762560009000),
+        senderUserId: 1,
+        senderName: 'You',
+        replyTo: 1,
+      ),
+    );
+    store.setReaction('room:#crew', 1, 1, 2);
+    store.setReaction('room:#crew', 1, 9, 1);
+    store.setReaction('room:#crew', 2, 9, 4);
+    store.setReaction('room:#crew', 2, 9, 0); // removed again
+    await store.flush();
+    await repo.close();
+
+    repo = await SqliteChatRepository.open(
+      factory: databaseFactoryFfi,
+      path: path,
+    );
+    final msgs = (await repo.load()).conversations.single.messages;
+    expect(msgs[0].reactions, {1: 2, 9: 1});
+    expect(msgs[1].replyTo, 1);
+    expect(msgs[1].reactions, isEmpty);
+    await repo.close();
+  });
 }

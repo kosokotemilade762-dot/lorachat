@@ -6,6 +6,9 @@ import 'theme/app_theme.dart';
 import 'ui/screens/app_shell.dart';
 import 'ui/screens/onboarding_screen.dart';
 
+/// Lets code outside the widget tree (notification taps) navigate.
+final appNavigatorKey = GlobalKey<NavigatorState>();
+
 class LoRaChatApp extends StatelessWidget {
   const LoRaChatApp({super.key});
 
@@ -15,6 +18,7 @@ class LoRaChatApp extends StatelessWidget {
     final onboarded = context.select<AppSettings, bool>((s) => s.hasNickname);
     return MaterialApp(
       title: 'LoRaChat',
+      navigatorKey: appNavigatorKey,
       debugShowCheckedModeBanner: false,
       theme: theme,
       darkTheme: theme,

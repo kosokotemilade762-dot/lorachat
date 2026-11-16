@@ -179,26 +179,21 @@ class ChatService {
     });
   }
 
-  /// Sends [text] to a conversation. Returns null on success or a short,
-  /// user-facing reason why it couldn't be sent.
-  Future<String?> sendText(String conversationId, String text) async {
-    final conv = store.conversation(conversationId);
-    if (conv == null) return 'Conversation not found';
+  /// Sends [text] to a conversation, optionally quoting the message [replyTo]
+  /// (its msg_id). Returns null on success or a short, user-facing reason why
+  /// it couldn't be sent.
+  Future<String?> sendText(
+    String conversationId,
+    String text, {
+    int? replyTo,
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return 'Nothing to send';
     if (utf8.encode(trimmed).length > maxTextBytes) {
       return 'Message is too long';
     }
-    final nodeId = link.nodeInfo?.nodeId;
-    if (link.state != LinkState.connected || nodeId == null) {
-      return 'Connect a board to send';
-    }
-
-    Peer? peer;
-    if (conv.kind == ConversationKind.direct) {
-      peer = store.peer(conv.peerUserId!);
-      if (peer == null) return 'Unknown contact';
-    }
+    final (conv, peer, nodeId, error) = _ready(conversationId);
+    if (error != null) return error;
 
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
     final now = link.now();
@@ -211,6 +206,7 @@ class ChatService {
         at: now,
         senderUserId: store.me.userId,
         senderName: store.me.nickname,
+        replyTo: replyTo,
       ),
     );
 
@@ -218,16 +214,66 @@ class ChatService {
       sender: store.me.userId,
       sentAt: now.millisecondsSinceEpoch ~/ 1000,
       text: trimmed,
+      replyTo: replyTo,
     ).encode();
+    await _queue(msgId, conv!, peer, nodeId!, inner);
+    return null;
+  }
+
+  /// Sets your reaction (1–6) on a message. Picking the reaction you already
+  /// have removes it. Returns null on success or a user-facing reason.
+  /// Reactions show at once; in DMs they're ACKed and retried like any DM,
+  /// but a reaction that never arrives isn't flagged (DECISIONS #47).
+  Future<String?> react(String conversationId, int msgId, int reaction) async {
+    if (reaction < 1 || reaction > maxReaction) return 'Unknown reaction';
+    final (conv, peer, nodeId, error) = _ready(conversationId);
+    if (error != null) return error;
+    final target = store.findMessage(conversationId, msgId);
+    if (target == null) return 'Message not found';
+    final me = store.me.userId;
+    final value = target.reactions[me] == reaction ? 0 : reaction;
+    store.setReaction(conversationId, msgId, me, value);
+    final inner = InnerPlaintext.reaction(
+      sender: me,
+      sentAt: link.now().millisecondsSinceEpoch ~/ 1000,
+      reactsTo: msgId,
+      reaction: value,
+    ).encode();
+    await _queue(_rng.nextInt(0xFFFFFFFF) + 1, conv!, peer, nodeId!, inner);
+    return null;
+  }
+
+  /// Checks that [conversationId] can be sent to right now.
+  (Conversation?, Peer?, int?, String?) _ready(String conversationId) {
+    final conv = store.conversation(conversationId);
+    if (conv == null) return (null, null, null, 'Conversation not found');
+    final nodeId = link.nodeInfo?.nodeId;
+    if (link.state != LinkState.connected || nodeId == null) {
+      return (null, null, null, 'Connect a board to send');
+    }
+    Peer? peer;
+    if (conv.kind == ConversationKind.direct) {
+      peer = store.peer(conv.peerUserId!);
+      if (peer == null) return (null, null, null, 'Unknown contact');
+    }
+    return (conv, peer, nodeId, null);
+  }
+
+  Future<void> _queue(
+    int msgId,
+    Conversation conv,
+    Peer? peer,
+    int nodeId,
+    Uint8List inner,
+  ) async {
     final pending = _Pending(
-      conversationId: conversationId,
+      conversationId: conv.id,
       isDm: peer != null,
       peerUserId: peer?.userId,
       inner: inner,
     );
     _pending[msgId] = pending;
     await _transmit(msgId, pending, conv, nodeId);
-    return null;
   }
 
   /// Encrypts [p] with a fresh nonce and hands it to the board. Used for the
@@ -300,8 +346,11 @@ class ChatService {
   Future<String?> retry(String conversationId, int msgId) async {
     final found = store.findOutgoing(msgId);
     if (found == null || found.$2.status != DeliveryStatus.failed) return null;
-    final text = found.$2.text;
-    final error = await sendText(conversationId, text);
+    final error = await sendText(
+      conversationId,
+      found.$2.text,
+      replyTo: found.$2.replyTo,
+    );
     if (error == null) store.removeMessage(conversationId, msgId);
     return error;
   }
@@ -474,7 +523,16 @@ class ChatService {
       if (plain == null) continue; // tag collision: try the next room
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender == store.me.userId) return;
-      store.addMessage(conv.id, _incoming(f, inner, rssi));
+      if (inner.isReaction) {
+        store.setReaction(
+          conv.id,
+          inner.reactsTo!,
+          inner.sender,
+          inner.reaction!,
+        );
+      } else {
+        store.addMessage(conv.id, _incoming(f, inner, rssi));
+      }
       return;
     }
   }
@@ -499,10 +557,20 @@ class ChatService {
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
       final conv = store.ensureDirect(peer);
-      final already = conv.messages.any(
-        (m) => !m.outgoing && m.msgId == f.msgId,
-      );
-      if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi));
+      if (inner.isReaction) {
+        // Idempotent, so a retried copy is harmless.
+        store.setReaction(
+          conv.id,
+          inner.reactsTo!,
+          peer.userId,
+          inner.reaction!,
+        );
+      } else {
+        final already = conv.messages.any(
+          (m) => !m.outgoing && m.msgId == f.msgId,
+        );
+        if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi));
+      }
       await _sendAck(peer, f);
       return;
     }
@@ -552,6 +620,7 @@ class ChatService {
           'Unknown ${inner.sender.toRadixString(16).padLeft(8, '0')}',
       status: DeliveryStatus.delivered,
       rssi: rssi,
+      replyTo: inner.replyTo,
     );
   }
 

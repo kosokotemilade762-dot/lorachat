@@ -115,8 +115,45 @@ class SettingsScreen extends StatelessWidget {
             AppHaptics.selection();
           },
         ),
+        section('Notifications'),
+        SwitchListTile(
+          secondary: Icon(AppIcons.notification, size: AppSizes.icon),
+          title: Text('Message notifications', style: text.bodyLarge),
+          subtitle: Text(
+            'Name and message on the lock screen. Reply right from the notification.',
+            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          ),
+          value: settings.notifications,
+          onChanged: (v) {
+            settings.notifications = v;
+            AppHaptics.selection();
+          },
+        ),
+        SwitchListTile(
+          secondary: Icon(AppIcons.publicRoom, size: AppSizes.icon),
+          title: Text('Notify for #mesh', style: text.bodyLarge),
+          subtitle: Text(
+            'The public room gets busy. Off by default.',
+            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          ),
+          value: settings.meshNotifications,
+          onChanged: settings.notifications
+              ? (v) {
+                  settings.meshNotifications = v;
+                  AppHaptics.selection();
+                }
+              : null,
+        ),
         if (demo != null) ...[
           section('Demo controls'),
+          action(
+            AppIcons.notification,
+            'Simulate: Ada messages you in 6 s',
+            connected ? demo.simulateDmLater : null,
+            subtitle:
+                'Lock the phone or open another chat to see the notification, '
+                'then reply from it',
+          ),
           action(
             AppIcons.bluetoothOff,
             'Simulate signal loss',

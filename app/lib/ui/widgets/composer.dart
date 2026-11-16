@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../chat/models.dart';
 import '../../protocol/payloads.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
+import 'message_extras.dart';
 
 /// Rejects edits that would exceed [maxBytes] UTF-8 bytes (LoRa packet budget).
 class Utf8LengthLimitingFormatter extends TextInputFormatter {
@@ -24,8 +26,18 @@ class Utf8LengthLimitingFormatter extends TextInputFormatter {
 
 /// Text field + send button. Shows a byte counter near the 140-byte limit.
 class Composer extends StatefulWidget {
-  const Composer({super.key, required this.enabled, required this.onSend});
+  const Composer({
+    super.key,
+    required this.enabled,
+    required this.onSend,
+    this.replyingTo,
+    this.onCancelReply,
+  });
   final bool enabled;
+
+  /// The message being replied to; shows a "Replying to" bar above the field.
+  final ChatMessage? replyingTo;
+  final VoidCallback? onCancelReply;
 
   /// Returns true if the text was accepted (the field is then cleared).
   final Future<bool> Function(String text) onSend;
@@ -36,7 +48,17 @@ class Composer extends StatefulWidget {
 
 class _ComposerState extends State<Composer> {
   final _controller = TextEditingController();
+  final _focus = FocusNode();
   int _bytes = 0;
+
+  @override
+  void didUpdateWidget(Composer old) {
+    super.didUpdateWidget(old);
+    // Picking a message to reply to puts the cursor in the field.
+    if (widget.replyingTo != null && widget.replyingTo != old.replyingTo) {
+      _focus.requestFocus();
+    }
+  }
 
   @override
   void initState() {
@@ -49,6 +71,7 @@ class _ComposerState extends State<Composer> {
 
   @override
   void dispose() {
+    _focus.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -72,63 +95,125 @@ class _ComposerState extends State<Composer> {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                enabled: widget.enabled,
-                minLines: 1,
-                maxLines: 4,
-                style: text.bodyLarge,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                inputFormatters: [Utf8LengthLimitingFormatter(maxTextBytes)],
-                decoration: InputDecoration(
-                  hintText: widget.enabled
-                      ? 'Message'
-                      : 'Connect a board to send',
-                  counterText: '',
-                  suffixText: _bytes > maxTextBytes - 40
-                      ? '$_bytes/$maxTextBytes'
-                      : null,
-                  suffixStyle: text.labelMedium?.copyWith(
-                    color: _bytes >= maxTextBytes
-                        ? AppColors.warning
-                        : AppColors.textSecondary,
-                  ),
-                ),
-              ),
+            AnimatedSize(
+              duration: AppMotion.adaptive(context),
+              curve: AppMotion.standard,
+              alignment: Alignment.bottomCenter,
+              child: widget.replyingTo == null
+                  ? const SizedBox(width: double.infinity)
+                  : _replyBar(context, widget.replyingTo!),
             ),
-            const SizedBox(width: AppSizes.gap),
-            AnimatedOpacity(
-              opacity: canSend ? 1 : 0.4,
-              duration: AppMotion.fast,
-              child: Semantics(
-                button: true,
-                label: 'Send',
-                child: Material(
-                  color: AppColors.accent,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: canSend ? _send : null,
-                    child: SizedBox.square(
-                      dimension: AppSizes.minTapTarget + 4,
-                      child: Icon(
-                        AppIcons.send,
-                        size: AppSizes.icon,
-                        color: AppColors.textOnAccent,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            _inputRow(context, text, canSend),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _replyBar(BuildContext context, ChatMessage m) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Icon(
+            AppIcons.reply,
+            size: AppSizes.iconDense,
+            color: AppColors.accent,
+          ),
+          const SizedBox(width: AppSizes.gap),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Replying to ${quotedSender(m)}',
+                  style: text.labelLarge?.copyWith(color: AppColors.accent),
+                ),
+                Text(
+                  m.text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Cancel reply',
+            onPressed: widget.onCancelReply,
+            icon: Icon(
+              AppIcons.close,
+              size: AppSizes.iconDense,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _inputRow(BuildContext context, TextTheme text, bool canSend) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            focusNode: _focus,
+            enabled: widget.enabled,
+            minLines: 1,
+            maxLines: 4,
+            style: text.bodyLarge,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => _send(),
+            inputFormatters: [Utf8LengthLimitingFormatter(maxTextBytes)],
+            decoration: InputDecoration(
+              hintText: widget.enabled ? 'Message' : 'Connect a board to send',
+              counterText: '',
+              suffixText: _bytes > maxTextBytes - 40
+                  ? '$_bytes/$maxTextBytes'
+                  : null,
+              suffixStyle: text.labelMedium?.copyWith(
+                color: _bytes >= maxTextBytes
+                    ? AppColors.warning
+                    : AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSizes.gap),
+        AnimatedOpacity(
+          opacity: canSend ? 1 : 0.4,
+          duration: AppMotion.fast,
+          child: Semantics(
+            button: true,
+            label: 'Send',
+            child: Material(
+              color: AppColors.accent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: canSend ? _send : null,
+                child: SizedBox.square(
+                  dimension: AppSizes.minTapTarget + 4,
+                  child: Icon(
+                    AppIcons.send,
+                    size: AppSizes.icon,
+                    color: AppColors.textOnAccent,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

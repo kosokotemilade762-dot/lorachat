@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
@@ -22,7 +23,11 @@ void main() {
       ),
     );
     (await tester.runAsync(() async {
-      s = await createServices(repo: repo, secrets: MemorySecretStore());
+      s = await createServices(
+        notifications: NoNotifications(),
+        repo: repo,
+        secrets: MemorySecretStore(),
+      );
     }));
     await tester.pumpWidget(buildApp(s));
     await tester.pump();

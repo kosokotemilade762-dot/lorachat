@@ -174,17 +174,45 @@ class DemoWorld {
       case FrameType.dm:
         return _reactToDm(sent);
       case FrameType.roomMsg:
-        final tag = RoomMsgPayload.decode(sent.payload).roomTag;
-        final room = _rooms.where((r) => r.tag == tag).firstOrNull;
-        if (room == null || _rng.nextDouble() >= 0.35) return const [];
-        final p = _named(room.members[_rng.nextInt(room.members.length)]);
-        final lines = room.name == crewRoom ? crewLines : roomLines;
-        return [
-          (
+        final payload = RoomMsgPayload.decode(sent.payload);
+        final room = _rooms.where((r) => r.tag == payload.roomTag).firstOrNull;
+        if (room == null) return const [];
+        final plain = await MeshCrypto.open(
+          room.key,
+          payload.nonce,
+          payload.ciphertext,
+          sent.associatedData(),
+        );
+        if (plain == null) return const [];
+        try {
+          if (InnerPlaintext.decode(plain).isReaction) return const [];
+        } on PayloadFormatException {
+          return const [];
+        }
+        DemoPeer member() =>
+            _named(room.members[_rng.nextInt(room.members.length)]);
+        final out = <DemoReaction>[];
+        if (_rng.nextDouble() < reactRate) {
+          final fan = member();
+          out.add((
+            delay: Duration(milliseconds: 2000 + _rng.nextInt(3000)),
+            frame: await _roomFrameInner(room, fan, _reaction(fan, sent.msgId)),
+          ));
+        }
+        if (_rng.nextDouble() < 0.35) {
+          final p = member();
+          final lines = room.name == crewRoom ? crewLines : roomLines;
+          final quote = _rng.nextDouble() < quoteRate ? sent.msgId : null;
+          out.add((
             delay: Duration(milliseconds: 4000 + _rng.nextInt(4000)),
-            frame: await _roomFrame(room, p, lines[_rng.nextInt(lines.length)]),
-          ),
-        ];
+            frame: await _roomFrameInner(
+              room,
+              p,
+              _inner(p, lines[_rng.nextInt(lines.length)], replyTo: quote),
+            ),
+          ));
+        }
+        return out;
       default:
         return const [];
     }
@@ -209,9 +237,14 @@ class DemoWorld {
       dm.ciphertext,
       sent.associatedData(),
     );
-    if (plain == null || InnerPlaintext.decode(plain).sender != phoneUser) {
+    if (plain == null) return const [];
+    final InnerPlaintext got;
+    try {
+      got = InnerPlaintext.decode(plain);
+    } on PayloadFormatException {
       return const [];
     }
+    if (got.sender != phoneUser) return const [];
 
     final firstCopy = (_dmsReceived[peer.nickname] ??= {}).add(sent.msgId);
     final mac = await MeshCrypto.ackMac(key, sent.msgId);
@@ -235,37 +268,90 @@ class DemoWorld {
         ),
       ));
     }
-    if (firstCopy && _rng.nextDouble() < 0.6) {
+    // Your reactions get an ACK and nothing else.
+    if (!firstCopy || got.isReaction) return reactions;
+    final roll = _rng.nextDouble();
+    if (roll < reactRate) {
+      // They tap a reaction on your message (PROTOCOL.md §3.6.1).
+      reactions.add((
+        delay: Duration(milliseconds: 2500 + _rng.nextInt(2000)),
+        frame: await _dmFrame(
+          peer,
+          sent.src,
+          key,
+          phoneUser,
+          _reaction(peer, sent.msgId),
+        ),
+      ));
+    }
+    if (_rng.nextDouble() < 0.6) {
       final text = dmReplies[_rng.nextInt(dmReplies.length)];
-      final inner = _inner(peer, text);
-      final nonce = _nonce();
-      final shell = Frame(
-        type: FrameType.dm,
-        ttl: _rng.nextInt(3),
-        src: peer.nodeId,
-        dst: sent.src,
-        msgId: randomMsgId(),
-        payload: Uint8List(4 + nonceLength + inner.length + macTagLength),
-      );
-      final ct = await MeshCrypto.seal(
-        key,
-        nonce,
-        inner,
-        shell.associatedData(),
-      );
+      // Sometimes they swipe-reply, quoting what you said.
+      final quote = _rng.nextDouble() < quoteRate ? sent.msgId : null;
       reactions.add((
         delay: Duration(milliseconds: 4000 + _rng.nextInt(3000)),
-        frame: _withPayload(
-          shell,
-          DmPayload(toUser: phoneUser, nonce: nonce, ciphertext: ct).encode(),
+        frame: await _dmFrame(
+          peer,
+          sent.src,
+          key,
+          phoneUser,
+          _inner(peer, text, replyTo: quote),
         ),
       ));
     }
     return reactions;
   }
 
-  Future<Frame> _roomFrame(_DemoRoom room, DemoPeer p, String text) async {
-    final inner = _inner(p, text);
+  /// Chance that someone reacts to / quotes a message of yours.
+  static const reactRate = 0.35;
+  static const quoteRate = 0.4;
+
+  /// A DM from [peer] to the phone on [phoneNode], or null if that phone
+  /// hasn't announced itself yet (demo control "Ada messages you").
+  Future<Frame?> dmToPhone(DemoPeer peer, int phoneNode, String text) async {
+    final phone = _phones[phoneNode];
+    if (phone == null) return null;
+    final (phoneUser, phonePub) = phone;
+    final key = await MeshCrypto.dmKey(
+      peer.privateKey,
+      phonePub,
+      peer.userId,
+      phoneUser,
+    );
+    return _dmFrame(peer, phoneNode, key, phoneUser, _inner(peer, text));
+  }
+
+  Future<Frame> _dmFrame(
+    DemoPeer peer,
+    int phoneNode,
+    Uint8List key,
+    int phoneUser,
+    Uint8List inner,
+  ) async {
+    final nonce = _nonce();
+    final shell = Frame(
+      type: FrameType.dm,
+      ttl: _rng.nextInt(3),
+      src: peer.nodeId,
+      dst: phoneNode,
+      msgId: randomMsgId(),
+      payload: Uint8List(4 + nonceLength + inner.length + macTagLength),
+    );
+    final ct = await MeshCrypto.seal(key, nonce, inner, shell.associatedData());
+    return _withPayload(
+      shell,
+      DmPayload(toUser: phoneUser, nonce: nonce, ciphertext: ct).encode(),
+    );
+  }
+
+  Future<Frame> _roomFrame(_DemoRoom room, DemoPeer p, String text) =>
+      _roomFrameInner(room, p, _inner(p, text));
+
+  Future<Frame> _roomFrameInner(
+    _DemoRoom room,
+    DemoPeer p,
+    Uint8List inner,
+  ) async {
     final nonce = _nonce();
     final shell = Frame(
       type: FrameType.roomMsg,
@@ -287,10 +373,19 @@ class DemoWorld {
     );
   }
 
-  Uint8List _inner(DemoPeer p, String text) => InnerPlaintext(
+  Uint8List _inner(DemoPeer p, String text, {int? replyTo}) => InnerPlaintext(
     sender: p.userId,
     sentAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
     text: text,
+    replyTo: replyTo,
+  ).encode();
+
+  /// Mostly hearts and thumbs up, like real people.
+  Uint8List _reaction(DemoPeer p, int msgId) => InnerPlaintext.reaction(
+    sender: p.userId,
+    sentAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    reactsTo: msgId,
+    reaction: const [1, 1, 2, 2, 4, 5][_rng.nextInt(6)],
   ).encode();
 
   Uint8List _nonce() =>

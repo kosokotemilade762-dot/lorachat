@@ -2,24 +2,52 @@ import 'package:flutter/foundation.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
+import '../notify/message_notifier.dart';
 import '../storage/chat_repository.dart';
 import '../theme/app_haptics.dart';
 
 /// User preferences, saved in the chat repository's settings table.
 class AppSettings extends ChangeNotifier {
-  AppSettings({required this.repo, required this.store, required this.service});
+  AppSettings({
+    required this.repo,
+    required this.store,
+    required this.service,
+    required this.notifier,
+  });
 
   final ChatRepository repo;
   final ChatStore store;
   final ChatService service;
+  final MessageNotifier notifier;
 
   static const _kNickname = 'nickname';
   static const _kHaptics = 'haptics';
   static const _kIncoming = 'incoming_haptics';
+  static const _kNotify = 'notifications';
+  static const _kNotifyMesh = 'notifications_mesh';
 
   void load(Map<String, String> saved) {
     AppHaptics.enabled = saved[_kHaptics] != 'false';
     AppHaptics.incomingEnabled = saved[_kIncoming] != 'false';
+    notifier.enabled = saved[_kNotify] != 'false';
+    notifier.meshEnabled = saved[_kNotifyMesh] == 'true';
+  }
+
+  bool get notifications => notifier.enabled;
+  bool get meshNotifications => notifier.meshEnabled;
+
+  set notifications(bool v) {
+    notifier.enabled = v;
+    repo.setSetting(_kNotify, '$v');
+    if (v) notifier.requestPermission();
+    notifyListeners();
+  }
+
+  /// #mesh is the busy public room, so its notifications are off by default.
+  set meshNotifications(bool v) {
+    notifier.meshEnabled = v;
+    repo.setSetting(_kNotifyMesh, '$v');
+    notifyListeners();
   }
 
   String get nickname => store.me.nickname;

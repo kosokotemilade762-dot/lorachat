@@ -13,6 +13,9 @@ abstract final class AppMotion {
   static const shake = Duration(milliseconds: 450);
   static const shakeDistance = 8.0;
 
+  /// Swipe a bubble this far (logical px) to reply to it.
+  static const swipeReplyDistance = 56.0;
+
   /// Refresh rate of "heard 12s ago" labels.
   static const uiTick = Duration(seconds: 1);
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../chat/chat_service.dart';
@@ -16,6 +17,7 @@ import '../widgets/verified_badge.dart';
 import 'contact_screen.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/message_actions.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/status_bar.dart';
 
@@ -29,6 +31,9 @@ class ThreadScreen extends StatefulWidget {
 
 class _ThreadScreenState extends State<ThreadScreen> {
   late final ChatStore _store = context.read<ChatStore>();
+
+  /// The message the next send will quote (swipe or long-press → Reply).
+  ChatMessage? _replyTo;
 
   /// Messages present when the screen opened don't animate in; new ones do.
   late final Set<int> _initialIds =
@@ -207,6 +212,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, i) {
                         final m = messages[i];
+                        final canAct = m.status != DeliveryStatus.failed;
                         return MessageBubble(
                           key: ValueKey(m.msgId),
                           message: m,
@@ -215,17 +221,35 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           animateIn:
                               !m.outgoing && !_initialIds.contains(m.msgId),
                           onRetry: () => service.retry(conv.id, m.msgId),
+                          hasQuote: m.replyTo != null,
+                          quoted: m.replyTo == null
+                              ? null
+                              : store.findMessage(conv.id, m.replyTo!),
+                          myUserId: store.me.userId,
+                          onReply: canAct
+                              ? () => setState(() => _replyTo = m)
+                              : null,
+                          onLongPress: canAct
+                              ? (rect) => _openActions(conv.id, m, rect)
+                              : null,
                         );
                       },
                     ),
             ),
             Composer(
               enabled: link.state == LinkState.connected,
+              replyingTo: _replyTo,
+              onCancelReply: () => setState(() => _replyTo = null),
               onSend: (t) async {
-                final error = await service.sendText(conv.id, t);
+                final error = await service.sendText(
+                  conv.id,
+                  t,
+                  replyTo: _replyTo?.msgId,
+                );
                 if (error != null && context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text(error)));
+                  _toast(context, error);
+                } else if (mounted) {
+                  setState(() => _replyTo = null);
                 }
                 return error == null;
               },
@@ -234,6 +258,36 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ),
       ),
     );
+  }
+
+  static void _toast(BuildContext context, String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+
+  /// Long-press: react, reply or copy.
+  Future<void> _openActions(String convId, ChatMessage m, Rect rect) async {
+    final service = context.read<ChatService>();
+    final connected = context.read<NodeLink>().state == LinkState.connected;
+    final action = await showMessageActions(
+      context,
+      anchor: rect,
+      outgoing: m.outgoing,
+      current: m.reactions[_store.me.userId],
+      canReact: connected,
+    );
+    if (!mounted) return;
+    switch (action) {
+      case ReactAction(:final reaction):
+        final error = await service.react(convId, m.msgId, reaction);
+        if (error != null && mounted) _toast(context, error);
+      case ReplyAction():
+        setState(() => _replyTo = m);
+      case CopyAction():
+        await Clipboard.setData(ClipboardData(text: m.text));
+        if (mounted) _toast(context, 'Copied');
+      case null:
+        break;
+    }
   }
 
   Future<void> _confirmLeave(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,8 @@ import 'crypto/mesh_cipher.dart';
 import 'demo/demo_world.dart';
 import 'demo/fake_node_link.dart';
 import 'link/node_link.dart';
+import 'notify/message_notifier.dart';
+import 'notify/notification_sink.dart';
 import 'settings/app_settings.dart';
 import 'storage/chat_repository.dart';
 import 'storage/secret_store.dart';
@@ -29,14 +32,17 @@ class AppServices {
     required this.service,
     required this.settings,
     required this.keys,
+    required this.notifier,
   });
   final NodeLink link;
   final ChatStore store;
   final ChatService service;
   final AppSettings settings;
   final KeyRing keys;
+  final MessageNotifier notifier;
 
   void dispose() {
+    notifier.dispose();
     service.dispose();
     link.dispose();
   }
@@ -51,6 +57,7 @@ Future<AppServices> createServices({
   SecretStore? secrets,
   List<Duration> ackWaits = ChatService.defaultAckWaits,
   Random? random,
+  NotificationSink? notifications,
 }) async {
   final secretStore =
       secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
@@ -91,14 +98,28 @@ Future<AppServices> createServices({
   );
   await service.ensureMeshRoom();
 
-  final settings = AppSettings(repo: chatRepo, store: store, service: service)
-    ..load(data.settings);
+  final notifier = MessageNotifier(
+    store: store,
+    service: service,
+    sink:
+        notifications ??
+        (kIsWeb ? NoNotifications() : PluginNotificationSink()),
+  );
+  final settings = AppSettings(
+    repo: chatRepo,
+    store: store,
+    service: service,
+    notifier: notifier,
+  )..load(data.settings);
+  // Not awaited: the plugin's first call can be slow and the UI shouldn't wait.
+  unawaited(notifier.start());
   return AppServices(
     link: nodeLink,
     store: store,
     service: service,
     settings: settings,
     keys: keys,
+    notifier: notifier,
   );
 }
 
@@ -109,6 +130,7 @@ Widget buildApp(AppServices s) => MultiProvider(
     Provider<ChatService>.value(value: s.service),
     Provider<KeyRing>.value(value: s.keys),
     ChangeNotifierProvider<AppSettings>.value(value: s.settings),
+    Provider<MessageNotifier>.value(value: s.notifier),
   ],
   child: const LoRaChatApp(),
 );

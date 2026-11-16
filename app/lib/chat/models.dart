@@ -62,7 +62,9 @@ class ChatMessage {
     required this.senderName,
     this.status = DeliveryStatus.queued,
     this.rssi,
-  });
+    this.replyTo,
+    Map<int, int>? reactions,
+  }) : reactions = reactions ?? {};
   final int msgId;
   final String text;
   final bool outgoing;
@@ -71,6 +73,12 @@ class ChatMessage {
   final String senderName;
   DeliveryStatus status;
   final int? rssi;
+
+  /// msg_id of the message this one quotes (PROTOCOL.md §3.6.1), if any.
+  final int? replyTo;
+
+  /// Reactions on this message: user id -> reaction 1–6 (one per person).
+  final Map<int, int> reactions;
 
   ChatMessage copy() => ChatMessage(
     msgId: msgId,
@@ -81,7 +89,32 @@ class ChatMessage {
     senderName: senderName,
     status: status,
     rssi: rssi,
+    replyTo: replyTo,
+    reactions: Map.of(reactions),
   );
+}
+
+/// The six fixed reactions (PROTOCOL.md §3.6.1). Index 0 is "none".
+abstract final class Reactions {
+  static const emoji = ['', '❤️', '👍', '👎', '😂', '‼️', '❓'];
+  static const names = [
+    '',
+    'Love',
+    'Like',
+    'Dislike',
+    'Haha',
+    'Wow',
+    'Question',
+  ];
+  static const verbs = [
+    '',
+    'loved',
+    'liked',
+    'disliked',
+    'laughed at',
+    'emphasized',
+    'questioned',
+  ];
 }
 
 class Conversation {

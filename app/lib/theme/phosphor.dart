@@ -28,6 +28,9 @@ abstract final class PhosphorLight {
   static const batteryEmpty = IconData(0xe0be, fontFamily: _family);
   static const batteryWarning = IconData(0xe0c8, fontFamily: _family);
   static const vibrate = IconData(0xe4d8, fontFamily: _family);
+  static const arrowBendUpLeft = IconData(0xe024, fontFamily: _family);
+  static const copy = IconData(0xe1ca, fontFamily: _family);
+  static const bell = IconData(0xe0ce, fontFamily: _family);
   static const info = IconData(0xe2ce, fontFamily: _family);
   static const palette = IconData(0xe6c8, fontFamily: _family);
   static const warningCircle = IconData(0xe4e2, fontFamily: _family);

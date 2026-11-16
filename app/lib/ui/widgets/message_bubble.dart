@@ -9,6 +9,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import 'delivery_status_indicator.dart';
+import 'message_extras.dart';
 
 /// One chat bubble. Outgoing bubbles reflect [DeliveryStatus] (UI_GUIDELINES.md §1):
 ///   queued      ~60% opacity, arrow shrunk
@@ -25,6 +26,11 @@ class MessageBubble extends StatefulWidget {
     this.showSender = false,
     this.animateIn = false,
     this.onRetry,
+    this.hasQuote = false,
+    this.quoted,
+    this.myUserId = 0,
+    this.onLongPress,
+    this.onReply,
   });
 
   final ChatMessage message;
@@ -34,6 +40,19 @@ class MessageBubble extends StatefulWidget {
   /// Incoming messages that arrive while the thread is open slide up + fade in.
   final bool animateIn;
   final VoidCallback? onRetry;
+
+  /// True for replies: [quoted] is the original, or null if it isn't on this phone.
+  final bool hasQuote;
+  final ChatMessage? quoted;
+
+  /// Your user id, to highlight your own reaction.
+  final int myUserId;
+
+  /// Long-press opens the reaction/reply menu; gets the bubble's screen rect.
+  final void Function(Rect bubble)? onLongPress;
+
+  /// Swipe right (or the menu) to reply.
+  final VoidCallback? onReply;
 
   @override
   State<MessageBubble> createState() => _MessageBubbleState();
@@ -68,14 +87,50 @@ class _MessageBubbleState extends State<MessageBubble>
   @override
   Widget build(BuildContext context) {
     final m = widget.message;
-    final bubble = m.outgoing ? _outgoing(context) : _incoming(context);
-    final aligned = Align(
-      alignment: m.outgoing ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+    Widget bubble = m.outgoing ? _outgoing(context) : _incoming(context);
+    if (widget.onLongPress != null) {
+      final inner = bubble; // the closure below must not capture `bubble` itself
+      bubble = Builder(
+        builder: (bubbleContext) => GestureDetector(
+          onLongPress: () {
+            final box = bubbleContext.findRenderObject() as RenderBox?;
+            if (box == null || !box.hasSize) return;
+            widget.onLongPress!(box.localToGlobal(Offset.zero) & box.size);
+          },
+          child: inner,
         ),
-        child: bubble,
+      );
+    }
+    final column = Column(
+      crossAxisAlignment: m.outgoing
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        bubble,
+        if (m.reactions.isNotEmpty)
+          Transform.translate(
+            offset: const Offset(0, -4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: ReactionChips(
+                reactions: m.reactions,
+                myUserId: widget.myUserId,
+              ),
+            ),
+          ),
+      ],
+    );
+    final Widget aligned = SwipeToReply(
+      onReply: widget.onReply,
+      child: Align(
+        alignment: m.outgoing ? Alignment.centerRight : Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+          ),
+          child: column,
+        ),
       ),
     );
     if (!widget.animateIn) return aligned;
@@ -111,6 +166,8 @@ class _MessageBubbleState extends State<MessageBubble>
               m.senderName,
               style: text.labelLarge?.copyWith(color: AppColors.accent),
             ),
+          if (widget.hasQuote)
+            QuoteBlock(quoted: widget.quoted, onOutgoing: false),
           Text(
             m.text,
             style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),
@@ -150,6 +207,8 @@ class _MessageBubbleState extends State<MessageBubble>
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.hasQuote)
+            QuoteBlock(quoted: widget.quoted, onOutgoing: true),
           Text(
             m.text,
             style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),

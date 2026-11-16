@@ -172,35 +172,99 @@ class PingPayload {
   }
 }
 
+/// Typed-body markers in the inner plaintext (PROTOCOL.md §3.6.1).
+/// 0xF8–0xFF never start valid UTF-8, so plain text can't be mistaken for them.
+const int innerKindReply = 0xF8;
+const int innerKindReaction = 0xF9;
+
+/// Reactions 1–6 (PROTOCOL.md §3.6.1); 0 removes your reaction.
+const int maxReaction = 6;
+
 /// Plaintext inside ROOM_MSG / DM ciphertext (PROTOCOL.md §3.6).
+/// Exactly one of: plain text, a reply ([replyTo] + text), or a reaction
+/// ([reactsTo] + [reaction], empty text).
 class InnerPlaintext {
   InnerPlaintext({
     required this.sender,
     required this.sentAt,
-    required this.text,
-  });
+    this.text = '',
+    this.replyTo,
+  }) : reactsTo = null,
+       reaction = null;
+
+  InnerPlaintext.reaction({
+    required this.sender,
+    required this.sentAt,
+    required int this.reactsTo,
+    required int this.reaction,
+  }) : text = '',
+       replyTo = null;
+
   final int sender; // user_id
   final int sentAt; // unix seconds
   final String text;
 
+  /// msg_id of the quoted message (REPLY).
+  final int? replyTo;
+
+  /// msg_id of the message reacted to, and the reaction 0–6 (REACTION).
+  final int? reactsTo;
+  final int? reaction;
+
+  bool get isReaction => reactsTo != null;
+
   static InnerPlaintext decode(Uint8List b) {
     if (b.length < 8) _bad('inner length ${b.length}');
-    if (b.length - 8 > maxTextBytes) {
+    final sender = readU32(b, 0);
+    final sentAt = readU32(b, 4);
+    final kind = b.length > 8 ? b[8] : 0;
+    if (kind == innerKindReaction) {
+      if (b.length != 14) _bad('reaction length ${b.length}');
+      if (b[13] > maxReaction) _bad('reaction ${b[13]}');
+      return InnerPlaintext.reaction(
+        sender: sender,
+        sentAt: sentAt,
+        reactsTo: readU32(b, 9),
+        reaction: b[13],
+      );
+    }
+    int? replyTo;
+    var textStart = 8;
+    if (kind == innerKindReply) {
+      if (b.length < 13) _bad('reply length ${b.length}');
+      replyTo = readU32(b, 9);
+      textStart = 13;
+    } else if (kind >= 0xF8) {
+      _bad('reserved body kind $kind');
+    }
+    if (b.length - textStart > maxTextBytes) {
       _bad('text longer than $maxTextBytes bytes');
     }
     return InnerPlaintext(
-      sender: readU32(b, 0),
-      sentAt: readU32(b, 4),
-      text: _utf8Strict(b.sublist(8)),
+      sender: sender,
+      sentAt: sentAt,
+      text: _utf8Strict(b.sublist(textStart)),
+      replyTo: replyTo,
     );
   }
 
   Uint8List encode() {
-    final t = utf8.encode(text);
-    if (t.length > maxTextBytes) _bad('text longer than $maxTextBytes bytes');
     final out = BytesBuilder(copy: false);
     writeU32(out, sender);
     writeU32(out, sentAt);
+    if (isReaction) {
+      if (reaction! < 0 || reaction! > maxReaction) _bad('reaction $reaction');
+      out.addByte(innerKindReaction);
+      writeU32(out, reactsTo!);
+      out.addByte(reaction!);
+      return out.toBytes();
+    }
+    final t = utf8.encode(text);
+    if (t.length > maxTextBytes) _bad('text longer than $maxTextBytes bytes');
+    if (replyTo != null) {
+      out.addByte(innerKindReply);
+      writeU32(out, replyTo!);
+    }
     out.add(t);
     return out.toBytes();
   }

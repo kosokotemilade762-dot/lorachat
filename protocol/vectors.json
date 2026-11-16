@@ -559,6 +559,52 @@
           "sent_at": 4294967295,
           "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
         }
+      },
+      {
+        "name": "inner reply",
+        "frame_type": "INNER",
+        "hex": "86bcbc56690e8800f8cafef00d6f6e206d7920776179",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1762560000,
+          "text": "on my way",
+          "reply_to": 3405705229
+        }
+      },
+      {
+        "name": "inner reply 140 bytes",
+        "frame_type": "INNER",
+        "hex": "4b0eea0d00000001f8000000017979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 1,
+          "text": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+          "reply_to": 1
+        }
+      },
+      {
+        "name": "inner reaction heart",
+        "frame_type": "INNER",
+        "hex": "86bcbc56690e8800f9cafef00d01",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1762560000,
+          "text": "",
+          "reacts_to": 3405705229,
+          "reaction": 1
+        }
+      },
+      {
+        "name": "inner reaction removed",
+        "frame_type": "INNER",
+        "hex": "4b0eea0d00000000f90000000100",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 0,
+          "text": "",
+          "reacts_to": 1,
+          "reaction": 0
+        }
       }
     ],
     "invalid": [
@@ -632,6 +678,36 @@
         "name": "inner bad utf8",
         "frame_type": "INNER",
         "hex": "0000000000000000c3",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner reply missing ref",
+        "frame_type": "INNER",
+        "hex": "0000000000000000f8000001",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner reply text 141 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000f800000000787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner reaction 7",
+        "frame_type": "INNER",
+        "hex": "0000000000000000f90000000007",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner reaction 15 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000f9000000000100",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner reserved kind 0xfa",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fa0000000000",
         "error": "INVALID"
       }
     ]
