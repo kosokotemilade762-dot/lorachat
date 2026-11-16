@@ -9,17 +9,18 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 6b — replies, reactions, notifications: built (2026-11-16), waiting for the owner's
-phone test.** Phase 6 passed the owner's iPhone test (2026-11-16).
+**Phase 3 — radio driver + mesh_core + simulator: software done in CI (2026-11-16).** The
+hardware test (`docs/PHASE3.md`, 3 boards in a line) waits until the owner has boards.
+Phase 6b passed the owner's iPhone test (2026-11-16).
 
 Order (DECISIONS #9, plus Phase 6b added by the owner 2026-11-16):
-1. Phase 2, App UI 1, Phase 5, Phase 6 (all done).
-2. Phase 6b: replies, six fixed reactions, notifications with inline reply (this step).
-3. Firmware Phases 3–4 when the owner has a board. DECISIONS #44 is approved: dedupe on
-   `(src, msg_id, payload CRC-16)` (PLAN §5).
+1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
+2. Phase 3 (software done; hardware test pending boards).
+3. Phase 4 next: NimBLE bridge + the app's real BLE link.
 
 Still pending:
-- The owner's hardware tests for Phases 0 and 1.
+- The owner's hardware tests for Phases 0, 1 and 3 (no boards yet).
+- The owner's decision on DECISIONS #53 (E220 listen-before-talk; changes a hardware fact).
 - The owner's haptics feedback (now on iPhone).
 
 ## Hardware facts (do not change)
@@ -97,13 +98,13 @@ Apple account is needed.
 ## Repo layout
 
 ```
-docs/                      PLAN.md, DECISIONS.md, PHASE0.md, UI_GUIDELINES.md
+docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, UI_GUIDELINES.md
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
-firmware/lorachat_fw/      main sketch (Arduino-specific code only)
-  src/mesh_core/           pure C++, NO Arduino calls; radio + clock injected
+firmware/lorachat_fw/      main sketch + E220 driver + serial console (Arduino-specific code only)
+  src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic), codecs; radio + clock injected
 firmware/phase0_test/      standalone hardware bring-up sketch
 firmware/tests/            CMake + doctest host tests for mesh_core
-tools/sim/                 20-node simulator built on mesh_core
+tools/sim/                 20-node simulator built on mesh_core (`--help`; delivery/latency/airtime)
 app/                       Flutter app
   lib/theme/               design tokens (colors, motion, haptics, icons, sizes)
   lib/protocol/            frame / BLE / payload codecs

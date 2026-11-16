@@ -43,7 +43,12 @@ jobs:
         run: |
           cmake -S tools/sim -B build/sim
           cmake --build build/sim -j
-          ./build/sim/lorachat_sim
+          # Regression guards, set below today's results (docs/PHASE3.md, DECISIONS #52).
+          ./build/sim/lorachat_sim --minutes 10 --room-every 300 --dm-every 600 \
+            --min-room 0.45 --min-dm-ack 0.60
+          # Same layout as the Phase 3 hardware test: 3 boards in a line.
+          ./build/sim/lorachat_sim --nodes 3 --topology line --minutes 10 \
+            --room-every 60 --dm-every 120 --min-room 0.75 --min-dm-ack 0.90
 
   app:
     runs-on: ubuntu-24.04

@@ -74,7 +74,8 @@ The encoder refuses `len` > 187, `ttl` > 7, `type` > 15, and `flags` > 15.
 | 3 | `DM` | recipient's node | §3.3 |
 | 4 | `DM_ACK` | original sender's node | §3.4 |
 | 5 | `PING` | any | §3.5 |
-| 6–15 | reserved | | |
+| 6–14 | reserved | | |
+| 15 | `DEBUG` | `0xFFFF` | Plain ASCII text from a node's serial console (Phase 3 radio tests, DECISIONS #51). Not encrypted. Apps ignore it. |
 
 ---
 
@@ -128,7 +129,8 @@ Invalid unless the payload is exactly 16 bytes.
 - 0 bytes = a request.
 - 4 bytes = a reply, carrying the `msg_id` of the request being answered.
   - The reply has `dst` set to the requester's node.
-  - Only nodes reply to pings.
+  - Only nodes reply to pings. A node answers every request addressed to it or to broadcast
+    (Phase 3, DECISIONS #51), so a broadcast ping lists every node within TTL hops.
 
 Any other length is invalid.
 
