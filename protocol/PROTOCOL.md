@@ -184,6 +184,21 @@ Byte 1 (ttl/flags) is left out, because relays change it. `len` is known before 
 
 ## 4. BLE messages (phone ↔ node)
 
+### 4.0 GATT service
+
+The node advertises as `LoRaChat-XXXX` (XXXX = node ID in hex, scan response) and puts
+the service UUID in its advertisement, so phones scan for the UUID.
+
+| | UUID | Properties |
+|---|---|---|
+| Service | `4c4f5241-4348-4154-0000-000000000000` | primary |
+| `RX` (phone → node) | `4c4f5241-4348-4154-0000-000000000001` | write, write-without-response |
+| `TX` (node → phone) | `4c4f5241-4348-4154-0000-000000000002` | notify |
+
+The first 8 bytes spell `LORACHAT` in ASCII. They must match
+`firmware/lorachat_fw/ble_link.h` and `app/lib/link/ble_uuids.dart`
+(`app/test/link/ble_uuids_test.dart` checks this in CI).
+
 There is one GATT write (phone → node, `RX` characteristic) or notification (node → phone,
 `TX` characteristic) per message. The negotiated MTU is ≥ 247, so a message can be up to
 **244 bytes**.

@@ -6,11 +6,13 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
+import '../routes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/scan_pulse.dart';
 import '../widgets/signal_bars.dart';
 import '../widgets/snap_in.dart';
+import 'radio_test_screen.dart';
 
 /// Pairing flow and connected-board details.
 class BoardScreen extends StatelessWidget {
@@ -22,9 +24,12 @@ class BoardScreen extends StatelessWidget {
     return switch (link.state) {
       LinkState.idle => Center(
         child: EmptyState(
-          illustration: const MascotView(pose: MascotPose.searching),
-          title: "Let's find your radio",
-          actionLabel: 'Pair board',
+          illustration: MascotView(
+            pose: link.notice == null ? MascotPose.searching : MascotPose.lost,
+          ),
+          // e.g. "Bluetooth is off" after a failed scan (BleNodeLink).
+          title: link.notice ?? "Let's find your radio",
+          actionLabel: link.notice == null ? 'Pair board' : 'Try again',
           onAction: link.startScan,
         ),
       ),
@@ -32,7 +37,7 @@ class BoardScreen extends StatelessWidget {
       LinkState.lost => Center(
         child: EmptyState(
           illustration: const MascotView(pose: MascotPose.lost),
-          title: 'Lost the signal',
+          title: link.notice ?? 'Lost the signal',
           actionLabel: 'Reconnect',
           onAction: () => link.connect(link.board!),
         ),
@@ -227,6 +232,16 @@ class _Connected extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSizes.gapLarge),
+        Center(
+          child: OutlinedButton.icon(
+            icon: Icon(AppIcons.broadcast, size: AppSizes.icon),
+            label: const Text('Radio test'),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(slideRoute<void>(const RadioTestScreen())),
+          ),
+        ),
+        const SizedBox(height: AppSizes.gap),
         Center(
           child: TextButton(
             onPressed: link.disconnect,

@@ -14,6 +14,7 @@ import 'crypto/key_ring.dart';
 import 'crypto/mesh_cipher.dart';
 import 'demo/demo_world.dart';
 import 'demo/fake_node_link.dart';
+import 'link/ble_factory.dart';
 import 'link/node_link.dart';
 import 'notify/message_notifier.dart';
 import 'notify/notification_sink.dart';
@@ -51,8 +52,12 @@ class AppServices {
 /// Builds the services. On the phone: secure storage + SQLite.
 /// In the web preview: memory only (fresh identity per page load; DECISIONS #28).
 /// Tests pass memory stores and their own link.
+///
+/// [useBle]: talk to a real board over Bluetooth, unless the user turned on
+/// demo mode in Settings. Only `main()` sets it, so tests keep the demo board.
 Future<AppServices> createServices({
   NodeLink? link,
+  bool useBle = false,
   ChatRepository? repo,
   SecretStore? secrets,
   List<Duration> ackWaits = ChatService.defaultAckWaits,
@@ -83,8 +88,13 @@ Future<AppServices> createServices({
         .map((c) => c.title),
   );
 
-  // Demo mode only until the BLE link lands (Phase 4).
-  final nodeLink = link ?? FakeNodeLink(world: await DemoWorld.create());
+  // Real board over Bluetooth on phones (Phase 4); the demo board in the web
+  // preview, in tests, and when the user picks demo mode (DECISIONS #56).
+  final wantBle = useBle && !AppSettings.savedDemoMode(data.settings);
+  final nodeLink =
+      link ??
+      (wantBle ? createBleNodeLink() : null) ??
+      FakeNodeLink(world: await DemoWorld.create());
   final service = ChatService(
     link: nodeLink,
     store: store,
@@ -140,5 +150,5 @@ Future<void> main() async {
   // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
   runApp(const ColoredBox(color: AppColors.background));
   await AppHaptics.init();
-  runApp(buildApp(await createServices()));
+  runApp(buildApp(await createServices(useBle: !kIsWeb)));
 }

@@ -1,10 +1,11 @@
 // LoRaChat node firmware.
-// Phase 3: E220 radio + mesh_core relay + USB serial console (no BLE yet: Phase 4).
+// Phase 4: E220 radio + mesh_core relay + USB serial console + BLE bridge to the phone.
 // Arduino-specific code lives here; portable logic lives in src/mesh_core (no Arduino calls).
 // Console (115200 baud, newline): help, info, stats, peers, send <text>, ping [id], ttl <n>, log on|off
 
 #include <Arduino.h>
 
+#include "ble_link.h"
 #include "e220.h"
 #include "src/mesh_core/mesh_node.h"
 #include "src/mesh_core/node_id.h"
@@ -70,6 +71,7 @@ class ConsoleObserver : public mesh::MeshObserver {
 };
 
 E220 radio;
+BleLink ble;
 EspRng rng;
 ConsoleObserver observer;
 mesh::MeshNode* node = nullptr;
@@ -98,10 +100,13 @@ void printHelp() {
 void printInfo() {
   char id[5];
   mesh::formatNodeId(nodeId, id);
-  Serial.printf("LoRaChat fw %s | protocol v%d | node %s | ttl %u | queue %u | radio %s | uptime %lus\n",
-                mesh::kFirmwareVersion, mesh::kProtocolVersion, id, node->defaultTtl(),
-                (unsigned)node->queueDepth(), radio.configOk() ? "OK" : "CONFIG FAILED",
-                (unsigned long)(millis() / 1000));
+  Serial.printf(
+      "LoRaChat fw %s | protocol v%d | node %s | ttl %u | queue %u | radio %s | phone %s | "
+      "uptime %lus\n",
+      mesh::kFirmwareVersion, mesh::kProtocolVersion, id, node->defaultTtl(),
+      (unsigned)node->queueDepth(), radio.configOk() ? "OK" : "CONFIG FAILED",
+      ble.connected() ? "connected" : "not connected (advertising)",
+      (unsigned long)(millis() / 1000));
 }
 
 void printStats() {
@@ -201,8 +206,9 @@ void setup() {
   mesh::MeshConfig cfg;
   cfg.nodeId = nodeId;
   cfg.fwVersion = mesh::kFirmwareVersion;
-  // Phone link arrives in Phase 4 (BLE); until then the node relays and logs.
-  node = new mesh::MeshNode(cfg, radio, rng, nullptr, &observer);
+  node = new mesh::MeshNode(cfg, radio, rng, &ble, &observer);
+  ble.begin(nodeId);
+  Serial.printf("Bluetooth: advertising as LoRaChat-%s\n", id);
   printInfo();
   printHelp();
 }
@@ -212,6 +218,7 @@ void loop() {
   size_t n = 0;
   int8_t rssi = 0;
   if (radio.poll(buf, n, rssi)) node->onRadioPacket(buf, n, rssi, millis());
+  ble.poll(*node, Serial, millis());
   node->tick(millis());
   pollConsole();
 }

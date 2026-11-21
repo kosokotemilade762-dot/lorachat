@@ -9,17 +9,23 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 3 — radio driver + mesh_core + simulator: software done in CI (2026-11-16).** The
-hardware test (`docs/PHASE3.md`, 3 boards in a line) waits until the owner has boards.
+**Phase 4 — NimBLE bridge + the app's real BLE link + radio test screen: code done
+(2026-11-21), waiting for the owner's hardware test (`docs/PHASE4.md`, 2 phones + 2 boards).**
 Phase 6b passed the owner's iPhone test (2026-11-16).
 
 Order (DECISIONS #9, plus Phase 6b added by the owner 2026-11-16):
 1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
-2. Phase 3 (software done; hardware test pending boards).
-3. Phase 4 next: NimBLE bridge + the app's real BLE link.
+2. Phase 3 (software done; hardware test needs 3 boards, owner has 2).
+3. Phase 4 (code done; hardware test pending).
+
+Hardware status (2026-11-21): the owner has 2 boards (nodes C82E and 8C7B), wired with
+female-female jumpers, no capacitors, USB powered. Standalone test sketches confirmed the E220
+config read-back and two-way LoRa messages between them (Phase 0 equivalent). A breadboard
+caused AUX flicker and garbage UART bytes, so it was dropped.
 
 Still pending:
-- The owner's hardware tests for Phases 0, 1 and 3 (no boards yet).
+- The owner's hardware tests for Phases 1, 3 and 4 (`docs/PHASE0.md` not run with
+  `phase0_test` itself; see the hardware status above).
 - The owner's decision on DECISIONS #53 (E220 listen-before-talk; changes a hardware fact).
 - The owner's haptics feedback (now on iPhone).
 
@@ -98,9 +104,9 @@ Apple account is needed.
 ## Repo layout
 
 ```
-docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, UI_GUIDELINES.md
+docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, PHASE4.md, UI_GUIDELINES.md
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
-firmware/lorachat_fw/      main sketch + E220 driver + serial console (Arduino-specific code only)
+firmware/lorachat_fw/      main sketch + E220 driver + BLE link + serial console (Arduino-specific code only)
   src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic), codecs; radio + clock injected
 firmware/phase0_test/      standalone hardware bring-up sketch
 firmware/tests/            CMake + doctest host tests for mesh_core
@@ -108,7 +114,7 @@ tools/sim/                 20-node simulator built on mesh_core (`--help`; deliv
 app/                       Flutter app
   lib/theme/               design tokens (colors, motion, haptics, icons, sizes)
   lib/protocol/            frame / BLE / payload codecs
-  lib/link/                NodeLink (phone <-> board); real BLE arrives in Phase 4
+  lib/link/                NodeLink (phone <-> board); BleNodeLink (real BLE, phones), ble_uuids
   lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode

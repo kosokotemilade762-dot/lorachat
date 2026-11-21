@@ -18,7 +18,7 @@ class DiscoveredBoard {
   final int rssi; // BLE RSSI while scanning (not LoRa)
 }
 
-/// Phone <-> board link. The real BLE implementation (Phase 4) and the demo
+/// Phone <-> board link. The real BLE implementation ([BleNodeLink]) and the demo
 /// [FakeNodeLink] both extend this, so the UI and chat logic never know which
 /// one they talk to. Everything crosses this boundary as encoded BLE message bytes
 /// (protocol/PROTOCOL.md §4).
@@ -52,6 +52,12 @@ abstract class NodeLink extends ChangeNotifier {
 
   /// True for the in-app demo board.
   bool get isDemo;
+
+  String? _notice;
+
+  /// Something the user should know after the last scan or connect, e.g.
+  /// "Bluetooth is off". Null when there's nothing to say.
+  String? get notice => _notice;
 
   /// Decoded messages from the board (RECV, TX_DONE, PEER, NODE_INFO).
   Stream<BleMessage> get messages => _messages.stream;
@@ -94,6 +100,13 @@ abstract class NodeLink extends ChangeNotifier {
   void setState(LinkState s) {
     if (s == _state) return;
     _state = s;
+    notifyListeners();
+  }
+
+  @protected
+  void setNotice(String? notice) {
+    if (notice == _notice) return;
+    _notice = notice;
     notifyListeners();
   }
 

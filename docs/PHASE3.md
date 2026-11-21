@@ -19,7 +19,7 @@ a serial monitor at **115200** baud (e.g. https://serial.huhn.me, line ending "N
 ## Setup
 
 1. Flash all three boards. On each, open the serial monitor and press RESET. You should see
-   `=== LoRaChat node XXXX, fw 0.3.0 ===` and `E220 config read-back: ... (OK)`.
+   `=== LoRaChat node XXXX, fw 0.3.0 ===` (0.4.0 or newer since Phase 4) and `E220 config read-back: ... (OK)`.
    Write down each node ID. Call them **A**, **B** (middle) and **C**.
 2. Put them in a line: A — B — C. A and C must be **out of range of each other**, but each must
    be in range of B. Indoors, a few rooms or floors apart usually works; outdoors, a few
