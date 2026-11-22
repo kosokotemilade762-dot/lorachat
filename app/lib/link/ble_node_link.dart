@@ -30,6 +30,9 @@ class BleNodeLink extends NodeLink {
   /// for permission the first time, which can take a while).
   static const readyTimeout = Duration(seconds: 30);
 
+  /// Time for the TX notification subscription to take effect on the board.
+  static const notifySettle = Duration(milliseconds: 500);
+
   final FlutterReactiveBle? _bleOverride;
   FlutterReactiveBle? _bleInstance;
   FlutterReactiveBle get _ble =>
@@ -246,15 +249,17 @@ class BleNodeLink extends NodeLink {
         characteristicId: rxUuid,
         deviceId: deviceId,
       );
-      // Wait until notifications are really on, so nothing the board says
-      // after "connected" is lost.
-      final notifications = await _ble.subscribeToCharacteristicAsync(tx);
-      if (attempt != _attempt) return;
       await _notifySub?.cancel();
-      _notifySub = notifications.listen(
-        (data) => onBytesFromNode(Uint8List.fromList(data)),
-        onError: (Object e) => debugPrint('BleNodeLink: notify error: $e'),
-      );
+      _notifySub = _ble
+          .subscribeToCharacteristic(tx)
+          .listen(
+            (data) => onBytesFromNode(Uint8List.fromList(data)),
+            onError: (Object e) => debugPrint('BleNodeLink: notify error: $e'),
+          );
+      // The plugin turns notifications on in the background after listen().
+      // Wait a moment so the board's first answers after "connected" aren't lost.
+      await Future<void>.delayed(notifySettle);
+      if (attempt != _attempt) return;
       _rx = rx;
       setState(LinkState.connected);
       await send(const BleGetInfo());
