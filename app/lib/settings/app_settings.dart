@@ -25,17 +25,8 @@ class AppSettings extends ChangeNotifier {
   static const _kIncoming = 'incoming_haptics';
   static const _kNotify = 'notifications';
   static const _kNotifyMesh = 'notifications_mesh';
-  static const _kDemoMode = 'demo_mode';
-
-  /// Demo mode (simulated board and people) instead of a real board over
-  /// Bluetooth. Read once at startup, so a change applies after a restart.
-  static bool savedDemoMode(Map<String, String> saved) =>
-      saved[_kDemoMode] == 'true';
-
-  bool _demoMode = false;
 
   void load(Map<String, String> saved) {
-    _demoMode = savedDemoMode(saved);
     AppHaptics.enabled = saved[_kHaptics] != 'false';
     AppHaptics.incomingEnabled = saved[_kIncoming] != 'false';
     notifier.enabled = saved[_kNotify] != 'false';
@@ -82,15 +73,6 @@ class AppSettings extends ChangeNotifier {
   set incomingHaptics(bool v) {
     AppHaptics.incomingEnabled = v;
     repo.setSetting(_kIncoming, '$v');
-    notifyListeners();
-  }
-
-  /// The saved choice; takes effect the next time the app starts.
-  bool get demoMode => _demoMode;
-
-  set demoMode(bool v) {
-    _demoMode = v;
-    repo.setSetting(_kDemoMode, '$v');
     notifyListeners();
   }
 }

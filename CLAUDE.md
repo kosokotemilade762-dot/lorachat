@@ -115,7 +115,7 @@ app/                       Flutter app
   lib/theme/               design tokens (colors, motion, haptics, icons, sizes)
   lib/protocol/            frame / BLE / payload codecs
   lib/link/                NodeLink (phone <-> board); BleNodeLink (real BLE, phones), ble_uuids
-  lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
+  lib/demo/                FakeNodeLink + DemoWorld (web preview + tests only; no demo mode on phones, DECISIONS #57)
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLite / memory)

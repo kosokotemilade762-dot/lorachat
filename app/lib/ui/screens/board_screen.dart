@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_service.dart';
 import '../../link/node_link.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
@@ -239,6 +241,27 @@ class _Connected extends StatelessWidget {
             onPressed: () => Navigator.of(
               context,
             ).push(slideRoute<void>(const RadioTestScreen())),
+          ),
+        ),
+        const SizedBox(height: AppSizes.gap),
+        Center(
+          child: OutlinedButton.icon(
+            icon: Icon(AppIcons.user, size: AppSizes.icon),
+            label: const Text('Announce now'),
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final sent = await context.read<ChatService>().announceNow();
+              if (sent) AppHaptics.selection();
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    sent
+                        ? 'Sent your name to everyone in range'
+                        : 'Connect your board first',
+                  ),
+                ),
+              );
+            },
           ),
         ),
         const SizedBox(height: AppSizes.gap),

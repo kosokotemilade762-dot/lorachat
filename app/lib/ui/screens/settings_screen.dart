@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -16,7 +15,7 @@ import '../routes.dart';
 import 'gallery_screen.dart';
 import 'my_code_screen.dart';
 
-const appVersion = '0.5.0';
+const appVersion = '0.5.1';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -145,31 +144,8 @@ class SettingsScreen extends StatelessWidget {
                 }
               : null,
         ),
-        if (!kIsWeb) ...[
-          section('Board'),
-          SwitchListTile(
-            secondary: Icon(AppIcons.loraBoard, size: AppSizes.icon),
-            title: Text('Demo mode', style: text.bodyLarge),
-            subtitle: Text(
-              settings.demoMode == link.isDemo
-                  ? 'Simulated board and people, no radio. Turn off to use your '
-                        'real LoRa board over Bluetooth.'
-                  : 'Close and reopen LoRaChat to switch.',
-              style: text.bodyMedium?.copyWith(
-                color: settings.demoMode == link.isDemo
-                    ? AppColors.textSecondary
-                    : AppColors.warning,
-              ),
-            ),
-            value: settings.demoMode,
-            onChanged: (v) {
-              settings.demoMode = v;
-              AppHaptics.selection();
-            },
-          ),
-        ],
         if (demo != null) ...[
-          section('Demo controls'),
+          section('Demo controls (web preview only)'),
           action(
             AppIcons.notification,
             'Simulate: Ada messages you in 6 s',

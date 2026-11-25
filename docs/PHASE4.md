@@ -28,9 +28,9 @@ All from the latest green runs on this branch (GitHub → Actions):
    - `Bluetooth: advertising as LoRaChat-XXXX`
 
    Write down both node IDs: board **A** and board **B**. Put them 1–3 m apart.
-2. **Install the app** on both phones (version 0.5.0 in Settings → About).
-3. **Demo mode off:** Settings → Board → Demo mode must be **off**. New installs start with
-   it off. If you change it, close and reopen the app.
+2. **Install the app** on both phones (version 0.5.1 in Settings → About).
+3. Demo mode no longer exists on phones (DECISIONS #57): the app always uses the real board,
+   and the first launch of 0.5.1 deletes leftover demo people and messages.
 
 ## Tests
 
@@ -42,7 +42,7 @@ All from the latest green runs on this branch (GitHub → Actions):
 | 4 | Phone A: Board tab → **Radio test** → **Send ping**. | Phone A: "Ping sent", then "Your board transmitted it", then **"Answer from board B · −xx dBm · round trip … ms"**. Phone B (Radio test open): **"Ping from board A · −xx dBm · your board answered it"**. |
 | 5 | Phone B: **Send ping**. | Mirror of test 4. |
 | 6 | Chats → **#mesh** on phone A: send "hello from A". | It turns "Sent over radio" on A and appears on phone B. Reply from B shows on A. |
-| 7 | People tab: after a minute each phone lists the other person (announce). Start a DM A → B. | B receives it; A shows the green delivered check (ACK came back). |
+| 7 | People tab: within ~10 s of the second phone connecting, **each** phone lists the other person (if not, tap **Announce now** on the Board tab). Scan each other's QR code (People → scan) in **both** directions. Start a DM A → B. | Both phones say "<name> is verified"; B receives the DM; A shows the green delivered check (ACK came back). |
 | 8 | Switch board A off. | Phone A: Board tab shows **Lost the signal** within ~10 s. Switch it on, tap **Reconnect**: connected again. |
 | 9 | Board tab → **Disconnect**. Turn Bluetooth off on the phone, then tap **Pair board**. | Board tab says **"Bluetooth is off. Turn it on, then try again."** with a **Try again** button. |
 

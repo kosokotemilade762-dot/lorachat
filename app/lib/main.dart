@@ -88,12 +88,11 @@ Future<AppServices> createServices({
         .map((c) => c.title),
   );
 
-  // Real board over Bluetooth on phones (Phase 4); the demo board in the web
-  // preview, in tests, and when the user picks demo mode (DECISIONS #56).
-  final wantBle = useBle && !AppSettings.savedDemoMode(data.settings);
+  // Phones always use the real board over Bluetooth. The simulated demo board
+  // is only for the web preview and tests (DECISIONS #57).
   final nodeLink =
       link ??
-      (wantBle ? createBleNodeLink() : null) ??
+      (useBle ? createBleNodeLink() : null) ??
       FakeNodeLink(world: await DemoWorld.create());
   final service = ChatService(
     link: nodeLink,
@@ -107,6 +106,9 @@ Future<AppServices> createServices({
     random: random,
   );
   await service.ensureMeshRoom();
+  if (!nodeLink.isDemo) {
+    await _removeOldDemoData(store, service, chatRepo, data.settings);
+  }
 
   final notifier = MessageNotifier(
     store: store,
@@ -133,6 +135,24 @@ Future<AppServices> createServices({
   );
 }
 
+/// Older builds ran in demo mode and saved the simulated people (Ada, Kofi,
+/// Mia, Sam), their messages, and the demo #crew room. Clear them once.
+Future<void> _removeOldDemoData(
+  ChatStore store,
+  ChatService service,
+  ChatRepository repo,
+  Map<String, String> settings,
+) async {
+  const flag = 'demo_data_removed';
+  if (settings[flag] == '1') return;
+  store.removeUsers(await DemoWorld.allDemoUserIds());
+  final crew = store.conversation(ChatService.roomId(DemoWorld.crewRoom));
+  if (crew != null && crew.roomTag == await DemoWorld.crewRoomTag()) {
+    await service.leaveRoom(crew.id);
+  }
+  await repo.setSetting(flag, '1');
+}
+
 Widget buildApp(AppServices s) => MultiProvider(
   providers: [
     ChangeNotifierProvider<NodeLink>.value(value: s.link),
@@ -150,5 +170,10 @@ Future<void> main() async {
   // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
   runApp(const ColoredBox(color: AppColors.background));
   await AppHaptics.init();
-  runApp(buildApp(await createServices(useBle: !kIsWeb)));
+  final services = await createServices(useBle: !kIsWeb);
+  // Back in the foreground: re-announce, so people who joined while the app
+  // was in the background can find us (DECISIONS #57).
+  // (The binding holds the listener, so it lives as long as the app.)
+  AppLifecycleListener(onResume: services.service.announceIfStale);
+  runApp(buildApp(services));
 }
