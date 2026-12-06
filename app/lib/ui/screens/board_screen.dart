@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_service.dart';
 import '../../link/ble_node_link.dart';
 import '../../link/node_link.dart';
 import '../../link/switchable_node_link.dart';
-import '../../settings/app_settings.dart';
 import '../../theme/app_haptics.dart';
 import '../routes.dart';
 import 'radio_test_screen.dart';
@@ -74,7 +74,6 @@ class _Idle extends StatelessWidget {
     final switchable = link is SwitchableNodeLink
         ? link as SwitchableNodeLink
         : null;
-    final settings = context.read<AppSettings>();
     final blocked =
         problem == BleProblem.permissionBlocked ||
         problem == BleProblem.bluetoothOff ||
@@ -132,24 +131,17 @@ class _Idle extends StatelessWidget {
               ),
             ),
           ),
-        if (switchable != null) ...[
+        // Demo mode is gone from phones (DECISIONS #68); the web preview has
+        // no Bluetooth, so it explains why it runs on the demo board.
+        if (switchable != null && switchable.demoOnly) ...[
           const SizedBox(height: AppSizes.gapLarge),
-          SwitchListTile(
-            secondary: Icon(AppIcons.loraBoard, size: AppSizes.icon),
-            title: Text('Use the demo board', style: text.bodyLarge),
+          ListTile(
+            leading: Icon(AppIcons.loraBoard, size: AppSizes.icon),
+            title: Text('Demo board', style: text.bodyLarge),
             subtitle: Text(
-              switchable.demoOnly
-                  ? 'The web preview has no Bluetooth, so it always uses the demo.'
-                  : 'Simulated board and people, no hardware needed',
+              'The web preview has no Bluetooth, so it always uses the demo.',
               style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
             ),
-            value: switchable.usingDemo,
-            onChanged: switchable.demoOnly
-                ? null
-                : (v) {
-                    AppHaptics.selection();
-                    settings.setDemoMode(v);
-                  },
           ),
         ],
       ],
@@ -353,6 +345,25 @@ class _Connected extends StatelessWidget {
                   .push(slideRoute<void>(const RadioTestScreen())),
           icon: Icon(AppIcons.broadcast, size: AppSizes.icon),
           label: const Text('Radio test (ping other boards)'),
+        ),
+        const SizedBox(height: AppSizes.gap),
+        OutlinedButton.icon(
+          icon: Icon(AppIcons.user, size: AppSizes.icon),
+          label: const Text('Announce now'),
+          onPressed: () async {
+            final messenger = ScaffoldMessenger.of(context);
+            final sent = await context.read<ChatService>().announceNow();
+            if (sent) AppHaptics.selection();
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text(
+                  sent
+                      ? 'Sent your name to everyone in range'
+                      : 'Connect your board first',
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: AppSizes.gap),
         Center(

@@ -17,7 +17,7 @@ import '../link/ble_node_link_test.dart' show FakeTransport;
 import 'app_flow_test.dart' show settle;
 
 void main() {
-  testWidgets('Board tab: BLE problem, demo switch, radio test pongs', (
+  testWidgets('Board tab: BLE problem, no demo switch, radio test pongs', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1080, 2340);
@@ -52,7 +52,8 @@ void main() {
 
     await tester.tap(find.text('Board'));
     await settle(tester);
-    expect(find.text('Use the demo board'), findsOneWidget);
+    // Demo mode is gone from phones (DECISIONS #68).
+    expect(find.text('Use the demo board'), findsNothing);
     expect(find.textContaining('may ask to use Bluetooth'), findsOneWidget);
 
     // Real board, permission blocked: explained, with a way to fix it.
@@ -64,8 +65,8 @@ void main() {
     await tester.pump();
     expect(transport.openedSettings, 1);
 
-    // Switch to the demo board and pair it.
-    await tester.tap(find.text('Use the demo board'));
+    // Tests still drive the demo board through the link itself.
+    await link.setUseDemo(true);
     await tester.pump();
     expect(link.usingDemo, isTrue);
     expect(find.textContaining('Bluetooth permission is off'), findsNothing);

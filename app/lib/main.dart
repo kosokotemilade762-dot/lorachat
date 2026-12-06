@@ -102,16 +102,15 @@ Future<AppServices> createServices({
         .map((c) => c.title),
   );
 
-  // Demo mode only until the BLE link lands (Phase 4).
   final world = link == null ? await DemoWorld.create() : null;
-  // The real board over Bluetooth, with the demo board one switch away
-  // (Board tab). The web preview has no Bluetooth: demo only (DECISIONS #63).
+  // Phones always use the real board over Bluetooth: demo mode is gone from
+  // phones (DECISIONS #68). The web preview has no Bluetooth, so it runs on
+  // the demo board (DECISIONS #63).
   final nodeLink =
       link ??
       SwitchableNodeLink(
         real: BleNodeLink(transport: BleTransport()),
         demo: FakeNodeLink(world: world!, demoLocations: true),
-        useDemo: data.settings[AppSettings.demoModeKey] == 'true',
         demoOnly: kIsWeb,
       );
   final service = ChatService(
@@ -126,6 +125,9 @@ Future<AppServices> createServices({
     random: random,
   );
   await service.ensureMeshRoom();
+  if (link == null && !kIsWeb) {
+    await _removeOldDemoData(store, service, chatRepo, data.settings);
+  }
 
   final notifier = MessageNotifier(
     store: store,
@@ -182,6 +184,26 @@ Future<AppServices> createServices({
   );
 }
 
+/// Older builds had a demo mode that saved simulated people (Ada, Kofi, Mia,
+/// Sam), their messages and the demo #crew room. Clear them once
+/// (DECISIONS #68).
+Future<void> _removeOldDemoData(
+  ChatStore store,
+  ChatService service,
+  ChatRepository repo,
+  Map<String, String> settings,
+) async {
+  const flag = 'demo_data_removed';
+  if (settings[flag] == '1') return;
+  store.removeUsers(await DemoWorld.allDemoUserIds());
+  final crew = store.conversation(ChatService.roomId(DemoWorld.crewRoom));
+  if (crew != null && crew.roomTag == await DemoWorld.crewRoomTag()) {
+    await service.leaveRoom(crew.id);
+  }
+  await repo.setSetting(AppSettings.demoModeKey, 'false');
+  await repo.setSetting(flag, '1');
+}
+
 Widget buildApp(AppServices s) => MultiProvider(
   providers: [
     ChangeNotifierProvider<NodeLink>.value(value: s.link),
@@ -201,5 +223,10 @@ Future<void> main() async {
   // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
   runApp(const ColoredBox(color: AppColors.background));
   await AppHaptics.init();
-  runApp(buildApp(await createServices()));
+  final services = await createServices();
+  // Back in the foreground: re-announce, so people who joined while the app
+  // was in the background can find us (DECISIONS #68). The binding holds the
+  // listener, so it lives as long as the app.
+  AppLifecycleListener(onResume: services.service.announceIfStale);
+  runApp(buildApp(services));
 }

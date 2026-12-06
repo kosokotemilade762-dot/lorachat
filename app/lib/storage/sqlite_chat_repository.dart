@@ -305,6 +305,10 @@ class SqliteChatRepository implements ChatRepository {
       );
 
   @override
+  Future<void> deletePeer(int userId) =>
+      _db.delete('peers', where: 'user_id = ?', whereArgs: [userId]);
+
+  @override
   Future<void> upsertPeer(Peer peer) => _db.insert('peers', {
     'user_id': peer.userId,
     'nickname': peer.nickname,

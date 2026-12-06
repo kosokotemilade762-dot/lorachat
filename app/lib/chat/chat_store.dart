@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, debugPrint, listEquals;
 
 import '../storage/chat_repository.dart';
 import '../geo/geo.dart';
 import 'models.dart';
+import 'user_id.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
 enum ChatEventKind {
@@ -50,6 +54,11 @@ class ChatStore extends ChangeNotifier {
   LocalUser _me;
   final Map<String, Conversation> _conversations = {};
   final Map<int, Peer> _peers = {};
+
+  /// Keys from QR codes scanned before we heard that person on the mesh
+  /// (user id -> public key). They become verified when their ANNOUNCE arrives.
+  final Map<int, Uint8List> _preVerified = {};
+  static const _kPreVerified = 'pre_verified';
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;
   Future<void> _writes = Future.value();
@@ -76,6 +85,15 @@ class ChatStore extends ChangeNotifier {
   void hydrate(StoredData data) {
     for (final p in data.peers) {
       _peers[p.userId] = p;
+    }
+    for (final k in (data.settings[_kPreVerified] ?? '').split(',')) {
+      if (k.isEmpty) continue;
+      try {
+        final pub = Uint8List.fromList(base64Url.decode(k));
+        if (pub.length == 32) _preVerified[userIdFromPublicKey(pub)] = pub;
+      } on FormatException {
+        continue;
+      }
     }
     for (final c in data.conversations) {
       for (final m in c.messages) {
@@ -187,6 +205,14 @@ class ChatStore extends ChangeNotifier {
     final existing = _peers[p.userId];
     final Peer saved;
     if (existing == null) {
+      final pre = _preVerified.remove(p.userId);
+      if (pre != null) {
+        if (listEquals(pre, p.publicKey)) {
+          p.verified = true;
+          p.keyChangedFrom = null; // verified in person: no warning
+        }
+        _savePreVerified();
+      }
       _peers[p.userId] = p;
       saved = p;
       if (p.keyChangedFrom != null) {
@@ -241,6 +267,63 @@ class ChatStore extends ChangeNotifier {
       if (p.keyChangedFrom == userId) return p;
     }
     return null;
+  }
+
+  /// Remembers a scanned key whose owner we haven't heard yet (see [upsertPeer]).
+  void addPreVerified(Uint8List publicKey) {
+    _preVerified[userIdFromPublicKey(publicKey)] = Uint8List.fromList(publicKey);
+    _savePreVerified();
+    notifyListeners();
+  }
+
+  /// True while a scanned key is waiting for its owner's ANNOUNCE.
+  bool isPreVerified(int userId) => _preVerified.containsKey(userId);
+
+  void _savePreVerified() {
+    final v = _preVerified.values
+        .map((k) => base64Url.encode(k))
+        .join(',');
+    _persist(() => repo.setSetting(_kPreVerified, v));
+  }
+
+  /// Deletes these people, their DM threads, and their messages in rooms
+  /// (used to clear out data left over from the old demo mode).
+  void removeUsers(Set<int> userIds) {
+    if (userIds.isEmpty) return;
+    var changed = false;
+    for (final id in userIds) {
+      if (_peers.remove(id) != null) {
+        changed = true;
+        _persist(() => repo.deletePeer(id));
+      }
+      final dmId = 'dm:$id';
+      if (_conversations.remove(dmId) != null) {
+        changed = true;
+        _persist(() => repo.deleteConversation(dmId));
+      }
+    }
+    for (final c in _conversations.values) {
+      final gone = c.messages
+          .where((m) => userIds.contains(m.senderUserId))
+          .toList();
+      if (gone.isEmpty) continue;
+      changed = true;
+      c.messages.removeWhere((m) => userIds.contains(m.senderUserId));
+      for (final m in gone) {
+        _persist(() => repo.deleteMessage(c.id, m));
+      }
+      if (c.unread > 0) {
+        c.unread = 0;
+        _persist(() => repo.upsertConversation(c));
+      }
+    }
+    for (final p in _peers.values) {
+      if (p.keyChangedFrom != null && userIds.contains(p.keyChangedFrom)) {
+        p.keyChangedFrom = null;
+        _persist(() => repo.upsertPeer(p));
+      }
+    }
+    if (changed) notifyListeners();
   }
 
   void setVerified(int userId, bool verified) {

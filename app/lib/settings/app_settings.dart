@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
-import '../link/switchable_node_link.dart';
 import '../notify/message_notifier.dart';
 import '../storage/chat_repository.dart';
 import '../theme/app_haptics.dart';
@@ -28,17 +27,9 @@ class AppSettings extends ChangeNotifier {
   static const _kNotifyMesh = 'notifications_mesh';
   static const _kMapRadar = 'map_radar';
 
-  /// Saved choice: demo board instead of the real one (Board tab).
+  /// Old builds' saved choice of the demo board. Demo mode is gone from
+  /// phones (DECISIONS #68); the key is only reset by the one-time clean-up.
   static const demoModeKey = 'demo_mode';
-
-  /// Switches between the real board and the demo board (DECISIONS #63).
-  Future<void> setDemoMode(bool v) async {
-    final link = service.link;
-    if (link is! SwitchableNodeLink) return;
-    await link.setUseDemo(v);
-    await repo.setSetting(demoModeKey, '$v');
-    notifyListeners();
-  }
 
   bool _mapRadar = false;
 

@@ -68,6 +68,28 @@ class DemoWorld {
   static const crewRoom = '#crew';
   static const crewPassword = 'backstage';
 
+  static const _nicknames = ['Ada', 'Kofi', 'Mia', 'Sam'];
+
+  /// User ids of every simulated person, including the new keys from
+  /// "Simulate: … gets a new key" (up to 10 per person). Phones use this to
+  /// delete demo data saved by older builds.
+  static Future<Set<int>> allDemoUserIds() async {
+    final ids = <int>{};
+    for (final name in _nicknames) {
+      final p = await DemoPeer.create(name, 0);
+      ids.add(p.userId);
+      for (var i = 0; i < 10; i++) {
+        await p.newKey();
+        ids.add(p.userId);
+      }
+    }
+    return ids;
+  }
+
+  /// Room tag of the demo #crew room (its password is public, so it's demo-only).
+  static Future<int> crewRoomTag() async =>
+      MeshCrypto.roomTag(await MeshCrypto.roomKey(crewRoom, crewPassword));
+
   /// [ackLossRate]: chance that the ACK for a DM's first transmission is
   /// "lost on the air", so the app's retry (PLAN.md §7.2) can be seen working.
   static Future<DemoWorld> create({
@@ -75,10 +97,10 @@ class DemoWorld {
     double ackLossRate = 0.25,
   }) async {
     final peers = [
-      await DemoPeer.create('Ada', 0x2E11),
-      await DemoPeer.create('Kofi', 0x5A0C),
-      await DemoPeer.create('Mia', 0x7B42),
-      await DemoPeer.create('Sam', 0x91F3, inRange: false),
+      await DemoPeer.create(_nicknames[0], 0x2E11),
+      await DemoPeer.create(_nicknames[1], 0x5A0C),
+      await DemoPeer.create(_nicknames[2], 0x7B42),
+      await DemoPeer.create(_nicknames[3], 0x91F3, inRange: false),
     ];
     final rooms = [
       _DemoRoom(

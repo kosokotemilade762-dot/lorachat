@@ -113,8 +113,8 @@ tools/sim/                 20-node simulator built on mesh_core (`--help`; deliv
 app/                       Flutter app
   lib/theme/               design tokens (colors, motion, haptics, icons, sizes)
   lib/protocol/            frame / BLE / payload codecs
-  lib/link/                NodeLink; BleNodeLink (real board), SwitchableNodeLink (real/demo)
-  lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
+  lib/link/                NodeLink; BleNodeLink (real board), SwitchableNodeLink (real/demo; demo only in the web preview)
+  lib/demo/                FakeNodeLink + DemoWorld (web preview + tests only; no demo mode on phones, DECISIONS #68)
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
   lib/geo/                 GeoPoint / GeoFix, distance + bearing math
   lib/location/            LocationService (GPS, live share, SOS), PositionSource, HeadingSource

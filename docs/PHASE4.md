@@ -30,7 +30,7 @@ locations, SOS) now goes over the real radio.
 |---|---|---|
 | 1 | Pair phone 1 with board A | Status bar shows `Board XXXX` (not DEMO). Board tab: node ID matches the serial monitor, firmware `0.4.1`. Serial prints `[BLE]  phone connected`. |
 | 2 | Board tab → **Radio test** → **Ping all boards in range** | "Sent over LoRa", then **Board B** appears with a signal in dBm and a round trip of about 1–2 s. The log shows `RX PING from …`. |
-| 3 | Pair phone 2 with board B. Wait ~30 s | Each phone's **People** tab shows the other person (they announce on connect). |
+| 3 | Pair phone 2 with board B. Wait ~30 s (or tap **Announce now** on the Board tab) | Each phone's **People** tab shows the other person (they announce on connect, again 20 s later, and answer anyone new: DECISIONS #68). Scan each other's QR code in **both** directions: both phones say "<name> is verified". Scanning someone not heard yet says "Code saved" and they turn verified once heard. |
 | 4 | Phone 1: #mesh → send "hello" | Phone 2 gets it, with a signal strength under the bubble. Phone 1's bubble shows "sent over radio". |
 | 5 | Phone 1: DM phone 2 | Phone 2 gets it; phone 1's bubble turns into the green check (delivered). |
 | 6 | Reply, react, and an inline reply from a notification | All arrive on the other phone. |
