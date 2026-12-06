@@ -149,7 +149,8 @@ of overhead, so 140 bytes of text gives 191 bytes total. That fits under 200.
 
 ## 6. BLE link (phone ↔ node)
 
-- The node is a GATT peripheral named `LoRaChat-XXXX` (XXXX = node ID in hex).
+- The node is a GATT peripheral named `LoRaChat-XXXX` (XXXX = node ID in hex). UUIDs and
+  connection rules: PROTOCOL.md §4.0.
   It has one custom service with two characteristics:
   - `RX`: the phone writes to it (write-without-response).
   - `TX`: the node sends to the phone through it (notify).
@@ -239,7 +240,7 @@ nickname or node announces a different key, the app warns the user.
 
 | Area | Choice | Why |
 |---|---|---|
-| App BLE | `flutter_blue_plus` | Most widely used and maintained Flutter BLE library. Its license terms must be checked in Phase 4. Fallback: `flutter_reactive_ble`. |
+| App BLE | `flutter_reactive_ble` (was `flutter_blue_plus`) | Swapped in Phase 4 (DECISIONS #62): `flutter_blue_plus` now needs a paid licence for any for-profit use and pings its author's server at build time. `flutter_reactive_ble` is MIT, maintained, and supports Swift Package Manager. |
 | App crypto | `cryptography` + `cryptography_flutter` | Required by owner. `cryptography_flutter` adds native speed-ups. |
 | Key storage | `flutter_secure_storage` | Required by owner. Uses Android Keystore. |
 | DB | `sqflite` | Simple, no code generation. |

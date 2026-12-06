@@ -111,7 +111,9 @@ class LocationService extends ChangeNotifier {
 
   void _useDemoPositionIfAny() {
     final p = demoPosition;
-    if (p == null || _fix != null) return;
+    // Only while the demo board is in use: with a real board, fake
+    // positions would mislead real people.
+    if (p == null || _fix != null || !service.link.isDemo) return;
     _usingDemoPosition = true;
     _fix = GeoFix(p, accuracyM: 5, at: _now());
   }

@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../link/ble_node_link.dart';
 import '../../link/node_link.dart';
+import '../../link/switchable_node_link.dart';
+import '../../settings/app_settings.dart';
+import '../../theme/app_haptics.dart';
+import '../routes.dart';
+import 'radio_test_screen.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
@@ -20,14 +26,7 @@ class BoardScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final link = context.watch<NodeLink>();
     return switch (link.state) {
-      LinkState.idle => Center(
-        child: EmptyState(
-          illustration: const MascotView(pose: MascotPose.searching),
-          title: "Let's find your radio",
-          actionLabel: 'Pair board',
-          onAction: link.startScan,
-        ),
-      ),
+      LinkState.idle => _Idle(link: link),
       LinkState.scanning || LinkState.connecting => _Scanning(link: link),
       LinkState.lost => Center(
         child: EmptyState(
@@ -39,6 +38,122 @@ class BoardScreen extends StatelessWidget {
       ),
       LinkState.connected => _Connected(link: link),
     };
+  }
+}
+
+/// Not connected: pair button, what went wrong last time, demo switch.
+class _Idle extends StatelessWidget {
+  const _Idle({required this.link});
+  final NodeLink link;
+
+  static String problemText(BleProblem p) => switch (p) {
+    BleProblem.permissionDenied =>
+      'LoRaChat needs Bluetooth permission to find your board.',
+    BleProblem.permissionBlocked =>
+      'Bluetooth permission is off for LoRaChat. Turn it on in Settings.',
+    BleProblem.bluetoothOff => 'Bluetooth is off. Turn it on and try again.',
+    BleProblem.locationOff =>
+      'Turn on Location: older Android phones need it to scan for boards.',
+    BleProblem.unsupported =>
+      'This phone has no Bluetooth LE. You can still try the demo board.',
+    BleProblem.notReady => "Bluetooth isn't ready yet. Try again.",
+    BleProblem.scanFailed =>
+      'Scanning failed. Wait 30 seconds and try again '
+          '(Android limits how often apps can scan).',
+    BleProblem.connectFailed =>
+      "Couldn't connect. Move closer to the board and try again.",
+    BleProblem.noneFound =>
+      'No boards found. Is the board powered on and within a few metres?',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final ble = bleLinkOf(link);
+    final problem = ble?.problem;
+    final switchable = link is SwitchableNodeLink
+        ? link as SwitchableNodeLink
+        : null;
+    final settings = context.read<AppSettings>();
+    final blocked =
+        problem == BleProblem.permissionBlocked ||
+        problem == BleProblem.bluetoothOff ||
+        problem == BleProblem.locationOff;
+    return ListView(
+      padding: const EdgeInsets.all(AppSizes.pagePadding),
+      children: [
+        const SizedBox(height: AppSizes.gapLarge),
+        EmptyState(
+          illustration: const MascotView(pose: MascotPose.searching),
+          title: "Let's find your radio",
+          actionLabel: 'Pair board',
+          onAction: link.startScan,
+        ),
+        if (ble != null && problem == null)
+          Text(
+            'Your phone may ask to use Bluetooth so LoRaChat can find '
+            'your board.',
+            textAlign: TextAlign.center,
+            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          ),
+        if (problem != null)
+          Card(
+            color: AppColors.warningSurface,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSizes.pagePadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        AppIcons.warning,
+                        size: AppSizes.icon,
+                        color: AppColors.warning,
+                      ),
+                      const SizedBox(width: AppSizes.gap),
+                      Expanded(
+                        child: Text(
+                          problemText(problem),
+                          style: text.bodyLarge,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (blocked)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: ble!.openSettings,
+                        child: const Text('Open settings'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (switchable != null) ...[
+          const SizedBox(height: AppSizes.gapLarge),
+          SwitchListTile(
+            secondary: Icon(AppIcons.loraBoard, size: AppSizes.icon),
+            title: Text('Use the demo board', style: text.bodyLarge),
+            subtitle: Text(
+              switchable.demoOnly
+                  ? 'The web preview has no Bluetooth, so it always uses the demo.'
+                  : 'Simulated board and people, no hardware needed',
+              style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+            ),
+            value: switchable.usingDemo,
+            onChanged: switchable.demoOnly
+                ? null
+                : (v) {
+                    AppHaptics.selection();
+                    settings.setDemoMode(v);
+                  },
+          ),
+        ],
+      ],
+    );
   }
 }
 
@@ -123,13 +238,18 @@ class _Connected extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
+          Text(
+            label,
+            style: text.bodyLarge?.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(width: AppSizes.gap),
+          // Narrow phones (360 dp): the value shrinks instead of overflowing.
           Expanded(
-            child: Text(
-              label,
-              style: text.bodyLarge?.copyWith(color: AppColors.textSecondary),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(fit: BoxFit.scaleDown, child: value),
             ),
           ),
-          value,
         ],
       ),
     );
@@ -227,6 +347,14 @@ class _Connected extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSizes.gapLarge),
+        OutlinedButton.icon(
+          onPressed: () =>
+              Navigator.of(context)
+                  .push(slideRoute<void>(const RadioTestScreen())),
+          icon: Icon(AppIcons.broadcast, size: AppSizes.icon),
+          label: const Text('Radio test (ping other boards)'),
+        ),
+        const SizedBox(height: AppSizes.gap),
         Center(
           child: TextButton(
             onPressed: link.disconnect,

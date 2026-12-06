@@ -1,4 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Phase 4: Bluetooth LE link to the board. Android 12+: scan/connect
+         (we never use scans to find your location); 11 and older use location. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <!-- Phase 6c: map tiles download over the internet (when there is any). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Phase 6c: GPS for the map, Find compass, location sharing and SOS. -->

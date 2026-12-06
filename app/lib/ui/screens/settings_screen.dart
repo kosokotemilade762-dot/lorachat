@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../crypto/key_ring.dart';
 import '../../demo/demo_world.dart';
-import '../../demo/fake_node_link.dart';
+import '../../link/switchable_node_link.dart';
 import '../../map/tile_store.dart';
 import '../../link/node_link.dart';
 import '../../settings/app_settings.dart';
@@ -59,7 +59,7 @@ class SettingsScreen extends StatelessWidget {
       onTap: onTap,
     );
 
-    final demo = link is FakeNodeLink ? link : null;
+    final demo = demoLinkOf(link);
     final connected = link.state == LinkState.connected;
 
     return ListView(

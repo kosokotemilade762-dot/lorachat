@@ -1,10 +1,12 @@
 // LoRaChat node firmware.
-// Phase 3: E220 radio + mesh_core relay + USB serial console (no BLE yet: Phase 4).
+// Phase 4: E220 radio + mesh_core relay + BLE link to the phone + USB serial console.
 // Arduino-specific code lives here; portable logic lives in src/mesh_core (no Arduino calls).
-// Console (115200 baud, newline): help, info, stats, peers, send <text>, ping [id], ttl <n>, log on|off
+// Console (115200 baud, newline): help, info, stats, ble, peers, send <text>, ping [id], ttl <n>,
+// log on|off
 
 #include <Arduino.h>
 
+#include "ble_phone.h"
 #include "e220.h"
 #include "src/mesh_core/mesh_node.h"
 #include "src/mesh_core/node_id.h"
@@ -70,6 +72,7 @@ class ConsoleObserver : public mesh::MeshObserver {
 };
 
 E220 radio;
+BlePhone phone;
 EspRng rng;
 ConsoleObserver observer;
 mesh::MeshNode* node = nullptr;
@@ -88,6 +91,7 @@ void printHelp() {
       "Commands:\n"
       "  info            node id, firmware, ttl, radio config\n"
       "  stats           mesh counters\n"
+      "  ble             phone connection, MTU, dropped notifications\n"
       "  peers           phones heard announcing (cached for the app)\n"
       "  send <text>     broadcast a DEBUG text message (all nodes print it)\n"
       "  ping [id]       ping all nodes in range, or one node (hex id, e.g. ping 1A2B)\n"
@@ -115,6 +119,13 @@ void printStats() {
       (unsigned long)s.queueFull, (unsigned long)s.radioErrors, (unsigned long)radio.overflows());
 }
 
+void printBle() {
+  Serial.printf("phone %s | MTU %u | dropped: too big %lu, buffer full %lu, inbox %lu\n",
+                phone.connected() ? "connected" : "not connected", phone.mtu(),
+                (unsigned long)phone.droppedTooBig(), (unsigned long)phone.droppedFull(),
+                (unsigned long)phone.droppedInbox());
+}
+
 void printPeers() {
   const uint32_t now = millis();
   int count = 0;
@@ -140,6 +151,8 @@ void handleLine(String line) {
     printInfo();
   } else if (line == "stats") {
     printStats();
+  } else if (line == "ble") {
+    printBle();
   } else if (line == "peers") {
     printPeers();
   } else if (line.startsWith("send ")) {
@@ -201,8 +214,9 @@ void setup() {
   mesh::MeshConfig cfg;
   cfg.nodeId = nodeId;
   cfg.fwVersion = mesh::kFirmwareVersion;
-  // Phone link arrives in Phase 4 (BLE); until then the node relays and logs.
-  node = new mesh::MeshNode(cfg, radio, rng, nullptr, &observer);
+  node = new mesh::MeshNode(cfg, radio, rng, &phone, &observer);
+  phone.begin(nodeId);
+  Serial.printf("Bluetooth: advertising as LoRaChat-%s\n", id);
   printInfo();
   printHelp();
 }
@@ -213,5 +227,10 @@ void loop() {
   int8_t rssi = 0;
   if (radio.poll(buf, n, rssi)) node->onRadioPacket(buf, n, rssi, millis());
   node->tick(millis());
+  switch (phone.poll(*node, millis())) {
+    case BlePhone::Event::Connected: Serial.println("[BLE]  phone connected"); break;
+    case BlePhone::Event::Disconnected: Serial.println("[BLE]  phone disconnected"); break;
+    default: break;
+  }
   pollConsole();
 }

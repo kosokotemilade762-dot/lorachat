@@ -14,7 +14,10 @@ import 'crypto/key_ring.dart';
 import 'crypto/mesh_cipher.dart';
 import 'demo/demo_world.dart';
 import 'demo/fake_node_link.dart';
+import 'link/ble_node_link.dart';
+import 'link/ble_transport.dart';
 import 'link/node_link.dart';
+import 'link/switchable_node_link.dart';
 import 'location/location_service.dart';
 import 'location/position_source.dart';
 import 'map/tile_store.dart';
@@ -96,7 +99,16 @@ Future<AppServices> createServices({
 
   // Demo mode only until the BLE link lands (Phase 4).
   final world = link == null ? await DemoWorld.create() : null;
-  final nodeLink = link ?? FakeNodeLink(world: world!, demoLocations: true);
+  // The real board over Bluetooth, with the demo board one switch away
+  // (Board tab). The web preview has no Bluetooth: demo only (DECISIONS #63).
+  final nodeLink =
+      link ??
+      SwitchableNodeLink(
+        real: BleNodeLink(transport: BleTransport()),
+        demo: FakeNodeLink(world: world!, demoLocations: true),
+        useDemo: data.settings[AppSettings.demoModeKey] == 'true',
+        demoOnly: kIsWeb,
+      );
   final service = ChatService(
     link: nodeLink,
     store: store,
@@ -130,7 +142,9 @@ Future<AppServices> createServices({
     headings: headings ?? PlatformHeadingSource(),
     now: nodeLink.now,
     // Demo mode without GPS: stand in the demo venue (DECISIONS #59).
-    demoPosition: nodeLink.isDemo ? DemoWorld.defaultAnchor : null,
+    demoPosition: world != null || nodeLink.isDemo
+        ? DemoWorld.defaultAnchor
+        : null,
   );
   if (world != null) {
     // The demo people gather around your real position once GPS has one.

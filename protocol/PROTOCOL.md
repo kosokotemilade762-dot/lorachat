@@ -248,6 +248,30 @@ There is one GATT write (phone → node, `RX` characteristic) or notification (n
 `TX` characteristic) per message. The negotiated MTU is ≥ 247, so a message can be up to
 **244 bytes**.
 
+### 4.0 GATT service (Phase 4, DECISIONS #62)
+
+The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case hex).
+
+| What | UUID | Properties |
+|---|---|---|
+| Service | `4c6f5261-0001-4699-ab10-94e7f7cc31b1` | |
+| `RX` (phone → node) | `4c6f5261-0002-4699-ab10-94e7f7cc31b1` | write, write without response |
+| `TX` (node → phone) | `4c6f5261-0003-4699-ab10-94e7f7cc31b1` | notify |
+
+(`4c6f5261` is "LoRa" in ASCII.)
+
+- The advertising packet carries the 128-bit service UUID; the name goes in the scan response.
+  Phones scan for the service UUID, not the name.
+- One phone at a time. The node stops advertising while a phone is connected and starts
+  again when it disconnects.
+- After connecting, the phone requests MTU 247 and subscribes to `TX`, then sends
+  `GET_INFO` and `GET_PEERS`.
+- If the negotiated MTU is smaller than 247, the node drops any notification that doesn't fit
+  (and counts it in the console's `ble` line) rather than sending a partial message.
+- Notifications are sent in order. The node buffers up to 32 messages for the phone and
+  drops the oldest `RECV`/`PEER` if the buffer is full; `TX_DONE` and `NODE_INFO` are never
+  dropped for lack of space.
+
 Layout: `kind (1 byte)` + body. Receivers silently ignore unknown kinds.
 Kinds `0x01–0x7F` go phone → node; kinds `0x81–0xFF` go node → phone.
 

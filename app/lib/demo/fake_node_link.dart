@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../link/node_link.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/frame.dart';
+import '../protocol/payloads.dart';
 import 'demo_world.dart';
 
 /// Timing of the simulated board. Tests pass shorter values.
@@ -268,6 +269,7 @@ class FakeNodeLink extends NodeLink {
       Timer(delay, () async {
         if (state != LinkState.connected) return;
         _toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.sent));
+        if (s.type == FrameType.ping && s.payload.isEmpty) _pong(s);
         final reactions = await world.reactTo(frame);
         if (state != LinkState.connected) return; // disconnected while waiting
         for (final r in reactions) {
@@ -275,6 +277,25 @@ class FakeNodeLink extends NodeLink {
         }
       }),
     );
+  }
+
+  /// Like real nodes (PROTOCOL.md §3.5): every board in range answers a
+  /// PING addressed to it or to broadcast. Demo boards are 1-2 hops away.
+  void _pong(BleSend s) {
+    var t = 300;
+    for (final p in world.inRangePeers) {
+      if (s.dst != broadcastId && s.dst != p.nodeId) continue;
+      final reply = Frame(
+        type: FrameType.ping,
+        ttl: 2 - _rng.nextInt(2),
+        src: p.nodeId,
+        dst: _nodeId,
+        msgId: world.randomMsgId(),
+        payload: PingPayload(replyTo: s.msgId).encode(),
+      );
+      t += 250 + _rng.nextInt(500);
+      _worldTimers.add(Timer(Duration(milliseconds: t), () => _hear(reply)));
+    }
   }
 
   void _startWorld() {

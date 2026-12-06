@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../crypto/verify_code.dart';
-import '../../demo/fake_node_link.dart';
+import '../../link/switchable_node_link.dart';
 import '../../link/node_link.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
@@ -117,7 +117,7 @@ class _ScanScreenState extends State<ScanScreen> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final link = context.watch<NodeLink>();
-    final demo = link is FakeNodeLink ? link : null;
+    final demo = demoLinkOf(link);
     final store = context.watch<ChatStore>();
 
     return Scaffold(
