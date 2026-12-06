@@ -10,6 +10,7 @@ namespace mesh {
 
 constexpr size_t kMaxBleMsg = 244;  // MTU 247 - 3
 constexpr size_t kMaxFwVersion = 16;
+constexpr size_t kMaxBoardName = 20;  // bytes of UTF-8 (PROTOCOL.md §4.4)
 
 enum class BleKind : uint8_t {
   // phone -> node
@@ -17,14 +18,18 @@ enum class BleKind : uint8_t {
   GetInfo = 0x02,
   GetPeers = 0x03,
   SetTtl = 0x04,
+  SetName = 0x05,
   // node -> phone
   Recv = 0x81,
   TxDone = 0x82,
   NodeInfo = 0x83,
   Peer = 0x84,
+  NodeName = 0x85,
 };
 
 enum class TxStatus : uint8_t { Sent = 0, QueueFull = 1, Invalid = 2, RadioError = 3 };
+
+enum class NameStatus : uint8_t { Ok = 0, NotOwner = 1 };
 
 enum class BleError : uint8_t { Ok = 0, Empty, UnknownKind, BadLength, BadField };
 
@@ -37,7 +42,10 @@ struct BleMsg {
   uint16_t dst = 0;          // Send
   uint8_t ttl = 0;           // Send, SetTtl
   uint32_t msgId = 0;        // Send, TxDone
-  uint8_t status = 0;        // TxDone (see TxStatus; other values reserved)
+  uint8_t status = 0;        // TxDone (TxStatus), NodeName (NameStatus); others reserved
+  uint32_t owner = 0;        // SetName (not 0), NodeName (0 = nobody)
+  char name[kMaxBoardName + 1] = {};  // SetName, NodeName: UTF-8, NUL-terminated
+  uint8_t nameLen = 0;
   int8_t rssi = 0;           // Recv, Peer
   uint16_t ageS = 0;         // Peer
   uint16_t nodeId = 0;       // NodeInfo

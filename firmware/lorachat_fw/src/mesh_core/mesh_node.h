@@ -47,6 +47,9 @@ class MeshObserver {
   virtual void onHeard(const Frame&, int8_t /*rssi*/, uint32_t /*nowMs*/) {}
   // A frame was handed to the radio. relay = forwarded for someone else.
   virtual void onTransmit(const Frame&, bool /*relay*/, uint32_t /*nowMs*/) {}
+  // The board's name or owner changed (PROTOCOL §4.4): save it and advertise it.
+  // name is NUL-terminated UTF-8; empty = no name (advertise LoRaChat-XXXX).
+  virtual void onBoardNameChanged(uint32_t /*owner*/, const char* /*name*/) {}
 };
 
 struct MeshConfig {
@@ -112,6 +115,15 @@ class MeshNode {
   void sendPeers(uint32_t nowMs);
 
   void setBatteryMv(uint16_t mv) { batteryMv_ = mv; }
+
+  // Board name and owner (PROTOCOL §4.4, DECISIONS #69).
+  // loadBoardName: the saved values at boot (no observer call). Bad input is ignored.
+  void loadBoardName(uint32_t owner, const char* name);
+  // Console `name reset`: clears both and tells the observer.
+  void clearBoardName();
+  const char* boardName() const { return name_; }
+  uint32_t boardOwner() const { return owner_; }
+  void sendNodeName(NameStatus status);
   uint8_t defaultTtl() const { return cfg_.defaultTtl; }
   void setDefaultTtl(uint8_t ttl);
   uint16_t nodeId() const { return cfg_.nodeId; }
@@ -170,6 +182,9 @@ class MeshNode {
   MeshObserver* observer_;
   MeshStats stats_;
   uint16_t batteryMv_ = 0;
+  uint32_t owner_ = 0;                    // 0 = nobody
+  char name_[kMaxBoardName + 1] = {};     // "" = no name
+  void applyBoardName(uint32_t owner, const char* name, size_t len);
 
   DedupeKey dedupe_[kDedupeCap] = {};
   size_t dedupeNext_ = 0;

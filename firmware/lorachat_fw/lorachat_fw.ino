@@ -2,9 +2,10 @@
 // Phase 4: E220 radio + mesh_core relay + BLE link to the phone + USB serial console.
 // Arduino-specific code lives here; portable logic lives in src/mesh_core (no Arduino calls).
 // Console (115200 baud, newline): help, info, stats, ble, peers, send <text>, ping [id], ttl <n>,
-// log on|off
+// log on|off, name, name reset
 
 #include <Arduino.h>
+#include <Preferences.h>
 
 #include "ble_phone.h"
 #include "e220.h"
@@ -61,6 +62,10 @@ class ConsoleObserver : public mesh::MeshObserver {
                     dst, (unsigned long)f.msgId, f.ttl, f.len, rssi);
     }
   }
+  // Board renamed by its owner's phone (PROTOCOL.md §4.4): keep it in flash
+  // and advertise it. Defined after `phone` below.
+  void onBoardNameChanged(uint32_t owner, const char* name) override;
+
   void onTransmit(const mesh::Frame& f, bool relay, uint32_t) override {
     if (!logFrames) return;
     char src[5], dst[5];
@@ -77,6 +82,18 @@ EspRng rng;
 ConsoleObserver observer;
 mesh::MeshNode* node = nullptr;
 uint16_t nodeId = 0;
+Preferences prefs;  // NVS namespace "lorachat": board name + owner
+
+void ConsoleObserver::onBoardNameChanged(uint32_t owner, const char* name) {
+  prefs.putString("name", name);
+  prefs.putUInt("owner", owner);
+  phone.setName(name);
+  if (name[0] == '\0') {
+    Serial.printf("[NAME] cleared; advertising as %s\n", phone.advertisedName().c_str());
+  } else {
+    Serial.printf("[NAME] \"%s\" (owner %08lX)\n", name, (unsigned long)owner);
+  }
+}
 
 uint16_t readNodeId() {
   // getEfuseMac() packs MAC bytes little-endian: mac[0] in bits 0-7 ... mac[5] in bits 40-47.
@@ -96,7 +113,9 @@ void printHelp() {
       "  send <text>     broadcast a DEBUG text message (all nodes print it)\n"
       "  ping [id]       ping all nodes in range, or one node (hex id, e.g. ping 1A2B)\n"
       "  ttl <1-7>       default hop limit\n"
-      "  log on|off      print every frame heard / sent");
+      "  log on|off      print every frame heard / sent\n"
+      "  name            the board's name and owner (set from the owner's app)\n"
+      "  name reset      forget the name and owner (e.g. lost phone)");
 }
 
 void printInfo() {
@@ -177,6 +196,16 @@ void handleLine(String line) {
   } else if (line.startsWith("ttl ")) {
     node->setDefaultTtl((uint8_t)line.substring(4).toInt());
     Serial.printf("default ttl %u\n", node->defaultTtl());
+  } else if (line == "name") {
+    const char* n = node->boardName();
+    if (n[0] == '\0') {
+      Serial.printf("no name yet (advertising as %s); name it from the app\n",
+                    phone.advertisedName().c_str());
+    } else {
+      Serial.printf("\"%s\" (owner %08lX)\n", n, (unsigned long)node->boardOwner());
+    }
+  } else if (line == "name reset") {
+    node->clearBoardName();
   } else if (line == "log on" || line == "log off") {
     logFrames = line == "log on";
     Serial.printf("frame log %s\n", logFrames ? "on" : "off");
@@ -215,8 +244,10 @@ void setup() {
   cfg.nodeId = nodeId;
   cfg.fwVersion = mesh::kFirmwareVersion;
   node = new mesh::MeshNode(cfg, radio, rng, &phone, &observer);
-  phone.begin(nodeId);
-  Serial.printf("Bluetooth: advertising as LoRaChat-%s\n", id);
+  prefs.begin("lorachat", false);
+  node->loadBoardName(prefs.getUInt("owner", 0), prefs.getString("name", "").c_str());
+  phone.begin(nodeId, node->boardName());
+  Serial.printf("Bluetooth: advertising as %s\n", phone.advertisedName().c_str());
   printInfo();
   printHelp();
 }

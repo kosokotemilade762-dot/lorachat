@@ -118,6 +118,7 @@ class FakeNodeLink extends NodeLink {
         setDiscovered(const []);
         setState(LinkState.connected);
         _sendInfo();
+        _sendName(NameStatus.ok);
         _startWorld();
       }),
     );
@@ -241,6 +242,17 @@ class FakeNodeLink extends NodeLink {
     switch (msg) {
       case BleGetInfo():
         _sendInfo();
+        _sendName(NameStatus.ok);
+      case BleSetName n:
+        if (ignoreSetName) return; // pretend to be firmware older than 0.4.2
+        // Same rules as the firmware (PROTOCOL.md §4.4).
+        if (_owner != 0 && _owner != n.owner) {
+          _sendName(NameStatus.notOwner);
+        } else {
+          _name = n.name;
+          _owner = n.name.isEmpty ? 0 : n.owner;
+          _sendName(NameStatus.ok);
+        }
       case BleGetPeers():
         _sendPeers();
       case BleSetTtl s:
@@ -351,6 +363,16 @@ class FakeNodeLink extends NodeLink {
       );
     }
   }
+
+  /// Tests: behave like firmware without board names (no NODE_NAME answer).
+  bool ignoreSetName = false;
+
+  /// The demo board's name and owner (PROTOCOL.md §4.4).
+  String _name = '';
+  int _owner = 0;
+
+  void _sendName(int status) =>
+      _toPhone(BleNodeName(status: status, owner: _owner, name: _name));
 
   void _sendInfo() => _toPhone(
     BleNodeInfo(

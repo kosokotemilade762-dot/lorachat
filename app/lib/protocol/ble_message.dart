@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'crc16.dart';
@@ -6,6 +7,12 @@ import 'frame.dart';
 /// BLE message codec (phone <-> node). Spec: protocol/PROTOCOL.md §4.
 const int maxBleMessage = 244; // MTU 247 - 3
 const int maxFwVersion = 16;
+
+/// Board names: up to 20 bytes of UTF-8 (PROTOCOL.md §4.4).
+const int maxBoardName = 20;
+
+/// No control characters in a board name (PROTOCOL.md §4.4).
+bool boardNameBytesOk(List<int> b) => b.every((c) => c >= 0x20 && c != 0x7F);
 
 /// Names match the `error` strings in protocol/vectors.json.
 enum BleError { empty, unknownKind, badLength, badField }
@@ -24,6 +31,11 @@ class BleFormatException implements Exception {
   final BleError error;
   @override
   String toString() => 'BleFormatException(${error.code})';
+}
+
+abstract final class NameStatus {
+  static const int ok = 0;
+  static const int notOwner = 1;
 }
 
 abstract final class TxStatus {
@@ -72,6 +84,24 @@ sealed class BleMessage {
         len(n == 1);
         field(b[0] >= 1 && b[0] <= maxTtl);
         return BleSetTtl(b[0]);
+      case BleSetName.kindId:
+        len(n >= 4 && n <= 4 + maxBoardName);
+        final owner = readU32(b, 0);
+        final name = b.sublist(4);
+        field(owner != 0 && boardNameBytesOk(name));
+        return BleSetName(
+          owner: owner,
+          name: utf8.decode(name, allowMalformed: true),
+        );
+      case BleNodeName.kindId:
+        len(n >= 5 && n <= 5 + maxBoardName);
+        final name = b.sublist(5);
+        field(boardNameBytesOk(name));
+        return BleNodeName(
+          status: b[0],
+          owner: readU32(b, 1),
+          name: utf8.decode(name, allowMalformed: true),
+        );
       case BleRecv.kindId:
         len(n >= 1 + frameOverhead && n <= 1 + maxFrame);
         return BleRecv(
@@ -181,6 +211,31 @@ class BleSetTtl extends BleMessage {
   }
 }
 
+/// Names the board (PROTOCOL.md §4.4). [owner] is the phone's user id;
+/// an empty [name] clears the name and the owner.
+class BleSetName extends BleMessage {
+  const BleSetName({required this.owner, required this.name});
+  static const int kindId = 0x05;
+  final int owner;
+  final String name;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(owner, 1, 0xFFFFFFFF, 'owner');
+    final b = utf8.encode(name);
+    if (b.length > maxBoardName || !boardNameBytesOk(b)) {
+      throw ArgumentError.value(
+        name,
+        'name',
+        'must be <=20 bytes of UTF-8 without control characters',
+      );
+    }
+    writeU32(out, owner);
+    out.add(b);
+  }
+}
+
 // ---------------------------------------------------------------- node -> phone
 
 class BleRecv extends BleMessage {
@@ -273,6 +328,53 @@ class BlePeer extends BleMessage {
     writeU16(out, ageS);
     out.add(frame);
   }
+}
+
+/// The board's name and owner (PROTOCOL.md §4.4): after NODE_INFO, and the
+/// answer to SET_NAME. [owner] 0 = nobody; empty [name] = no name.
+class BleNodeName extends BleMessage {
+  const BleNodeName({
+    required this.status,
+    required this.owner,
+    required this.name,
+  });
+  static const int kindId = 0x85;
+  final int status; // see NameStatus; others reserved
+  final int owner;
+  final String name;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(status, 0, 255, 'status');
+    _check(owner, 0, 0xFFFFFFFF, 'owner');
+    final b = utf8.encode(name);
+    if (b.length > maxBoardName || !boardNameBytesOk(b)) {
+      throw ArgumentError.value(
+        name,
+        'name',
+        'must be <=20 bytes of UTF-8 without control characters',
+      );
+    }
+    out.addByte(status);
+    writeU32(out, owner);
+    out.add(b);
+  }
+}
+
+/// Cuts [name] to at most [maxBoardName] bytes of UTF-8 without splitting a
+/// character, and drops control characters (PROTOCOL.md §4.4).
+String fitBoardName(String name) {
+  final out = StringBuffer();
+  var bytes = 0;
+  for (final r in name.trim().runes) {
+    if (r < 0x20 || r == 0x7F) continue;
+    final n = utf8.encode(String.fromCharCode(r)).length;
+    if (bytes + n > maxBoardName) break;
+    bytes += n;
+    out.writeCharCode(r);
+  }
+  return out.toString().trim();
 }
 
 void _check(int v, int min, int max, String name) {

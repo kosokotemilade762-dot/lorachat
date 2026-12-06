@@ -334,6 +334,20 @@ def ble_valid(name, raw: bytes, msg: dict):
     return {"name": name, "hex": raw.hex(), "msg": msg}
 
 
+def set_name(title, owner, name):
+    nb = name.encode("utf-8")
+    assert len(nb) <= 20, (name, len(nb))
+    return ble_valid(title, b"\x05" + owner.to_bytes(4, "big") + nb,
+                     {"kind": "SET_NAME", "owner": owner, "name": name})
+
+
+def node_name(title, status, owner, name):
+    nb = name.encode("utf-8")
+    assert len(nb) <= 20, (name, len(nb))
+    return ble_valid(title, b"\x85" + bytes([status]) + owner.to_bytes(4, "big") + nb,
+                     {"kind": "NODE_NAME", "status": status, "owner": owner, "name": name})
+
+
 def ble_vectors():
     ann_frame = frame(TYPES["ANNOUNCE"], 2, 0x1A2B, BROADCAST, 0xA1B2C3D4, announce(PUBKEY_A, "alice"))
     room_frame = frame(TYPES["ROOM_MSG"], 2, 0x0C0D, BROADCAST, 0x01020304,
@@ -384,6 +398,14 @@ def ble_vectors():
                    "queue_depth": 0, "battery_mv": 0, "fw_version": "1.0.0-rc.1+abcde"}),
         ble_valid("PEER announce", b"\x84" + i8(-71) + (125).to_bytes(2, "big") + ann_frame,
                   {"kind": "PEER", "rssi": -71, "age_s": 125, "frame_hex": ann_frame.hex()}),
+        # Board name (PROTOCOL.md §4.4)
+        set_name("SET_NAME", 0x1A2B3C4D, "Temi's board"),
+        set_name("SET_NAME empty (clear)", 0xFFFFFFFF, ""),
+        set_name("SET_NAME 20 bytes UTF-8", 0x00000001, "Zoë 🎶 board 1234"),
+        node_name("NODE_NAME ok", 0, 0x1A2B3C4D, "Temi's board"),
+        node_name("NODE_NAME unnamed", 0, 0, ""),
+        node_name("NODE_NAME not owner", 1, 0x1A2B3C4D, "Temi's board"),
+        node_name("NODE_NAME reserved status 7", 7, 0x00000002, "x"),
     ]
 
     def bad(name, raw, err):
@@ -393,7 +415,8 @@ def ble_vectors():
         bad("empty", b"", "EMPTY"),
         bad("kind 0x00", b"\x00", "UNKNOWN_KIND"),
         bad("kind 0x7F", b"\x7f", "UNKNOWN_KIND"),
-        bad("kind 0x85", b"\x85\x00", "UNKNOWN_KIND"),
+        bad("kind 0x87", b"\x87\x00", "UNKNOWN_KIND"),
+        bad("kind 0x06", b"\x06", "UNKNOWN_KIND"),
         bad("SEND body 7 bytes", bytes([0x01, 2, 0xFF, 0xFF, 3, 0, 0, 0]), "BAD_LENGTH"),
         bad("SEND payload 188 bytes", bytes([0x01, 2, 0xFF, 0xFF, 3, 0, 0, 0, 1]) + bytes(188),
             "BAD_LENGTH"),
@@ -412,6 +435,15 @@ def ble_vectors():
         bad("NODE_INFO 6 bytes", b"\x83" + bytes(6), "BAD_LENGTH"),
         bad("NODE_INFO version 17 chars", b"\x83" + bytes(7) + b"a" * 17, "BAD_LENGTH"),
         bad("NODE_INFO version non-printable", b"\x83" + bytes(7) + b"1.0\x7f", "BAD_FIELD"),
+        bad("SET_NAME 3 bytes", b"\x05" + bytes([0, 0, 1]), "BAD_LENGTH"),
+        bad("SET_NAME name 21 bytes", b"\x05" + (1).to_bytes(4, "big") + b"a" * 21, "BAD_LENGTH"),
+        bad("SET_NAME owner 0", b"\x05" + bytes(4) + b"Temi", "BAD_FIELD"),
+        bad("SET_NAME control char", b"\x05" + (1).to_bytes(4, "big") + b"Te\nmi", "BAD_FIELD"),
+        bad("SET_NAME DEL char", b"\x05" + (1).to_bytes(4, "big") + b"Temi\x7f", "BAD_FIELD"),
+        bad("NODE_NAME 4 bytes", b"\x85" + bytes(4), "BAD_LENGTH"),
+        bad("NODE_NAME name 21 bytes", b"\x85\x00" + (1).to_bytes(4, "big") + b"a" * 21,
+            "BAD_LENGTH"),
+        bad("NODE_NAME control char", b"\x85\x00" + (1).to_bytes(4, "big") + b"\x00", "BAD_FIELD"),
         bad("PEER frame 12 bytes", b"\x84\xa0\x00\x01" + bytes(12), "BAD_LENGTH"),
         bad("PEER frame 201 bytes", b"\x84\xa0\x00\x01" + bytes(201), "BAD_LENGTH"),
     ]

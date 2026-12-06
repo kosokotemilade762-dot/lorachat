@@ -28,6 +28,14 @@ bool printable(const uint8_t* p, size_t n) {
   return true;
 }
 
+// Board names: any byte except control characters (PROTOCOL.md §4.4).
+bool nameBytesOk(const uint8_t* p, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    if (p[i] < 0x20 || p[i] == 0x7F) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 const char* bleErrorName(BleError e) {
@@ -69,6 +77,17 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       out.kind = BleKind::SetTtl;
       out.ttl = b[0];
       return BleError::Ok;
+    case 0x05: {  // SET_NAME
+      if (bn < 4 || bn > 4 + kMaxBoardName) return BleError::BadLength;
+      const uint32_t owner = rd32(b);
+      if (owner == 0 || !nameBytesOk(b + 4, bn - 4)) return BleError::BadField;
+      out.kind = BleKind::SetName;
+      out.owner = owner;
+      out.nameLen = static_cast<uint8_t>(bn - 4);
+      std::memcpy(out.name, b + 4, out.nameLen);
+      out.name[out.nameLen] = '\0';
+      return BleError::Ok;
+    }
     case 0x81:  // RECV
       if (bn < 1 + kFrameOverhead || bn > 1 + kMaxFrame) return BleError::BadLength;
       out.kind = BleKind::Recv;
@@ -104,6 +123,17 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       out.dataLen = static_cast<uint8_t>(bn - 3);
       std::memcpy(out.data, b + 3, out.dataLen);
       return BleError::Ok;
+    case 0x85: {  // NODE_NAME
+      if (bn < 5 || bn > 5 + kMaxBoardName) return BleError::BadLength;
+      if (!nameBytesOk(b + 5, bn - 5)) return BleError::BadField;
+      out.kind = BleKind::NodeName;
+      out.status = b[0];
+      out.owner = rd32(b + 1);
+      out.nameLen = static_cast<uint8_t>(bn - 5);
+      std::memcpy(out.name, b + 5, out.nameLen);
+      out.name[out.nameLen] = '\0';
+      return BleError::Ok;
+    }
     default:
       return BleError::UnknownKind;
   }
@@ -132,6 +162,23 @@ size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap) {
       if (m.ttl < 1 || m.ttl > kMaxTtl) return 0;
       b[0] = m.ttl;
       n = 2;
+      break;
+    case BleKind::SetName:
+      if (m.owner == 0 || m.nameLen > kMaxBoardName ||
+          !nameBytesOk(reinterpret_cast<const uint8_t*>(m.name), m.nameLen))
+        return 0;
+      wr32(b, m.owner);
+      std::memcpy(b + 4, m.name, m.nameLen);
+      n = 1 + 4 + m.nameLen;
+      break;
+    case BleKind::NodeName:
+      if (m.nameLen > kMaxBoardName ||
+          !nameBytesOk(reinterpret_cast<const uint8_t*>(m.name), m.nameLen))
+        return 0;
+      b[0] = m.status;
+      wr32(b + 1, m.owner);
+      std::memcpy(b + 5, m.name, m.nameLen);
+      n = 1 + 5 + m.nameLen;
       break;
     case BleKind::Recv:
       if (m.dataLen < kFrameOverhead || m.dataLen > kMaxFrame) return 0;

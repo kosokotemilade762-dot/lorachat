@@ -334,6 +334,73 @@
           "age_s": 125,
           "frame_hex": "11201a2bffffa1b2c3d4259655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c65995616c696365febf"
         }
+      },
+      {
+        "name": "SET_NAME",
+        "hex": "051a2b3c4d54656d69277320626f617264",
+        "msg": {
+          "kind": "SET_NAME",
+          "owner": 439041101,
+          "name": "Temi's board"
+        }
+      },
+      {
+        "name": "SET_NAME empty (clear)",
+        "hex": "05ffffffff",
+        "msg": {
+          "kind": "SET_NAME",
+          "owner": 4294967295,
+          "name": ""
+        }
+      },
+      {
+        "name": "SET_NAME 20 bytes UTF-8",
+        "hex": "05000000015a6fc3ab20f09f8eb620626f6172642031323334",
+        "msg": {
+          "kind": "SET_NAME",
+          "owner": 1,
+          "name": "Zoë 🎶 board 1234"
+        }
+      },
+      {
+        "name": "NODE_NAME ok",
+        "hex": "85001a2b3c4d54656d69277320626f617264",
+        "msg": {
+          "kind": "NODE_NAME",
+          "status": 0,
+          "owner": 439041101,
+          "name": "Temi's board"
+        }
+      },
+      {
+        "name": "NODE_NAME unnamed",
+        "hex": "850000000000",
+        "msg": {
+          "kind": "NODE_NAME",
+          "status": 0,
+          "owner": 0,
+          "name": ""
+        }
+      },
+      {
+        "name": "NODE_NAME not owner",
+        "hex": "85011a2b3c4d54656d69277320626f617264",
+        "msg": {
+          "kind": "NODE_NAME",
+          "status": 1,
+          "owner": 439041101,
+          "name": "Temi's board"
+        }
+      },
+      {
+        "name": "NODE_NAME reserved status 7",
+        "hex": "85070000000278",
+        "msg": {
+          "kind": "NODE_NAME",
+          "status": 7,
+          "owner": 2,
+          "name": "x"
+        }
       }
     ],
     "invalid": [
@@ -353,8 +420,13 @@
         "error": "UNKNOWN_KIND"
       },
       {
-        "name": "kind 0x85",
-        "hex": "8500",
+        "name": "kind 0x87",
+        "hex": "8700",
+        "error": "UNKNOWN_KIND"
+      },
+      {
+        "name": "kind 0x06",
+        "hex": "06",
         "error": "UNKNOWN_KIND"
       },
       {
@@ -440,6 +512,46 @@
       {
         "name": "NODE_INFO version non-printable",
         "hex": "8300000000000000312e307f",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "SET_NAME 3 bytes",
+        "hex": "05000001",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_NAME name 21 bytes",
+        "hex": "0500000001616161616161616161616161616161616161616161",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_NAME owner 0",
+        "hex": "050000000054656d69",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "SET_NAME control char",
+        "hex": "050000000154650a6d69",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "SET_NAME DEL char",
+        "hex": "050000000154656d697f",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "NODE_NAME 4 bytes",
+        "hex": "8500000000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "NODE_NAME name 21 bytes",
+        "hex": "850000000001616161616161616161616161616161616161616161",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "NODE_NAME control char",
+        "hex": "85000000000100",
         "error": "BAD_FIELD"
       },
       {

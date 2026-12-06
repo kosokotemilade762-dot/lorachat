@@ -1,9 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../chat/chat_service.dart';
+import '../../chat/chat_store.dart';
+import '../../link/board_name.dart';
 import '../../link/ble_node_link.dart';
 import '../../link/node_link.dart';
+import '../../protocol/ble_message.dart';
 import '../../link/switchable_node_link.dart';
 import '../../theme/app_haptics.dart';
 import '../routes.dart';
@@ -225,6 +231,11 @@ class _Connected extends StatelessWidget {
     final low = pct != null && pct < lowBatteryPercent;
     final now = link.now();
     final heard = link.lastHeardAt;
+    final me = context.read<ChatStore>().me.userId;
+    final nameInfo = link.nodeName;
+    final named = nameInfo != null && nameInfo.name.isNotEmpty;
+    final mine = canNameBoard(link, me);
+    final unnamed = nameInfo != null && nameInfo.name.isEmpty && mine;
 
     Widget row(String label, Widget value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -280,15 +291,58 @@ class _Connected extends StatelessWidget {
         ),
         const SizedBox(height: AppSizes.gapLarge),
         Text(
-          link.board?.name ?? 'Board',
+          link.boardLabel,
           textAlign: TextAlign.center,
           style: text.titleLarge,
         ),
         Text(
-          link.isDemo ? 'Demo board (simulated, no radio)' : 'Connected',
+          link.isDemo
+              ? 'Demo board (simulated, no radio)'
+              : named && !mine
+              ? 'Connected · named by its owner'
+              : 'Connected',
           textAlign: TextAlign.center,
           style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
         ),
+        if (named && mine)
+          Center(
+            child: TextButton.icon(
+              icon: Icon(AppIcons.edit, size: AppSizes.iconDense),
+              label: const Text('Rename'),
+              onPressed: () => nameBoard(context, link),
+            ),
+          ),
+        // Like naming your earbuds: the first phone to name a board owns the
+        // name, and every phone scanning sees it (DECISIONS #69).
+        if (unnamed) ...[
+          const SizedBox(height: AppSizes.gap),
+          Card(
+            color: AppColors.surfaceRaised,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSizes.pagePadding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Name this board', style: text.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Other phones will see this name instead of '
+                    '"${link.board?.name ?? 'LoRaChat'}". Only your phone can '
+                    'change it later.',
+                    style: text.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSizes.gap),
+                  FilledButton(
+                    onPressed: () => nameBoard(context, link),
+                    child: const Text('Name it'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: AppSizes.gapLarge),
         Card(
           color: AppColors.surface,
@@ -374,5 +428,98 @@ class _Connected extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Asks for a name and saves it on the board (PROTOCOL.md §4.4).
+Future<void> nameBoard(BuildContext context, NodeLink link) async {
+  final store = context.read<ChatStore>();
+  final messenger = ScaffoldMessenger.of(context);
+  final current = link.nodeName?.name ?? '';
+  final suggested = current.isNotEmpty
+      ? current
+      : fitBoardName("${store.me.nickname}'s board");
+  final name = await showDialog<String>(
+    context: context,
+    builder: (_) => _NameBoardDialog(initial: suggested),
+  );
+  if (name == null) return;
+  final fitted = fitBoardName(name);
+  if (fitted.isEmpty || fitted == current) return;
+  final result = await setBoardName(link, store.me.userId, fitted);
+  if (result == BoardNameResult.saved) AppHaptics.delivered();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(switch (result) {
+        BoardNameResult.saved =>
+          'Named "$fitted". Phones nearby now see this name.',
+        BoardNameResult.notOwner =>
+          'Someone else named this board. Only their phone can rename it.',
+        BoardNameResult.noAnswer =>
+          'The board didn\'t answer. Flash firmware 0.4.2 or newer to name it.',
+      }),
+    ),
+  );
+}
+
+class _NameBoardDialog extends StatefulWidget {
+  const _NameBoardDialog({required this.initial});
+  final String initial;
+
+  @override
+  State<_NameBoardDialog> createState() => _NameBoardDialogState();
+}
+
+class _NameBoardDialogState extends State<_NameBoardDialog> {
+  late final _ctrl = TextEditingController(text: widget.initial)
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.initial.length,
+    );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _save() => Navigator.of(context).pop(_ctrl.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Name your board'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _save(),
+        inputFormatters: [_BoardNameFormatter()],
+        decoration: const InputDecoration(
+          hintText: "Temi's board",
+          helperText: 'Up to 20 letters (emoji count as 4)',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
+    );
+  }
+}
+
+/// Stops typing once the name would be over 20 bytes (PROTOCOL.md §4.4).
+class _BoardNameFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final t = newValue.text;
+    if (t.runes.any((r) => r < 0x20 || r == 0x7F)) return oldValue;
+    return utf8.encode(t).length > maxBoardName ? oldValue : newValue;
   }
 }

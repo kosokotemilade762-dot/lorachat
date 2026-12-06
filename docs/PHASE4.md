@@ -15,7 +15,7 @@ locations, SOS) now goes over the real radio.
 1. **Firmware.** Actions → latest green **Firmware** run (on the `phase-4` branch) →
    `lorachat-fw-merged` → `lorachat_fw.merged.bin`. Flash both boards at **0x0** with
    https://esptool.spacehuhn.com.
-   On the serial monitor after RESET you should see `fw 0.4.1` and
+   On the serial monitor after RESET you should see `fw 0.4.2` and
    `Bluetooth: advertising as LoRaChat-XXXX`. Note each board's ID.
 2. **App.** Install the APK (`lorachat-apk`) or the IPA (`LoRaChat-ipa`, with iloader) from the
    same branch's runs. Your chats and keys are kept.
@@ -28,7 +28,7 @@ locations, SOS) now goes over the real radio.
 
 | # | Do this | Pass looks like |
 |---|---|---|
-| 1 | Pair phone 1 with board A | Status bar shows `Board XXXX` (not DEMO). Board tab: node ID matches the serial monitor, firmware `0.4.1`. Serial prints `[BLE]  phone connected`. |
+| 1 | Pair phone 1 with board A | Status bar shows `Board XXXX` (not DEMO). Board tab: node ID matches the serial monitor, firmware `0.4.2`. Serial prints `[BLE]  phone connected`. |
 | 2 | Board tab → **Radio test** → **Ping all boards in range** | "Sent over LoRa", then **Board B** appears with a signal in dBm and a round trip of about 1–2 s. The log shows `RX PING from …`. |
 | 3 | Pair phone 2 with board B. Wait ~30 s (or tap **Announce now** on the Board tab) | Each phone's **People** tab shows the other person (they announce on connect, again 20 s later, and answer anyone new: DECISIONS #68). Scan each other's QR code in **both** directions: both phones say "<name> is verified". Scanning someone not heard yet says "Code saved" and they turn verified once heard. |
 | 4 | Phone 1: #mesh → send "hello" | Phone 2 gets it, with a signal strength under the bubble. Phone 1's bubble shows "sent over radio". |
@@ -36,6 +36,7 @@ locations, SOS) now goes over the real radio.
 | 6 | Reply, react, and an inline reply from a notification | All arrive on the other phone. |
 | 7 | Walk board A out of Bluetooth range of phone 1 (or power it off), then come back | The status bar shows the board is lost, with a buzz. **Reconnect** on the Board tab brings it back. |
 | 8 | Phone 1: **Disconnect** on the Board tab | Serial prints `[BLE]  phone disconnected`; another phone can now find and pair the board. |
+| 8b | Board names (DECISIONS #69): phone 1, Board tab → **Name it** → keep "<your name>'s board" → **Save**. Then **Disconnect**, and on phone 2 tap **Pair board** | Phone 1's status bar shows the name; serial prints `[NAME] "…" (owner …)`. Phone 2's scan list shows the new name, not `LoRaChat-XXXX`. If phone 2 pairs board A, it sees "named by its owner" and no **Rename** button. Power-cycle board A: the name is still there (`name` on the serial monitor). `name reset` puts it back to `LoRaChat-XXXX`. |
 | 9 | Phase 6c over the radio: share a live location in the DM, use **Find**, then send an **SOS** (hold 3 s) and cancel it | Phone 2 sees the live location move, can Find phone 1, gets the red SOS banner and buzz, then "safe". |
 | 9b | SOS alarm (DECISIONS #67): send an SOS from phone 1 three times: (a) phone 2's app open, (b) phone 2's app in the background, (c) phone 2 locked. Each time tap **I see it** | (a) A full-screen red alert covers phone 2 and buzzes every few seconds until **I see it**; the red banner stays. (b)/(c) Android: the alert rings, vibrates and (when locked) lights the screen full-screen until **I see it**. iPhone: a banner with sound every ~6 s until **I see it** or you open the app. After **I see it**, phone 1's repeats (every 60 s) stay quiet. |
 | 10 | On each board's serial monitor: `ble` and `stats` | `ble` shows `MTU 247` while connected (lower is OK but tell me), and `dropped: too big 0`. |

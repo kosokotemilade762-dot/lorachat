@@ -345,6 +345,39 @@ void MeshNode::sendNodeInfo() {
   toPhone(m);
 }
 
+void MeshNode::applyBoardName(uint32_t owner, const char* name, size_t len) {
+  if (len > kMaxBoardName) len = kMaxBoardName;
+  std::memcpy(name_, name, len);
+  name_[len] = '\0';
+  owner_ = len == 0 ? 0 : owner;  // clearing the name frees the board
+}
+
+void MeshNode::loadBoardName(uint32_t owner, const char* name) {
+  if (name == nullptr) return;
+  const size_t len = std::strlen(name);
+  if (len > kMaxBoardName) return;
+  for (size_t i = 0; i < len; i++) {
+    const uint8_t c = static_cast<uint8_t>(name[i]);
+    if (c < 0x20 || c == 0x7F) return;
+  }
+  applyBoardName(owner, name, len);
+}
+
+void MeshNode::clearBoardName() {
+  applyBoardName(0, "", 0);
+  if (observer_ != nullptr) observer_->onBoardNameChanged(owner_, name_);
+}
+
+void MeshNode::sendNodeName(NameStatus status) {
+  BleMsg m;
+  m.kind = BleKind::NodeName;
+  m.status = static_cast<uint8_t>(status);
+  m.owner = owner_;
+  m.nameLen = static_cast<uint8_t>(std::strlen(name_));
+  std::memcpy(m.name, name_, m.nameLen + 1);
+  toPhone(m);
+}
+
 void MeshNode::sendPeers(uint32_t nowMs) {
   for (const PeerEntry& p : peers_) {
     if (!p.used) continue;
@@ -381,6 +414,18 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
     }
     case BleKind::GetInfo:
       sendNodeInfo();
+      sendNodeName(NameStatus::Ok);
+      return;
+    case BleKind::SetName:
+      // First phone to name the board owns it; only the owner renames or clears
+      // it (PROTOCOL §4.4).
+      if (owner_ != 0 && owner_ != m.owner) {
+        sendNodeName(NameStatus::NotOwner);
+        return;
+      }
+      applyBoardName(m.owner, m.name, m.nameLen);
+      if (observer_ != nullptr) observer_->onBoardNameChanged(owner_, name_);
+      sendNodeName(NameStatus::Ok);
       return;
     case BleKind::GetPeers:
       sendPeers(nowMs);

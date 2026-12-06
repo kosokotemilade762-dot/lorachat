@@ -76,6 +76,23 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
 
+    // Name the board, like naming earbuds (DECISIONS #69).
+    expect(find.text('Name this board'), findsOneWidget);
+    await tester.tap(find.text('Name it'));
+    await settle(tester);
+    expect(find.text('Name your board'), findsOneWidget);
+    expect(find.text("Zoë's board"), findsOneWidget); // suggested
+    await tester.tap(find.text('Save'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Name this board'), findsNothing);
+    expect(find.text("Zoë's board"), findsWidgets); // status bar + Board tab
+    expect(find.text('Rename'), findsOneWidget);
+    expect(link.nodeName?.name, "Zoë's board");
+    expect(link.nodeName?.owner, services.store.me.userId);
+    await tester.pump(const Duration(seconds: 5)); // snackbar goes away
+
     // Radio test: ping, and every demo board in range answers.
     await tester.ensureVisible(find.textContaining('Radio test'));
     await tester.tap(find.textContaining('Radio test'));

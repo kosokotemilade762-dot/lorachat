@@ -44,6 +44,9 @@ Still pending:
 - **Packets:** 200-byte max LoRa packet, no built-in ACK or framing, about 300 B/s of shared
   airtime. Keep packets small.
 - **Node ID** = last 2 bytes of the C3 MAC.
+- **Board name + owner** live in NVS (`Preferences` namespace `lorachat`, keys `name`,
+  `owner`) and are advertised in the BLE scan response (PROTOCOL.md §4.4, DECISIONS #69).
+  Console: `name`, `name reset`.
 
 ## Build and flash
 

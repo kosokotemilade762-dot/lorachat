@@ -53,6 +53,8 @@ const char* kindName(mesh::BleKind k) {
     case mesh::BleKind::TxDone: return "TX_DONE";
     case mesh::BleKind::NodeInfo: return "NODE_INFO";
     case mesh::BleKind::Peer: return "PEER";
+    case mesh::BleKind::SetName: return "SET_NAME";
+    case mesh::BleKind::NodeName: return "NODE_NAME";
   }
   return "?";
 }
@@ -61,7 +63,8 @@ mesh::BleKind kindFromName(const std::string& n) {
   const mesh::BleKind all[] = {mesh::BleKind::Send,   mesh::BleKind::GetInfo,
                                mesh::BleKind::GetPeers, mesh::BleKind::SetTtl,
                                mesh::BleKind::Recv,   mesh::BleKind::TxDone,
-                               mesh::BleKind::NodeInfo, mesh::BleKind::Peer};
+                               mesh::BleKind::NodeInfo, mesh::BleKind::Peer,
+                               mesh::BleKind::SetName, mesh::BleKind::NodeName};
   for (auto k : all) {
     if (n == kindName(k)) return k;
   }
@@ -168,6 +171,17 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
       CHECK(msg.status == m["status"].get<int>());
       built.msgId = m["msg_id"];
       built.status = m["status"];
+    } else if (kind == "SET_NAME" || kind == "NODE_NAME") {
+      const std::string name = m["name"];
+      CHECK(msg.owner == m["owner"].get<uint32_t>());
+      CHECK(std::string(msg.name, msg.nameLen) == name);
+      built.owner = m["owner"];
+      built.nameLen = static_cast<uint8_t>(name.size());
+      std::memcpy(built.name, name.data(), name.size());
+      if (kind == "NODE_NAME") {
+        CHECK(msg.status == m["status"].get<int>());
+        built.status = m["status"];
+      }
     } else if (kind == "NODE_INFO") {
       CHECK(msg.nodeId == m["node_id"].get<int>());
       CHECK(msg.protoVer == m["proto_ver"].get<int>());

@@ -32,6 +32,7 @@ abstract class NodeLink extends ChangeNotifier {
   List<DiscoveredBoard> _discovered = const [];
   DiscoveredBoard? _board;
   BleNodeInfo? _info;
+  BleNodeName? _name;
   int? _lastRssi;
   DateTime? _lastHeardAt;
 
@@ -41,6 +42,16 @@ abstract class NodeLink extends ChangeNotifier {
   /// The board we're connected to (or were, when [state] is [LinkState.lost]).
   DiscoveredBoard? get board => _board;
   BleNodeInfo? get nodeInfo => _info;
+
+  /// The board's name and owner (PROTOCOL.md §4.4), or null until the board
+  /// has said (older firmware never does).
+  BleNodeName? get nodeName => _name;
+
+  /// What to call the board: its name, or the name it advertises.
+  String get boardLabel {
+    final n = nodeName?.name ?? '';
+    return n.isNotEmpty ? n : (board?.name ?? 'Board');
+  }
 
   /// LoRa RSSI (dBm) of the last packet the board heard, and when.
   int? get lastRssi => _lastRssi;
@@ -80,6 +91,9 @@ abstract class NodeLink extends ChangeNotifier {
       case BleNodeInfo info:
         _info = info;
         notifyListeners();
+      case BleNodeName name:
+        _name = name;
+        notifyListeners();
       case BleRecv recv:
         _lastRssi = recv.rssi;
         _lastHeardAt = now();
@@ -108,6 +122,7 @@ abstract class NodeLink extends ChangeNotifier {
     _board = b;
     if (b == null) {
       _info = null;
+      _name = null;
       _lastRssi = null;
       _lastHeardAt = null;
     }

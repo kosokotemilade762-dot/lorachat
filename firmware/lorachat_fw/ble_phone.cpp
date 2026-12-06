@@ -2,10 +2,13 @@
 
 #include "src/mesh_core/node_id.h"
 
-void BlePhone::begin(uint16_t nodeId) {
+void BlePhone::begin(uint16_t nodeId, const char* boardName) {
   char id[5];
   mesh::formatNodeId(nodeId, id);
-  const std::string name = std::string("LoRaChat-") + id;
+  defaultName_ = std::string("LoRaChat-") + id;
+  const std::string name =
+      (boardName != nullptr && boardName[0] != '\0') ? std::string(boardName) : defaultName_;
+  advName_ = name;
 
   NimBLEDevice::init(name);
   NimBLEDevice::setMTU(247);  // PROTOCOL.md §4: one message = one write/notify
@@ -28,6 +31,22 @@ void BlePhone::begin(uint16_t nodeId) {
   adv->setScanResponse(true);         // ... and the name in the scan response
   adv->setName(name);
   adv->start();
+}
+
+void BlePhone::setName(const char* boardName) {
+  const std::string name =
+      (boardName != nullptr && boardName[0] != '\0') ? std::string(boardName) : defaultName_;
+  if (name == advName_) return;
+  advName_ = name;
+  NimBLEDevice::setDeviceName(name);  // GAP name (what a connected phone reads)
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->setName(name);  // scan response (what scanning phones see)
+  // While a phone is connected we aren't advertising; the new name goes out
+  // when advertising restarts after it disconnects.
+  if (adv->isAdvertising()) {
+    adv->stop();
+    adv->start();
+  }
 }
 
 void BlePhone::onConnect(NimBLEServer*, ble_gap_conn_desc*) {

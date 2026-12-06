@@ -104,6 +104,12 @@ void main() {
             batteryMv: m['battery_mv'],
             fwVersion: m['fw_version'],
           ),
+          'SET_NAME' => BleSetName(owner: m['owner'], name: m['name']),
+          'NODE_NAME' => BleNodeName(
+            status: m['status'],
+            owner: m['owner'],
+            name: m['name'],
+          ),
           'PEER' => BlePeer(
             rssi: m['rssi'],
             ageS: m['age_s'],
@@ -144,6 +150,13 @@ void main() {
                 m['battery_mv'],
                 m['fw_version'],
               ],
+            );
+          case BleSetName n:
+            expect([n.owner, n.name], [m['owner'], m['name']]);
+          case BleNodeName n:
+            expect(
+              [n.status, n.owner, n.name],
+              [m['status'], m['owner'], m['name']],
             );
           case BlePeer p:
             expect(
@@ -330,5 +343,13 @@ void main() {
         expect(() => decode(raw), throwsA(isA<PayloadFormatException>()));
       });
     }
+  });
+
+  test('fitBoardName cuts to 20 bytes on a character boundary', () {
+    expect(fitBoardName("  Temi's board  "), "Temi's board");
+    expect(utf8.encode(fitBoardName('🎶' * 10)).length, 20);
+    expect(fitBoardName('🎶' * 10), '🎶' * 5);
+    expect(fitBoardName('ab\ncd'), 'abcd');
+    expect(utf8.encode(fitBoardName('é' * 15)).length, 20);
   });
 }

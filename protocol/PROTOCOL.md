@@ -256,7 +256,8 @@ There is one GATT write (phone → node, `RX` characteristic) or notification (n
 
 ### 4.0 GATT service (Phase 4, DECISIONS #62)
 
-The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case hex).
+The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case hex), or by
+its board name once its owner has given it one (§4.4).
 
 | What | UUID | Properties |
 |---|---|---|
@@ -289,6 +290,7 @@ Kinds `0x01–0x7F` go phone → node; kinds `0x81–0xFF` go node → phone.
 | `0x02` | `GET_INFO` | empty → the node replies with `NODE_INFO` |
 | `0x03` | `GET_PEERS` | empty → the node replies with one `PEER` per cached announce |
 | `0x04` | `SET_TTL` | `ttl` (1), range 1–7 |
+| `0x05` | `SET_NAME` | `owner` (4, the phone's user ID, not 0), `name` (0–20 bytes UTF-8, the rest; empty = clear) → the node replies with `NODE_NAME` (§4.4) |
 
 For `SEND`, the node builds the frame with `ver` = 1, `flags` = 0, and `src` = its own ID.
 It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
@@ -301,6 +303,11 @@ It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
 | `0x82` | `TX_DONE` | `msg_id` (4), `status` (1) |
 | `0x83` | `NODE_INFO` | `node_id` (2), `proto_ver` (1), `default_ttl` (1), `queue_depth` (1), `battery_mv` (2; 0 = unknown), `fw_version` (0–16 bytes ASCII, the rest) |
 | `0x84` | `PEER` | `rssi` (1, signed dBm), `age_s` (2, seconds since heard, saturates at 65535), announce frame (13–200 bytes) |
+| `0x85` | `NODE_NAME` | `status` (1), `owner` (4; 0 = nobody), `name` (0–20 bytes UTF-8, the rest; empty = no name) |
+
+`NODE_NAME` follows `NODE_INFO` whenever the phone sends `GET_INFO`, and answers every
+`SET_NAME`. Its `status`: 0 = `OK`, 1 = `NOT_OWNER` (the name was not changed; the fields show
+the current name and owner), others reserved.
 
 `TX_DONE.status` values:
 - 0 = `SENT` (transmitted over LoRa)
@@ -319,7 +326,7 @@ as received, so the app re-validates it with the frame decoder.
 | zero bytes | `EMPTY` |
 | kind not in the tables above | `UNKNOWN_KIND` |
 | body too short, too long, or not the fixed size | `BAD_LENGTH` |
-| field out of range: `SEND` type > 15 or ttl > 7; `SET_TTL` ttl outside 1–7; `fw_version` not printable ASCII (0x20–0x7E) | `BAD_FIELD` |
+| field out of range: `SEND` type > 15 or ttl > 7; `SET_TTL` ttl outside 1–7; `fw_version` not printable ASCII (0x20–0x7E); `SET_NAME` owner 0; a `name` byte below 0x20 or equal to 0x7F | `BAD_FIELD` |
 
 Size rules per kind (body = message without the kind byte):
 
@@ -329,13 +336,30 @@ Size rules per kind (body = message without the kind byte):
 | `GET_INFO` | exactly 0 |
 | `GET_PEERS` | exactly 0 |
 | `SET_TTL` | exactly 1 |
+| `SET_NAME` | 4 to 24 |
 | `RECV` | 14 to 201 |
 | `TX_DONE` | exactly 5 |
 | `NODE_INFO` | 7 to 23 |
 | `PEER` | 16 to 203 |
+| `NODE_NAME` | 5 to 25 |
 
 The frame inside `RECV` and `PEER` is checked only for length here. Use the frame decoder for
 the rest.
+
+### 4.4 Board name (DECISIONS #69)
+
+Like naming your earbuds: the first phone to give a board a name becomes its **owner**.
+
+- The node keeps the name and owner in flash, so they survive restarts.
+- The name is the BLE name in the scan response, so every phone scanning sees it instead of
+  `LoRaChat-XXXX`. Phones still find boards by the service UUID.
+- `SET_NAME` is accepted when the node has no owner yet, or when `owner` matches the stored
+  owner. An empty `name` clears both the name and the owner. Anything else gets `NOT_OWNER`.
+- The serial console's `name reset` clears the name and owner (for a lost phone).
+- This is a label, not a lock: any phone can still connect, and a phone could claim another
+  user's ID. Pairing with a passkey (Phase 7) is what will keep strangers out.
+- Names are cut to 20 bytes on a character boundary by the app. The node only checks that no
+  byte is a control character (below 0x20, or 0x7F).
 
 ---
 

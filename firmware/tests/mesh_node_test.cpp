@@ -124,6 +124,18 @@ struct Rig {
     node.onPhoneMessage(buf, n, now);
   }
 
+  void phoneSetName(uint32_t owner, const std::string& name) {
+    BleMsg m;
+    m.kind = BleKind::SetName;
+    m.owner = owner;
+    m.nameLen = static_cast<uint8_t>(name.size());
+    std::memcpy(m.name, name.data(), name.size());
+    uint8_t buf[kMaxBleMsg];
+    const size_t n = encodeBle(m, buf, sizeof(buf));
+    REQUIRE(n > 0);
+    node.onPhoneMessage(buf, n, now);
+  }
+
   void phoneCmd(BleKind kind, uint8_t ttl = 0) {
     BleMsg m;
     m.kind = kind;
@@ -351,6 +363,92 @@ TEST_CASE("GET_INFO, SET_TTL and GET_PEERS") {
   CHECK(peers[0].rssi == -80);
   CHECK(Bytes(peers[0].data, peers[0].data + peers[0].dataLen) == a1);
   CHECK(peers[1].ageS == 2);
+}
+
+struct NameObserver : MeshObserver {
+  int calls = 0;
+  uint32_t owner = 0;
+  std::string name;
+  void onBoardNameChanged(uint32_t o, const char* n) override {
+    calls++;
+    owner = o;
+    name = n;
+  }
+};
+
+TEST_CASE("board name: first phone names it, only the owner renames or clears it") {
+  FakeRadio radio;
+  FakePhone phone;
+  ZeroRng rng;
+  NameObserver obs;
+  MeshConfig cfg = Rig::withId(Rig::plain(), 0x1A2B);
+  MeshNode node(cfg, radio, rng, &phone, &obs);
+  auto setName = [&](uint32_t owner, const std::string& name) {
+    BleMsg m;
+    m.kind = BleKind::SetName;
+    m.owner = owner;
+    m.nameLen = static_cast<uint8_t>(name.size());
+    std::memcpy(m.name, name.data(), name.size());
+    uint8_t buf[kMaxBleMsg];
+    const size_t n = encodeBle(m, buf, sizeof(buf));
+    REQUIRE(n > 0);
+    node.onPhoneMessage(buf, n, 0);
+  };
+  auto last = [&]() { return phone.of(BleKind::NodeName).back(); };
+
+  // GET_INFO: NODE_INFO, then NODE_NAME (unnamed, nobody owns it).
+  uint8_t getInfo = static_cast<uint8_t>(BleKind::GetInfo);
+  node.onPhoneMessage(&getInfo, 1, 0);
+  REQUIRE(phone.got.size() == 2);
+  CHECK(phone.got[0].kind == BleKind::NodeInfo);
+  CHECK(phone.got[1].kind == BleKind::NodeName);
+  CHECK(last().owner == 0);
+  CHECK(last().nameLen == 0);
+
+  setName(0xAAAA0001, "Temi's board");
+  CHECK(last().status == static_cast<uint8_t>(NameStatus::Ok));
+  CHECK(last().owner == 0xAAAA0001);
+  CHECK(std::string(last().name) == "Temi's board");
+  CHECK(obs.calls == 1);
+  CHECK(obs.owner == 0xAAAA0001);
+  CHECK(obs.name == "Temi's board");
+
+  // Someone else can't rename it.
+  setName(0xBBBB0002, "Mine now");
+  CHECK(last().status == static_cast<uint8_t>(NameStatus::NotOwner));
+  CHECK(std::string(last().name) == "Temi's board");
+  CHECK(std::string(node.boardName()) == "Temi's board");
+  CHECK(obs.calls == 1);
+
+  // The owner can, and clearing frees the board for anyone.
+  setName(0xAAAA0001, "Temi 2");
+  CHECK(std::string(node.boardName()) == "Temi 2");
+  setName(0xAAAA0001, "");
+  CHECK(node.boardOwner() == 0);
+  CHECK(std::string(node.boardName()).empty());
+  CHECK(obs.calls == 3);
+  setName(0xBBBB0002, "Kofi's");
+  CHECK(node.boardOwner() == 0xBBBB0002);
+
+  // Console reset (lost phone) clears and saves.
+  node.clearBoardName();
+  CHECK(node.boardOwner() == 0);
+  CHECK(obs.calls == 5);
+  CHECK(obs.name.empty());
+}
+
+TEST_CASE("board name loaded at boot; bad saved names are ignored") {
+  Rig r;
+  r.node.loadBoardName(7, "Zoë 🎶 board 1234");
+  CHECK(r.node.boardOwner() == 7);
+  CHECK(std::string(r.node.boardName()) == "Zoë 🎶 board 1234");
+  r.node.loadBoardName(8, "way too long for a board name");
+  CHECK(r.node.boardOwner() == 7);
+  r.node.loadBoardName(9, "bad\nname");
+  CHECK(r.node.boardOwner() == 7);
+  r.phoneSetName(8, "nope");
+  CHECK(r.phone.of(BleKind::NodeName).back().status ==
+        static_cast<uint8_t>(NameStatus::NotOwner));
 }
 
 TEST_CASE("a newer announce replaces the cached one for that node") {

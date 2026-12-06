@@ -15,8 +15,15 @@ class BlePhone : public mesh::PhoneLink,
   static constexpr const char* kRxUuid = "4c6f5261-0002-4699-ab10-94e7f7cc31b1";
   static constexpr const char* kTxUuid = "4c6f5261-0003-4699-ab10-94e7f7cc31b1";
 
-  // Starts the GATT server and advertising as "LoRaChat-XXXX".
-  void begin(uint16_t nodeId);
+  // Starts the GATT server and advertising as `name`, or "LoRaChat-XXXX" when
+  // the board has no name yet (PROTOCOL.md §4.4).
+  void begin(uint16_t nodeId, const char* name);
+
+  // The board was (re)named: advertise the new name right away.
+  void setName(const char* name);
+
+  // The name phones see while scanning.
+  const std::string& advertisedName() const { return advName_; }
 
   enum class Event { None, Connected, Disconnected };
 
@@ -48,6 +55,8 @@ class BlePhone : public mesh::PhoneLink,
     uint8_t bytes[mesh::kMaxBleMsg] = {};
   };
 
+  std::string defaultName_;
+  std::string advName_;
   NimBLEServer* server_ = nullptr;
   NimBLECharacteristic* tx_ = nullptr;
 
