@@ -61,4 +61,20 @@ void main() {
     expect(GeoFix(london, accuracyM: 12.4, at: at).accuracyByte, 12);
     expect(GeoFix(london, accuracyM: 900, at: at).accuracyByte, 255);
   });
+
+  test('approximate: ~1 km grid, stable, never more than ~800 m off', () {
+    final at = DateTime(2026);
+    const a = GeoPoint(51.5007292, -0.1246254);
+    final fa = GeoFix(a, accuracyM: 5, at: at).approximate();
+    expect(fa.accuracyByte, 255);
+    expect(fa.point.lat, closeTo(51.50, 1e-7));
+    expect(Geo.distanceM(fa.point, a), lessThan(800));
+    // A few metres away: the same grid point (no averaging out).
+    final b = Geo.offset(a, northM: 20, eastM: 15);
+    expect(GeoFix(b, accuracyM: 5, at: at).approximate().point, fa.point);
+    // East-west cells stay about 1 km wide away from the equator.
+    const north = GeoPoint(69.65, 18.95);
+    final fn = GeoFix(north, accuracyM: 5, at: at).approximate();
+    expect(Geo.distanceM(fn.point, north), lessThan(800));
+  });
 }

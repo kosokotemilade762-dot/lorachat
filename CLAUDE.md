@@ -13,6 +13,9 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 test** (`docs/PHASE4.md`, 2 boards + 2 phones). Phase 6c (map, location, Find, SOS) was built
 just before it and is tested at the same time, now over real radios (PHASE4.md test 9).
 The owner reports the boards work (2026-12-06).
+Also built on 2026-12-06 at the owner's request, tested in the same session (PHASE4.md
+tests 11–16): listen-before-talk on (#53), encrypted database (SQLCipher, #65), and the
+location privacy + weak-signal changes (#66).
 
 Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
@@ -22,7 +25,6 @@ Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 
 Still pending:
 - The owner says the boards work (2026-12-06); detailed Phase 0/3 results not reported yet.
-- The owner's decision on DECISIONS #53 (E220 listen-before-talk; changes a hardware fact).
 - The owner's haptics feedback (now on iPhone).
 
 ## Hardware facts (do not change)
@@ -35,8 +37,9 @@ Still pending:
   - GPIO3 = AUX (HIGH = ready)
   - GPIO6 = M0, GPIO7 = M1
 - **Avoid** GPIO2, GPIO8, GPIO9, GPIO20/21.
-- **E220 config:** `C0 00 06 00 00 62 00 41 83`.
-  - CH 65 = 915.125 MHz, 2.4 kbps, RSSI byte on, transparent mode.
+- **E220 config:** `C0 00 06 00 00 62 00 41 93`.
+  - CH 65 = 915.125 MHz, 2.4 kbps, RSSI byte on, transparent mode, listen-before-talk on
+    (REG3 `0x93`, owner-approved 2026-12-06, DECISIONS #53).
   - Always wait for AUX HIGH before sending or changing modes.
 - **Packets:** 200-byte max LoRa packet, no built-in ACK or framing, about 300 B/s of shared
   airtime. Keep packets small.
@@ -117,7 +120,7 @@ app/                       Flutter app
   lib/location/            LocationService (GPS, live share, SOS), PositionSource, HeadingSource
   lib/map/                 TileStore (offline map tiles), TilePlan (which tiles to save)
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
-  lib/storage/             SecretStore (keys), ChatRepository (SQLite / memory)
+  lib/storage/             SecretStore (keys), ChatRepository (SQLCipher SQLite / memory), DatabaseKey
   lib/notify/              MessageNotifier (local notifications + inline reply)
   lib/ui/                  screens + widgets (Map, Find, SOS screens are Phase 6c) (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)

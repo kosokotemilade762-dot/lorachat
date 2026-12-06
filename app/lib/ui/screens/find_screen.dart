@@ -18,6 +18,7 @@ import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../routes.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/location_marks.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/screen_header.dart';
 import 'thread_screen.dart';
@@ -193,9 +194,14 @@ class _FindScreenState extends State<FindScreen> {
     }
 
     final age = now.difference(l.updatedAt);
+    // Accuracy plus how far they may have walked since (DECISIONS #66).
+    final within = l.likelyWithinM(now);
     final details = [
       'Updated ${formatLocationAge(l.updatedAt, now)}',
-      if (l.accuracyM > 0) '±${l.accuracyM} m',
+      if (within >= l.accuracyM + 10)
+        'within ~${Geo.formatDistance(within)}'
+      else if (l.accuracyM > 0)
+        '±${l.accuracyM} m',
       if (l.kind == LocationKind.live && l.isActive(now)) 'live',
     ].join(' · ');
 
@@ -252,6 +258,10 @@ class _FindScreenState extends State<FindScreen> {
             details,
             style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
           ),
+          if (l.rssi != null) ...[
+            const SizedBox(height: AppSizes.gap),
+            LocationSignal(rssi: l.rssi!, now: now),
+          ],
           if (heading != null && !arrived)
             Text(
               'Hold your phone flat, top pointing ahead',

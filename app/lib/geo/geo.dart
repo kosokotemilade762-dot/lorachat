@@ -33,6 +33,30 @@ class GeoFix {
 
   /// Accuracy as the 1-byte wire value (0 unknown, 255 = 255 m or worse).
   int get accuracyByte => accuracyM <= 0 ? 0 : accuracyM.round().clamp(1, 255);
+
+  /// Grid step of [approximate], in degrees of latitude (about 1.1 km).
+  static const approxStepDeg = 0.01;
+
+  /// This fix snapped to a grid of about 1.1 km, for "approximate" shares
+  /// (DECISIONS #66). The same place always gives the same grid point, so
+  /// repeated updates don't average out to the real position. Accuracy
+  /// becomes "255 m or worse" on the wire.
+  GeoFix approximate() {
+    double snap(double v, double step) => (v / step).roundToDouble() * step;
+    final lat = snap(point.lat, approxStepDeg).clamp(-90.0, 90.0);
+    // Keep the east-west step about as wide as the north-south one.
+    final cosLat = math.cos(lat * math.pi / 180).abs();
+    final lonStep = approxStepDeg / math.max(cosLat, 0.05);
+    var lon = snap(point.lon, lonStep);
+    if (lon > 180) lon -= 360;
+    if (lon < -180) lon += 360;
+    return GeoFix(
+      // Exactly what goes on the wire (1e-7 degrees).
+      GeoPoint.fromE7((lat * 1e7).round(), (lon * 1e7).round()),
+      accuracyM: 1000,
+      at: at,
+    );
+  }
 }
 
 /// Spherical-earth helpers. Good to well under 1% at walking distances,

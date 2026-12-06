@@ -14,7 +14,7 @@ static const int PIN_AUX = 3;       // HIGH = ready
 static const int PIN_M0 = 6;
 static const int PIN_M1 = 7;
 
-static const uint8_t CONFIG_CMD[9] = {0xC0, 0x00, 0x06, 0x00, 0x00, 0x62, 0x00, 0x41, 0x83};
+static const uint8_t CONFIG_CMD[9] = {0xC0, 0x00, 0x06, 0x00, 0x00, 0x62, 0x00, 0x41, 0x93};
 static const uint8_t READ_CMD[3] = {0xC1, 0x00, 0x06};
 static const uint32_t PING_INTERVAL_MS = 5000;
 static const uint32_t RX_IDLE_GAP_MS = 20;  // ~19 byte-times at 9600 baud: end of a packet

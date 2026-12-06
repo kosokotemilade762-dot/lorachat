@@ -287,12 +287,29 @@ void main() {
         loc.startLive(ChatService.meshRoomId);
         fake.elapse(const Duration(seconds: 1));
         expect(loc.live, isNotNull);
-        int rooms() =>
-            h.link.sent.where((s) => s.type == FrameType.roomMsg).length;
+        // Distinct frames (each room location frame also goes out a second
+        // time, byte for byte, 20 s later: DECISIONS #66).
+        int rooms() => h.link.sent
+            .where((s) => s.type == FrameType.roomMsg)
+            .map((s) => s.msgId)
+            .toSet()
+            .length;
         expect(rooms(), 1);
 
         fake.elapse(const Duration(minutes: 10));
         expect(rooms(), 6);
+        final sends = h.link.sent
+            .where((s) => s.type == FrameType.roomMsg)
+            .toList();
+        // Updates at 0, 2, … 10 min; repeats 20 s after each but the last.
+        expect(sends, hasLength(11));
+        for (var i = 0; i < 5; i++) {
+          final first = sends[2 * i];
+          final again = sends[2 * i + 1];
+          expect(again.msgId, first.msgId);
+          expect(again.payload, first.payload, reason: 'identical copy');
+          expect(again.ttl, first.ttl);
+        }
 
         fake.elapse(const Duration(minutes: 51));
         expect(loc.live, isNull);
@@ -468,6 +485,139 @@ void main() {
         expect(error, 'Allow location access first');
         loc.dispose();
       });
+    });
+
+    test('approximate pin: snapped to the ~1 km grid, accuracy 255', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity)..connect(fake);
+        final positions = FakePositions();
+        final loc = LocationService(
+          service: h.service,
+          store: h.store,
+          positions: positions,
+          headings: NoHeadingSource(),
+          now: h.link.now,
+        );
+        loc.start();
+        fake.flushMicrotasks();
+        positions.emit(fixAt(here));
+        fake.flushMicrotasks();
+        loc.sendPin(ChatService.meshRoomId, approximate: true);
+        fake.elapse(const Duration(seconds: 1));
+
+        final inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        final sent = GeoPoint.fromE7(
+          inner.location!.latE7,
+          inner.location!.lonE7,
+        );
+        expect(sent.lat, closeTo(51.50, 1e-6));
+        expect(sent, isNot(here));
+        expect(Geo.distanceM(sent, here), lessThan(1000));
+        expect(inner.location!.accuracy, 255);
+        final bubble = h.store
+            .conversation(ChatService.meshRoomId)!
+            .messages
+            .last;
+        expect(bubble.location!.approximate, isTrue);
+        expect(bubble.location!.point, sent, reason: 'exact spot not kept');
+        loc.dispose();
+      });
+    });
+
+    test('history limit deletes old positions but keeps the bubbles', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity)..connect(fake);
+        final positions = FakePositions();
+        final loc = LocationService(
+          service: h.service,
+          store: h.store,
+          positions: positions,
+          headings: NoHeadingSource(),
+          now: h.link.now,
+          history: LocationHistory.hour,
+        );
+        loc.start();
+        fake.flushMicrotasks();
+        positions.emit(fixAt(here));
+        fake.flushMicrotasks();
+        loc.sendPin(ChatService.meshRoomId);
+        loc.startLive(ChatService.meshRoomId);
+        fake.elapse(const Duration(seconds: 1));
+        loc.startHistoryCleanup();
+        List<SharedLocation> mine() => h.store
+            .conversation(ChatService.meshRoomId)!
+            .messages
+            .where((m) => m.outgoing && m.location != null)
+            .map((m) => m.location!)
+            .toList();
+        expect(mine().where((l) => l.removed), isEmpty);
+
+        fake.elapse(const Duration(minutes: 61));
+        final pin = mine().firstWhere((l) => l.kind == LocationKind.pin);
+        expect(pin.removed, isTrue);
+        expect(pin.point, isNull);
+        // The live share was still running an hour in (it's updated every
+        // 2 min), so it keeps its position.
+        final live = mine().firstWhere((l) => l.kind == LocationKind.live);
+        expect(live.removed, isFalse);
+        expect(mine(), hasLength(2), reason: 'bubbles stay');
+        loc.dispose();
+      });
+    });
+  });
+
+  test('likely-within grows with time for running shares only', () {
+    final t0 = DateTime(2026, 12, 6, 12);
+    final live = SharedLocation(
+      kind: LocationKind.live,
+      updatedAt: t0,
+      point: here,
+      accuracyM: 10,
+      liveUntil: t0.add(const Duration(hours: 1)),
+    );
+    expect(live.likelyWithinM(t0), 10);
+    expect(
+      live.likelyWithinM(t0.add(const Duration(minutes: 5))),
+      closeTo(10 + 300 * SharedLocation.walkingMps, 0.01),
+    );
+    expect(
+      live.likelyWithinM(t0.add(const Duration(minutes: 59))),
+      10 + SharedLocation.maxDriftM,
+    );
+    final pin = SharedLocation(
+      kind: LocationKind.pin,
+      updatedAt: t0,
+      point: here,
+      accuracyM: 10,
+    );
+    expect(pin.likelyWithinM(t0.add(const Duration(hours: 2))), 10);
+  });
+
+  test('room location frames go out twice; DM ones once', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity)..connect(fake);
+      h.service.sendPin(ChatService.meshRoomId, fixAt(here));
+      final ada = h.peerNamed('Ada');
+      final dm = h.service.openDirect(h.store.peer(ada.userId)!);
+      h.service.sendPin(dm, fixAt(here));
+      fake.elapse(const Duration(seconds: 5));
+      List<int> rooms() => h.link.sent
+          .where((s) => s.type == FrameType.roomMsg)
+          .map((s) => s.msgId)
+          .toList();
+      expect(rooms(), hasLength(1));
+      fake.elapse(const Duration(seconds: 20));
+      expect(rooms(), hasLength(2));
+      expect(rooms().toSet(), hasLength(1), reason: 'same msg_id');
+      expect(
+        h.link.sent.where((s) => s.type == FrameType.dm),
+        hasLength(1),
+        reason: 'DMs are ACKed instead',
+      );
+      // Text messages aren't repeated.
+      h.service.sendText(ChatService.meshRoomId, 'hi');
+      fake.elapse(const Duration(seconds: 30));
+      expect(rooms(), hasLength(3));
     });
   });
 }

@@ -167,6 +167,8 @@ void main() {
       final h = Harness(fake, world, identity);
       h.connect(fake);
       final sam = h.store.peer(h.peerNamed('Sam').userId)!;
+      // Last heard at a normal signal: the plain schedule (no weak-link wait).
+      sam.rssi = -90;
       final convId = h.service.openDirect(sam);
       h.service.sendText(convId, 'you there?');
       fake.elapse(const Duration(seconds: 1));
@@ -198,6 +200,26 @@ void main() {
       expect(msgs, hasLength(1));
       expect(msgs.single.msgId, isNot(msg.msgId));
       expect(msgs.single.status, DeliveryStatus.queued);
+    });
+  });
+
+  test('weak link: DM retries wait 1.5x longer (12/30/67.5 s)', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      final sam = h.store.peer(h.peerNamed('Sam').userId)!;
+      sam.rssi = -115; // one bar
+      final convId = h.service.openDirect(sam);
+      h.service.sendText(convId, 'you there?');
+      fake.elapse(const Duration(seconds: 1));
+      final msg = h.store.conversation(convId)!.messages.first;
+      expect(h.service.attemptsFor(msg.msgId), 1);
+      fake.elapse(const Duration(seconds: 9));
+      expect(h.service.attemptsFor(msg.msgId), 1, reason: 'still waiting');
+      fake.elapse(const Duration(seconds: 4)); // 12 s wait is over
+      expect(h.service.attemptsFor(msg.msgId), 2);
+      fake.elapse(const Duration(seconds: 31)); // 30 s
+      expect(h.service.attemptsFor(msg.msgId), 3);
     });
   });
 

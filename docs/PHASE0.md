@@ -28,8 +28,8 @@ firmware runs.
       2 MAC bytes.
 - [ ] `AUX at boot: HIGH`.
       If LOW, check that GPIO3 goes to AUX and that the E220 has 3.3–5 V power and GND.
-- [ ] `Write response: C1 00 06 00 00 62 00 41 83 (OK)`.
-- [ ] `Read-back: C1 00 06 00 00 62 00 41 83 (MATCHES CONFIG)` and `CONFIG OK`.
+- [ ] `Write response: C1 00 06 00 00 62 00 41 93 (OK)`.
+- [ ] `Read-back: C1 00 06 00 00 62 00 41 93 (MATCHES CONFIG)` and `CONFIG OK`.
       - If you get no bytes: TX/RX may be swapped (GPIO4 → E220 RXD, GPIO5 ← E220 TXD), or
         M0/M1 aren't wired (GPIO6/GPIO7).
       - If you get wrong bytes: the module may have been set to another UART baud earlier.

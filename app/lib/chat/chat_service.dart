@@ -27,6 +27,7 @@ class _Pending {
     required this.bubbleId,
     required this.ttl,
     this.peerUserId,
+    this.repeat = false,
   });
   final String conversationId;
   final bool isDm;
@@ -39,6 +40,13 @@ class _Pending {
 
   /// Inner plaintext, kept in RAM so a retry can re-encrypt it with a fresh nonce.
   final Uint8List inner;
+
+  /// Room location frames: send the identical frame once more after
+  /// [ChatService.roomRepeatAfter] (DECISIONS #66).
+  final bool repeat;
+
+  /// The exact message handed to the board (for [repeat]).
+  BleSend? sent;
 
   /// How many times the board has transmitted this DM so far.
   int attempts = 0;
@@ -57,6 +65,7 @@ class ChatService {
     required this.keys,
     this.ackWaits = defaultAckWaits,
     this.ttl = 3,
+    this.roomRepeatAfter = const Duration(seconds: 20),
     this.announceEvery = const Duration(minutes: 10),
     this.announceJitter = const Duration(minutes: 2),
     Random? random,
@@ -89,6 +98,22 @@ class ChatService {
   ];
   final List<Duration> ackWaits;
   final int ttl;
+
+  /// Room location frames (pins, live updates) aren't ACKed, so each one is
+  /// sent a second time, byte for byte, this long after the first
+  /// (DECISIONS #66). Relays that heard the first copy drop the second; ones
+  /// that missed it pass it on.
+  final Duration roomRepeatAfter;
+
+  /// bubble msg_id -> msg_id of the room frame whose repeat is due.
+  final Map<int, int> _repeatFrame = {};
+  final Map<int, Timer> _repeatTimers = {};
+
+  /// A peer heard below this (dBm) is on a weak link: DM retries wait
+  /// [weakLinkWaitFactor] times longer, so a slow ACK coming back over
+  /// relays isn't crowded out by our own retry (DECISIONS #66).
+  static const weakLinkDbm = -110;
+  static const weakLinkWaitFactor = 1.5;
 
   /// SOS goes as far as the mesh allows (PROTOCOL.md §3.6.2).
   static const sosTtl = 7;
@@ -261,7 +286,11 @@ class ChatService {
 
   /// Shares a one-off pin of [fix] (PROTOCOL.md §3.6.2). Returns null on
   /// success or a user-facing reason.
-  Future<String?> sendPin(String conversationId, GeoFix fix) async {
+  Future<String?> sendPin(
+    String conversationId,
+    GeoFix fix, {
+    bool approximate = false,
+  }) async {
     final (conv, peer, nodeId, error) = _ready(conversationId);
     if (error != null) return error;
     final now = link.now();
@@ -276,6 +305,7 @@ class ChatService {
           updatedAt: now,
           point: fix.point,
           accuracyM: fix.accuracyByte,
+          approximate: approximate,
         ),
       ),
     );
@@ -285,6 +315,7 @@ class ChatService {
       peer,
       nodeId!,
       _locationInner(now, fix, LocationMode.pin, 0),
+      repeat: true,
     );
     return null;
   }
@@ -296,6 +327,7 @@ class ChatService {
     GeoFix fix, {
     required DateTime until,
     int? bubbleId,
+    bool approximate = false,
   }) async {
     final (conv, peer, nodeId, error) = _ready(conversationId);
     if (error != null) return (null, error);
@@ -318,11 +350,12 @@ class ChatService {
             point: fix.point,
             accuracyM: fix.accuracyByte,
             liveUntil: until,
+            approximate: approximate,
           ),
         ),
       );
       _latestFrame[id] = id;
-      await _queue(id, conv!, peer, nodeId!, inner);
+      await _queue(id, conv!, peer, nodeId!, inner, repeat: true);
       return (id, null);
     }
     store.updateLocation(conversationId, bubbleId, (l) {
@@ -332,7 +365,7 @@ class ChatService {
         ..liveUntil = until
         ..updatedAt = now;
     });
-    await _queueUpdate(bubbleId, conv!, peer, nodeId!, inner);
+    await _queueUpdate(bubbleId, conv!, peer, nodeId!, inner, repeat: true);
     return (bubbleId, null);
   }
 
@@ -361,6 +394,7 @@ class ChatService {
       peer,
       nodeId!,
       _locationInner(now, fix, LocationMode.liveEnd, 0),
+      repeat: true,
     );
     _latestFrame.remove(bubbleId);
     return null;
@@ -438,9 +472,12 @@ class ChatService {
     int nodeId,
     Uint8List inner, {
     int? ttl,
+    bool repeat = false,
   }) async {
     final prev = _latestFrame[bubbleId];
     if (prev != null) _pending.remove(prev)?.ackTimer?.cancel();
+    // The previous frame's second copy is out of date now.
+    _repeatTimers.remove(bubbleId)?.cancel();
     final frameId = _rng.nextInt(0xFFFFFFFF) + 1;
     _latestFrame[bubbleId] = frameId;
     await _queue(
@@ -451,6 +488,7 @@ class ChatService {
       inner,
       bubbleId: bubbleId,
       ttl: ttl,
+      repeat: repeat,
     );
   }
 
@@ -509,6 +547,7 @@ class ChatService {
     Uint8List inner, {
     int? bubbleId,
     int? ttl,
+    bool repeat = false,
   }) async {
     final pending = _Pending(
       conversationId: conv.id,
@@ -517,8 +556,10 @@ class ChatService {
       inner: inner,
       bubbleId: bubbleId ?? msgId,
       ttl: ttl ?? this.ttl,
+      repeat: repeat && peer == null,
     );
     _pending[msgId] = pending;
+    if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
     await _transmit(msgId, pending, conv, nodeId);
   }
 
@@ -559,15 +600,15 @@ class ChatService {
               nonce: nonce,
               ciphertext: ct,
             ).encode();
-      await link.send(
-        BleSend(
-          type: type,
-          dst: dst,
-          ttl: p.ttl,
-          msgId: msgId,
-          payload: payload,
-        ),
+      final send = BleSend(
+        type: type,
+        dst: dst,
+        ttl: p.ttl,
+        msgId: msgId,
+        payload: payload,
       );
+      p.sent = send;
+      await link.send(send);
     } catch (_) {
       _fail(msgId);
     }
@@ -605,6 +646,7 @@ class ChatService {
       final error = await sendPin(
         conversationId,
         GeoFix(loc.point!, accuracyM: loc.accuracyM.toDouble(), at: link.now()),
+        approximate: loc.approximate,
       );
       if (error == null) store.removeMessage(conversationId, msgId);
       return error;
@@ -677,13 +719,37 @@ class ChatService {
       store.setStatus(p.bubbleId, DeliveryStatus.transmitted);
     }
     if (p.isDm) {
-      p.ackTimer = Timer(
-        ackWaits[p.attempts - 1],
-        () => _onAckWaitOver(t.msgId),
-      );
+      var wait = ackWaits[p.attempts - 1];
+      if (_weakLink(p.peerUserId)) wait *= weakLinkWaitFactor;
+      p.ackTimer = Timer(wait, () => _onAckWaitOver(t.msgId));
     } else {
       _pending.remove(t.msgId);
+      if (p.repeat && t.status == TxStatus.sent) {
+        _scheduleRepeat(t.msgId, p);
+      }
     }
+  }
+
+  /// True when [userId] was last heard below [weakLinkDbm].
+  bool _weakLink(int? userId) {
+    final rssi = userId == null ? null : store.peer(userId)?.rssi;
+    return rssi != null && rssi < weakLinkDbm;
+  }
+
+  /// Second copy of a room location frame (DECISIONS #66): the identical
+  /// bytes, so everyone who already has it drops it as a duplicate. Skipped
+  /// when a newer update for the same bubble went out meanwhile.
+  void _scheduleRepeat(int msgId, _Pending p) {
+    final send = p.sent;
+    if (send == null || _repeatFrame[p.bubbleId] != msgId) return;
+    _repeatTimers.remove(p.bubbleId)?.cancel();
+    _repeatTimers[p.bubbleId] = Timer(roomRepeatAfter, () {
+      _repeatTimers.remove(p.bubbleId);
+      if (_repeatFrame[p.bubbleId] != msgId) return;
+      _repeatFrame.remove(p.bubbleId);
+      if (link.state != LinkState.connected) return;
+      link.send(send);
+    });
   }
 
   Future<void> _onFrame(
@@ -919,6 +985,7 @@ class ChatService {
         updatedAt: now,
         point: GeoPoint.fromE7(l.latE7, l.lonE7),
         accuracyM: l.accuracy,
+        rssi: rssi,
         ended: l.mode == LocationMode.liveEnd,
         liveUntil: switch (l.mode) {
           LocationMode.pin => null,
@@ -933,6 +1000,7 @@ class ChatService {
         updatedAt: now,
         point: sos.hasPosition ? GeoPoint.fromE7(sos.latE7!, sos.lonE7!) : null,
         accuracyM: sos.accuracy,
+        rssi: rssi,
         ended: !sos.active,
         note: inner.text,
       );
@@ -969,6 +1037,9 @@ class ChatService {
     link.removeListener(_onLinkChanged);
     for (final p in _pending.values) {
       p.ackTimer?.cancel();
+    }
+    for (final t in _repeatTimers.values) {
+      t.cancel();
     }
   }
 }

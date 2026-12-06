@@ -316,7 +316,8 @@ class ChatStore extends ChangeNotifier {
           ..ended = loc.ended
           ..liveUntil = loc.liveUntil ?? r.liveUntil
           ..updatedAt = loc.updatedAt
-          ..note = loc.kind == LocationKind.sos ? loc.note : r.note;
+          ..note = loc.kind == LocationKind.sos ? loc.note : r.note
+          ..rssi = loc.rssi ?? r.rssi;
         _persist(() => repo.upsertMessage(conversationId, running));
         notifyListeners();
         return;
@@ -508,6 +509,29 @@ class ChatStore extends ChangeNotifier {
       _events.add(ChatEvent(ChatEventKind.firstSuccess, c.id));
     }
     notifyListeners();
+  }
+
+  /// Deletes the positions in location messages last updated before
+  /// [cutoff] (Settings → Location history, DECISIONS #66). The bubbles stay
+  /// ("Location deleted"); running live shares and SOS are kept. Returns how
+  /// many were deleted.
+  int forgetLocationsBefore(DateTime cutoff, DateTime now) {
+    var n = 0;
+    for (final c in _conversations.values) {
+      for (final m in c.messages) {
+        final l = m.location;
+        if (l == null || l.removed || l.isActive(now)) continue;
+        if (!l.updatedAt.isBefore(cutoff)) continue;
+        l
+          ..point = null
+          ..accuracyM = 0
+          ..removed = true;
+        n++;
+        _persist(() => repo.upsertMessage(c.id, m));
+      }
+    }
+    if (n > 0) notifyListeners();
+    return n;
   }
 
   void removeMessage(String conversationId, int msgId) {

@@ -25,6 +25,7 @@ import 'notify/message_notifier.dart';
 import 'notify/notification_sink.dart';
 import 'settings/app_settings.dart';
 import 'storage/chat_repository.dart';
+import 'storage/database_key.dart';
 import 'storage/secret_store.dart';
 import 'storage/sqlite_chat_repository.dart';
 import 'theme/app_colors.dart';
@@ -77,7 +78,11 @@ Future<AppServices> createServices({
       secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
   final chatRepo =
       repo ??
-      (kIsWeb ? MemoryChatRepository() : await SqliteChatRepository.open());
+      (kIsWeb
+          ? MemoryChatRepository()
+          : await SqliteChatRepository.openEncrypted(
+              await DatabaseKey.loadOrCreate(secretStore),
+            ));
 
   final identity = await IdentityStore(secretStore)
       .loadOrCreate(random: random);
@@ -145,7 +150,10 @@ Future<AppServices> createServices({
     demoPosition: world != null || nodeLink.isDemo
         ? DemoWorld.defaultAnchor
         : null,
+    history: LocationHistory.parse(data.settings[LocationHistory.settingKey]),
   );
+  // Old positions are deleted from the phone (DECISIONS #66).
+  location.startHistoryCleanup();
   if (world != null) {
     // The demo people gather around your real position once GPS has one.
     var anchored = false;

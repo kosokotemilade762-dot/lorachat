@@ -10,6 +10,7 @@ import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
+import '../widgets/location_marks.dart';
 import '../routes.dart';
 import 'find_screen.dart';
 import 'thread_screen.dart';
@@ -36,6 +37,7 @@ String locationKindLine(SharedLocation l, DateTime now) => switch (l.kind) {
 
 /// "240 m NE · updated 2 min ago" (distance only when we know where you are).
 String locationWhereLine(SharedLocation l, GeoPoint? me, DateTime now) {
+  if (l.removed) return 'Position deleted from this phone';
   final parts = <String>[];
   if (me != null && l.point != null) {
     parts.add(
@@ -82,6 +84,10 @@ class _PersonSheet extends StatelessWidget {
               locationWhereLine(l, me, now),
               style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
             ),
+            if (l.rssi != null) ...[
+              const SizedBox(height: AppSizes.gap),
+              LocationSignal(rssi: l.rssi!, now: now),
+            ],
             const SizedBox(height: AppSizes.gapLarge),
             Row(
               children: [

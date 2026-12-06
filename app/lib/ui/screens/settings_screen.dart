@@ -6,6 +6,7 @@ import '../../demo/demo_world.dart';
 import '../../link/switchable_node_link.dart';
 import '../../map/tile_store.dart';
 import '../../link/node_link.dart';
+import '../../location/location_service.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
@@ -16,7 +17,7 @@ import '../routes.dart';
 import 'gallery_screen.dart';
 import 'my_code_screen.dart';
 
-const appVersion = '0.4.0';
+const appVersion = '0.4.1';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -147,6 +148,7 @@ class SettingsScreen extends StatelessWidget {
         ),
         section('Map'),
         _OfflineMapsTile(),
+        const _LocationHistoryTile(),
         if (demo != null) ...[
           section('Demo controls'),
           action(
@@ -306,6 +308,60 @@ class _OfflineMapsTileState extends State<_OfflineMapsTile> {
               },
               icon: Icon(AppIcons.delete, size: AppSizes.icon),
             ),
+    );
+  }
+}
+
+/// How long shared positions stay on this phone (DECISIONS #66).
+class _LocationHistoryTile extends StatelessWidget {
+  const _LocationHistoryTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final loc = context.watch<LocationService>();
+    return ListTile(
+      leading: Icon(AppIcons.timer, size: AppSizes.icon),
+      title: Text('Location history', style: text.bodyLarge),
+      subtitle: Text(
+        loc.history == LocationHistory.forever
+            ? 'Shared positions are kept'
+            : 'Positions are deleted from this phone after '
+                  '${loc.history.label}. Running shares and SOS are kept.',
+        style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+      ),
+      trailing: Text(loc.history.label, style: text.labelLarge),
+      onTap: () => _pick(context, loc),
+    );
+  }
+
+  Future<void> _pick(BuildContext context, LocationService loc) {
+    AppHaptics.selection();
+    return showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: RadioGroup<LocationHistory>(
+          groupValue: loc.history,
+          onChanged: (v) {
+            if (v == null) return;
+            AppHaptics.selection();
+            loc.setHistory(v);
+            Navigator.of(sheet).pop();
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final h in LocationHistory.values)
+                RadioListTile<LocationHistory>(
+                  value: h,
+                  title: Text(
+                    h == LocationHistory.forever ? 'Keep them' : h.label,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

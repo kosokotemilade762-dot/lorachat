@@ -3,7 +3,7 @@
 
 namespace mesh {
 
-constexpr const char* kFirmwareVersion = "0.4.0";
+constexpr const char* kFirmwareVersion = "0.4.1";
 constexpr int kProtocolVersion = 1;
 
 }  // namespace mesh

@@ -9,6 +9,7 @@ import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/storage/chat_repository.dart';
+import 'package:lorachat/storage/database_key.dart';
 import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/storage/sqlite_chat_repository.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -115,6 +116,56 @@ Future<void> roundTrip(ChatRepository repo) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('memory repository round trip', () => roundTrip(MemoryChatRepository()));
+
+  test('database key: made once, then reused (DECISIONS #65)', () async {
+    final secrets = MemorySecretStore();
+    final a = await DatabaseKey.loadOrCreate(secrets);
+    final b = await DatabaseKey.loadOrCreate(secrets);
+    expect(a, b);
+    expect(a.length, greaterThanOrEqualTo(43)); // 32 random bytes
+    expect(a, matches(RegExp(r'^[A-Za-z0-9_-]+$')), reason: 'SQL-safe');
+    final other = await DatabaseKey.loadOrCreate(MemorySecretStore());
+    expect(other, isNot(a));
+  });
+
+  test('SQLCipher wrong-key errors are recognised, others are not', () {
+    expect(
+      SqliteChatRepository.isWrongKey(
+        Exception('DatabaseException(file is not a database (code 26))'),
+      ),
+      isTrue,
+    );
+    expect(
+      SqliteChatRepository.isWrongKey(
+        Exception('DatabaseException(disk I/O error (code 10))'),
+      ),
+      isFalse,
+    );
+  });
+
+  test(
+    'location extras survive the database (signal, approximate, deleted)',
+    () {
+      final l = SharedLocation(
+        kind: LocationKind.live,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(1765000000000),
+        rssi: -113,
+        approximate: true,
+        removed: true,
+      );
+      final back = SharedLocation.fromJson(l.toJson())!;
+      expect(back.rssi, -113);
+      expect(back.approximate, isTrue);
+      expect(back.removed, isTrue);
+      expect(back.point, isNull);
+      final plain = SharedLocation.fromJson(
+        SharedLocation(kind: LocationKind.pin, updatedAt: l.updatedAt).toJson(),
+      )!;
+      expect(plain.rssi, isNull);
+      expect(plain.approximate, isFalse);
+      expect(plain.removed, isFalse);
+    },
+  );
 
   test('SQLite repository round trip (same schema as on the phone)', () async {
     sqfliteFfiInit();

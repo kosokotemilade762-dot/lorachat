@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../geo/geo.dart';
@@ -114,9 +115,22 @@ class SharedLocation {
     this.ended = false,
     this.liveUntil,
     this.note = '',
+    this.rssi,
+    this.approximate = false,
+    this.removed = false,
   });
 
   final LocationKind kind;
+
+  /// Signal strength (dBm) of the latest update we received; null for your own.
+  int? rssi;
+
+  /// Your own share, sent snapped to a ~1 km grid (DECISIONS #66).
+  bool approximate;
+
+  /// The position was deleted from this phone after the history limit
+  /// (Settings → Location history, DECISIONS #66). [point] is null.
+  bool removed;
 
   /// Null only for an SOS sent before the phone had a GPS fix.
   GeoPoint? point;
@@ -143,6 +157,24 @@ class SharedLocation {
     LocationKind.sos => !ended,
   };
 
+  /// Walking pace used to guess how far someone may have gone since their
+  /// last update.
+  static const walkingMps = 1.4;
+
+  /// The guess stops growing here.
+  static const maxDriftM = 2000.0;
+
+  /// How far from [point] they probably are now, in metres: GPS accuracy,
+  /// plus walking time since the update for a running live share or SOS
+  /// (updates can be missed on a weak link). Pins and ended shares mark a
+  /// place, so they don't grow.
+  double likelyWithinM(DateTime now) {
+    final acc = accuracyM.toDouble();
+    if (!isActive(now) || kind == LocationKind.pin) return acc;
+    final ageS = math.max(0, now.difference(updatedAt).inSeconds);
+    return acc + math.min(ageS * walkingMps, maxDriftM);
+  }
+
   SharedLocation copy() => SharedLocation(
     kind: kind,
     updatedAt: updatedAt,
@@ -151,6 +183,9 @@ class SharedLocation {
     ended: ended,
     liveUntil: liveUntil,
     note: note,
+    rssi: rssi,
+    approximate: approximate,
+    removed: removed,
   );
 
   Map<String, Object?> toJson() => {
@@ -162,6 +197,9 @@ class SharedLocation {
     'e': ended,
     if (liveUntil != null) 'lu': liveUntil!.millisecondsSinceEpoch,
     if (note.isNotEmpty) 'n': note,
+    if (rssi != null) 'r': rssi,
+    if (approximate) 'ap': true,
+    if (removed) 'rm': true,
   };
 
   static SharedLocation? fromJson(Map<String, Object?> j) {
@@ -180,6 +218,9 @@ class SharedLocation {
       ended: j['e'] == true,
       liveUntil: lu == null ? null : DateTime.fromMillisecondsSinceEpoch(lu),
       note: j['n'] as String? ?? '',
+      rssi: j['r'] as int?,
+      approximate: j['ap'] == true,
+      removed: j['rm'] == true,
     );
   }
 

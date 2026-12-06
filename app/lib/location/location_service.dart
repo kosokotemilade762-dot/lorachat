@@ -10,10 +10,37 @@ import 'position_source.dart';
 
 /// Your running live share (one at a time).
 class LiveShare {
-  LiveShare(this.conversationId, this.bubbleId, this.until);
+  LiveShare(
+    this.conversationId,
+    this.bubbleId,
+    this.until, {
+    this.approximate = false,
+  });
   final String conversationId;
   final int bubbleId;
   DateTime until;
+
+  /// Updates go out snapped to a ~1 km grid (DECISIONS #66).
+  final bool approximate;
+}
+
+/// How long positions others shared (and yours) stay on this phone
+/// (Settings → Location history, DECISIONS #66).
+enum LocationHistory {
+  hour(Duration(hours: 1), '1 hour'),
+  day(Duration(hours: 24), '24 hours'),
+  week(Duration(days: 7), '7 days'),
+  forever(null, 'Keep');
+
+  const LocationHistory(this.keep, this.label);
+  final Duration? keep;
+  final String label;
+
+  static const settingKey = 'location_history';
+  static const fallback = LocationHistory.day;
+
+  static LocationHistory parse(String? s) =>
+      LocationHistory.values.asNameMap()[s] ?? fallback;
 }
 
 /// Your SOS while it's on.
@@ -44,6 +71,7 @@ class LocationService extends ChangeNotifier {
     this.sosEvery = const Duration(seconds: 60),
     this.cancelRepeatAfter = const Duration(seconds: 15),
     this.demoPosition,
+    this._history = LocationHistory.fallback,
   }) : _now = now ?? DateTime.now;
 
   final ChatService service;
@@ -60,6 +88,35 @@ class LocationService extends ChangeNotifier {
   /// Demo mode without GPS (web preview, permission refused): pretend to be
   /// here so the map, radar and compass can still be tried.
   final GeoPoint? demoPosition;
+
+  LocationHistory _history;
+  Timer? _historyTimer;
+
+  /// How long positions are kept on this phone.
+  LocationHistory get history => _history;
+
+  /// Changes (and saves) the history limit, and applies it now.
+  Future<void> setHistory(LocationHistory h) async {
+    _history = h;
+    notifyListeners();
+    pruneHistory();
+    await store.repo.setSetting(LocationHistory.settingKey, h.name);
+  }
+
+  /// Deletes positions older than the history limit. Returns how many.
+  int pruneHistory() {
+    final keep = _history.keep;
+    if (keep == null) return 0;
+    final now = _now();
+    return store.forgetLocationsBefore(now.subtract(keep), now);
+  }
+
+  /// Prunes now and then every [every] while the app runs.
+  void startHistoryCleanup({Duration every = const Duration(minutes: 10)}) {
+    pruneHistory();
+    _historyTimer?.cancel();
+    _historyTimer = Timer.periodic(every, (_) => pruneHistory());
+  }
 
   /// Most live shares can be extended to this (the wire limit is 255 min).
   static const maxLive = Duration(minutes: 255);
@@ -135,15 +192,24 @@ class LocationService extends ChangeNotifier {
 
   /// Starts sharing your position in [conversationId] for [liveFor]
   /// (stops any other live share first). Returns a user-facing error or null.
-  Future<String?> startLive(String conversationId) async {
+  /// With [approximate], positions are snapped to a ~1 km grid first.
+  Future<String?> startLive(
+    String conversationId, {
+    bool approximate = false,
+  }) async {
     await start();
     final f = _fix;
     if (f == null) return _noFixReason();
     if (_live != null) await stopLive();
     final until = _now().add(liveFor);
-    final (id, error) = await service.sendLive(conversationId, f, until: until);
+    final (id, error) = await service.sendLive(
+      conversationId,
+      approximate ? f.approximate() : f,
+      until: until,
+      approximate: approximate,
+    );
     if (id == null) return error;
-    _live = LiveShare(conversationId, id, until);
+    _live = LiveShare(conversationId, id, until, approximate: approximate);
     _liveTimer = Timer.periodic(liveEvery, (_) => _liveTick());
     notifyListeners();
     return null;
@@ -161,7 +227,7 @@ class LocationService extends ChangeNotifier {
     // A failed update (board away) is simply skipped; the next one may work.
     await service.sendLive(
       l.conversationId,
-      f,
+      l.approximate ? f.approximate() : f,
       until: l.until,
       bubbleId: l.bubbleId,
     );
@@ -180,7 +246,7 @@ class LocationService extends ChangeNotifier {
     if (f != null) {
       await service.sendLive(
         l.conversationId,
-        f,
+        l.approximate ? f.approximate() : f,
         until: until,
         bubbleId: l.bubbleId,
       );
@@ -197,12 +263,19 @@ class LocationService extends ChangeNotifier {
     await service.endLive(l.conversationId, l.bubbleId);
   }
 
-  /// One-off pin of where you are now.
-  Future<String?> sendPin(String conversationId) async {
+  /// One-off pin of where you are now ([approximate]: ~1 km grid).
+  Future<String?> sendPin(
+    String conversationId, {
+    bool approximate = false,
+  }) async {
     await start();
     final f = _fix;
     if (f == null) return _noFixReason();
-    return service.sendPin(conversationId, f);
+    return service.sendPin(
+      conversationId,
+      approximate ? f.approximate() : f,
+      approximate: approximate,
+    );
   }
 
   String _noFixReason() => switch (_access) {
@@ -294,6 +367,7 @@ class LocationService extends ChangeNotifier {
     _liveTimer?.cancel();
     _sosTimer?.cancel();
     _cancelTimer?.cancel();
+    _historyTimer?.cancel();
     super.dispose();
   }
 }

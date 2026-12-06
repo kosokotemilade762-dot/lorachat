@@ -202,6 +202,12 @@ Invalid if: not exactly 20 bytes; latitude or longitude out of range; `mode` > 2
   obsolete, so the sender stops retrying the older one.
 - A receiver shows one bubble per live share: a `LIVE` from a sender whose previous live share in
   that conversation hasn't ended updates that bubble instead of adding a new one.
+- **Rooms only:** every LOCATION frame (PIN, LIVE, LIVE_END) is sent a second time, **byte for
+  byte** (same `msg_id`, nonce and ciphertext), 20 s after the first one left the board, unless a
+  newer frame for the same share was sent meanwhile. Receivers and relays treat it as a
+  duplicate if they already have it (DECISIONS #66). DMs don't do this; they're ACKed.
+- An "approximate" LOCATION is an ordinary LOCATION whose position was snapped to a ~1.1 km grid
+  by the sender, with `accuracy` = 255. Receivers can't tell it apart and don't need to.
 
 **SOS** (`0xFB`), **19 + note** bytes:
 

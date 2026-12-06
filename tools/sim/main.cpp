@@ -52,7 +52,7 @@ struct Options {
   int relayMaxMs = static_cast<int>(MeshConfig{}.relayDelayMaxMs);
   int backoffMaxMs = static_cast<int>(MeshConfig{}.backoffMaxMs);
   int relaySlots = MeshConfig{}.relaySlots;
-  bool lbt = false;         // model E220 listen-before-talk (REG3 bit 4; config change)
+  bool lbt = true;          // model E220 listen-before-talk (REG3 bit 4; on since DECISIONS #53)
 };
 
 // ---------------------------------------------------------------- timings
@@ -387,7 +387,7 @@ void usage() {
       "  --min-room F       (0)        --min-dm-ack F (0)   fail (exit 1) below these\n"
       "  tuning (defaults = firmware): --suppress N --relay-min MS --relay-max MS --backoff MS\n"
       "                              --slots N (0 = continuous random delay)\n"
-      "  --lbt              model E220 listen-before-talk (needs a config change)\n");
+      "  --no-lbt           model the radio without listen-before-talk (the old config)\n");
 }
 
 bool parse(int argc, char** argv, Options& o) {
@@ -403,7 +403,9 @@ bool parse(int argc, char** argv, Options& o) {
       usage();
       std::exit(0);
     } else if (a == "--lbt") {
-      o.lbt = true;
+      o.lbt = true;  // the default; kept so old command lines still work
+    } else if (a == "--no-lbt") {
+      o.lbt = false;
     } else if (a == "--topology" && i + 1 < argc) {
       o.topology = argv[++i];
     } else if (val(v)) {

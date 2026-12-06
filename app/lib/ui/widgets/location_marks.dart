@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
+import '../../chat/chat_service.dart';
 import '../../chat/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
+import '../format.dart';
+import 'signal_bars.dart';
 
 /// Marker color for a shared location: SOS red, live accent, pin neutral,
 /// faded once it's old.
@@ -142,4 +145,38 @@ class MeDot extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Signal of someone's latest location update: bars, and a plain warning
+/// on a weak link (some updates may be lost, DECISIONS #66).
+class LocationSignal extends StatelessWidget {
+  const LocationSignal({super.key, required this.rssi, required this.now});
+  final int rssi;
+  final DateTime now;
+
+  /// Same threshold as the DM weak-link retry waits.
+  static bool isWeak(int rssi) => rssi < ChatService.weakLinkDbm;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final weak = isWeak(rssi);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SignalBars(level: rssiLevel(rssi, now, now)),
+        const SizedBox(width: AppSizes.gap),
+        Flexible(
+          child: Text(
+            weak
+                ? 'Weak signal ($rssi dBm): some updates may not arrive'
+                : 'Signal $rssi dBm',
+            style: text.labelLarge?.copyWith(
+              color: weak ? AppColors.warning : AppColors.textSecondary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

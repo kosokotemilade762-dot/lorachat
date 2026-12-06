@@ -28,12 +28,21 @@ Future<void> showShareLocationSheet(
   );
 }
 
-class _ShareSheet extends StatelessWidget {
+class _ShareSheet extends StatefulWidget {
   const _ShareSheet(this.conversationId);
   final String conversationId;
 
   @override
+  State<_ShareSheet> createState() => _ShareSheetState();
+}
+
+class _ShareSheetState extends State<_ShareSheet> {
+  /// Snap to a ~1 km grid before sending (DECISIONS #66).
+  bool _approximate = false;
+
+  @override
   Widget build(BuildContext context) {
+    final conversationId = widget.conversationId;
     final text = Theme.of(context).textTheme;
     final loc = context.watch<LocationService>();
     final store = context.read<ChatStore>();
@@ -115,11 +124,30 @@ class _ShareSheet extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSizes.gap),
+            if (!liveHere)
+              SwitchListTile(
+                secondary: Icon(AppIcons.hide, size: AppSizes.icon),
+                title: const Text('Approximate (about 1 km)'),
+                subtitle: const Text(
+                  'Shows the area you are in, not the exact spot',
+                ),
+                value: _approximate,
+                onChanged: (v) {
+                  AppHaptics.selection();
+                  setState(() => _approximate = v);
+                },
+              ),
             ListTile(
               leading: Icon(AppIcons.location, size: AppSizes.icon),
-              title: const Text('Send my current location'),
+              title: Text(
+                _approximate
+                    ? 'Send my approximate location'
+                    : 'Send my current location',
+              ),
               subtitle: const Text('A one-time pin'),
-              onTap: () => run(() => loc.sendPin(conversationId)),
+              onTap: () => run(
+                () => loc.sendPin(conversationId, approximate: _approximate),
+              ),
             ),
             if (liveHere)
               ListTile(
@@ -141,7 +169,10 @@ class _ShareSheet extends StatelessWidget {
                             '${store.conversation(live.conversationId)?.title ?? 'the other chat'}'
                       : 'Updates every 2 minutes while LoRaChat is open',
                 ),
-                onTap: () => run(() => loc.startLive(conversationId)),
+                onTap: () => run(
+                  () =>
+                      loc.startLive(conversationId, approximate: _approximate),
+                ),
               ),
           ],
         ),

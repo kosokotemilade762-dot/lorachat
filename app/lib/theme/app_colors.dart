@@ -71,6 +71,13 @@ abstract final class AppColors {
   static const markerStale = Color(0xFF6B7280);
   static const markerText = Color(0xFF04201D);
 
+  /// "Probably within here" around someone on the map: GPS accuracy plus how
+  /// far they may have walked since their last update (DECISIONS #66).
+  static const markerArea = Color(0x1F2DD4BF);
+  static const markerAreaBorder = Color(0x662DD4BF);
+  static const sosArea = Color(0x26EF4444);
+  static const sosAreaBorder = Color(0x80EF4444);
+
   /// Radar rings and the empty map background.
   static const radarRing = Color(0xFF26303B);
   static const radarBackground = Color(0xFF0D1116);

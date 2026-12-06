@@ -1,34 +1,125 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
+import 'package:sqflite_sqlcipher/sqlite_api.dart';
 
 import '../chat/models.dart';
 import 'chat_repository.dart';
 
-/// SQLite chat history on the phone (sqflite). Tests use sqflite_common_ffi.
+/// SQLite chat history on the phone. On the phone the whole file is encrypted
+/// with SQLCipher ([openEncrypted], DECISIONS #65); tests use plain SQLite
+/// via sqflite_common_ffi ([open]).
 class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._db);
   final Database _db;
 
   static const _version = 4;
 
+  /// The old, unencrypted file (before DECISIONS #65).
+  static const plainFileName = 'lorachat.db';
+
+  /// The SQLCipher-encrypted file.
+  static const encryptedFileName = 'lorachat_secure.db';
+
+  static OpenDatabaseOptions _options({String? password}) =>
+      SqlCipherOpenDatabaseOptions(
+        version: _version,
+        onCreate: _create,
+        onUpgrade: _upgrade,
+        password: password,
+      );
+
+  /// A plain (unencrypted) database: tests, and the fallback in [openEncrypted].
   static Future<SqliteChatRepository> open({
     DatabaseFactory? factory,
     String? path,
   }) async {
-    final f = factory ?? databaseFactory;
-    final dbPath = path ?? p.join(await f.getDatabasesPath(), 'lorachat.db');
-    final db = await f.openDatabase(
-      dbPath,
-      options: OpenDatabaseOptions(
-        version: _version,
-        onCreate: _create,
-        onUpgrade: _upgrade,
-      ),
-    );
+    final f = factory ?? cipher.databaseFactory;
+    final dbPath = path ?? p.join(await f.getDatabasesPath(), plainFileName);
+    final db = await f.openDatabase(dbPath, options: _options());
     return SqliteChatRepository._(db);
+  }
+
+  /// The phone's database, encrypted with [password] (a random key kept in
+  /// secure storage, see DatabaseKey). The first start after the update
+  /// copies the old plaintext file into the encrypted one and deletes it.
+  static Future<SqliteChatRepository> openEncrypted(String password) async {
+    final f = cipher.databaseFactory;
+    final dir = await f.getDatabasesPath();
+    final plain = p.join(dir, plainFileName);
+    final enc = p.join(dir, encryptedFileName);
+
+    if (await f.databaseExists(plain)) {
+      try {
+        if (!await f.databaseExists(enc)) {
+          await encryptCopy(f, plain, enc, password);
+        }
+        await f.deleteDatabase(plain);
+      } catch (e) {
+        // Couldn't convert: keep the history readable for now and try again
+        // at the next start, rather than lose it.
+        debugPrint('Database encryption failed, using the old file: $e');
+        if (await f.databaseExists(enc)) await f.deleteDatabase(enc);
+        return open(factory: f, path: plain);
+      }
+    }
+
+    try {
+      return SqliteChatRepository._(
+        await f.openDatabase(enc, options: _options(password: password)),
+      );
+    } on DatabaseException catch (e) {
+      if (!isWrongKey(e)) rethrow;
+      // The key is gone (e.g. secure storage was wiped): the file can never
+      // be read again. Start a fresh history instead of failing to start.
+      debugPrint('Encrypted database unreadable, starting fresh: $e');
+      await f.deleteDatabase(enc);
+      return SqliteChatRepository._(
+        await f.openDatabase(enc, options: _options(password: password)),
+      );
+    }
+  }
+
+  /// SQLCipher's "wrong key" error ("file is not a database", code 26).
+  @visibleForTesting
+  static bool isWrongKey(Object e) {
+    final s = e.toString().toLowerCase();
+    return s.contains('not a database') ||
+        s.contains('password') ||
+        s.contains('(code 26)');
+  }
+
+  /// Copies the plaintext database at [plainPath] into a new database at
+  /// [encPath] encrypted with [password] (SQLCipher's `sqlcipher_export`),
+  /// keeping the schema version.
+  @visibleForTesting
+  static Future<void> encryptCopy(
+    DatabaseFactory f,
+    String plainPath,
+    String encPath,
+    String password,
+  ) async {
+    // No version: opening must not run onCreate/onUpgrade on the old file.
+    final db = await f.openDatabase(
+      plainPath,
+      options: SqlCipherOpenDatabaseOptions(password: ''),
+    );
+    try {
+      final version =
+          (await db.rawQuery('PRAGMA user_version')).first.values.first as int;
+      // Literals, as in SQLCipher's documentation ('' escapes a quote).
+      String lit(String v) => "'${v.replaceAll("'", "''")}'";
+      await db.execute(
+        'ATTACH DATABASE ${lit(encPath)} AS secure KEY ${lit(password)}',
+      );
+      await db.rawQuery("SELECT sqlcipher_export('secure')");
+      await db.execute('PRAGMA secure.user_version = $version');
+      await db.execute('DETACH DATABASE secure');
+    } finally {
+      await db.close();
+    }
   }
 
   static Future<void> _create(Database db, int version) async {

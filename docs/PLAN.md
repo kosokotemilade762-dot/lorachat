@@ -58,7 +58,7 @@ One phone connects to one node at a time. A node with no phone still relays.
 | Radio | Ebyte E220-900T22D on `Serial1.begin(9600, SERIAL_8N1, 5, 4)` |
 | Pins | GPIO4 = C3 TX → E220 RXD; GPIO5 = C3 RX ← E220 TXD; GPIO3 = AUX (HIGH = ready); GPIO6 = M0; GPIO7 = M1 |
 | Avoid | GPIO2, GPIO8, GPIO9, GPIO20/21 |
-| E220 config | `C0 00 06 00 00 62 00 41 83` |
+| E220 config | `C0 00 06 00 00 62 00 41 93` |
 | Node ID | last 2 bytes of the C3 MAC |
 
 Decoded config, for reference. Config mode is M0 = M1 = HIGH; normal mode is M0 = M1 = LOW.
@@ -66,7 +66,7 @@ Decoded config, for reference. Config mode is M0 = M1 = HIGH; normal mode is M0 
 - REG0 `0x62`: UART 9600 8N1, air rate 2.4 kbps.
 - REG1 `0x00`: 200-byte sub-packet, 22 dBm.
 - REG2 `0x41`: channel 65 = 915.125 MHz.
-- REG3 `0x83`: RSSI byte appended, transparent mode, LBT off, WOR 2000 ms (unused).
+- REG3 `0x93`: RSSI byte appended, transparent mode, **LBT on** (owner-approved, DECISIONS #53), WOR 2000 ms (unused).
 
 Radio rules the design depends on:
 - **≤ 200 bytes per packet.** The module has no framing and no ACK. In transparent mode, a
@@ -227,7 +227,8 @@ nickname or node announces a different key, the app warns the user.
   - Map (Phase 6c): street map (areas saved for offline use) or radar; tap a person for Find.
   - Find: compass arrow + distance to a person's last shared position.
   - SOS: hold 3 s to send; note; "I'm safe" to cancel.
-- **Storage:** SQLite via `sqflite`. Tables: messages, contacts, rooms (the room key itself goes
+- **Storage:** SQLite via `sqflite_sqlcipher`, the whole file encrypted with a random key kept in
+  secure storage (DECISIONS #65). Tables: messages, contacts, rooms (the room key itself goes
   in secure storage), outbox.
 - **Message status:** queued → sent (TX_DONE) → delivered (DM_ACK, DMs only) → failed.
 - **Android permissions:** `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` on Android 12+, and location
@@ -243,7 +244,7 @@ nickname or node announces a different key, the app warns the user.
 | App BLE | `flutter_reactive_ble` (was `flutter_blue_plus`) | Swapped in Phase 4 (DECISIONS #62): `flutter_blue_plus` now needs a paid licence for any for-profit use and pings its author's server at build time. `flutter_reactive_ble` is MIT, maintained, and supports Swift Package Manager. |
 | App crypto | `cryptography` + `cryptography_flutter` | Required by owner. `cryptography_flutter` adds native speed-ups. |
 | Key storage | `flutter_secure_storage` | Required by owner. Uses Android Keystore. |
-| DB | `sqflite` | Simple, no code generation. |
+| DB | `sqflite_sqlcipher` (was `sqflite`) | Same API as `sqflite`, plus SQLCipher encryption of the whole file (owner-approved 2026-12-06, DECISIONS #65). Maintained. |
 | State | `provider` | Smallest learning curve for a beginner. |
 | Permissions | `permission_handler` | Standard. |
 | QR | `qr_flutter` (show), `mobile_scanner` (scan) | Standard, maintained. |

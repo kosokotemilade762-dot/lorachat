@@ -278,6 +278,26 @@ class _MapScreenState extends State<MapScreen> {
               ? const TileDisplay.instantaneous()
               : const TileDisplay.fadeIn(),
         ),
+        // "Probably within here": accuracy + possible walking since the
+        // last update, for running live shares and SOS (DECISIONS #66).
+        CircleLayer(
+          circles: [
+            for (final p in people)
+              if (p.location.isActive(now) && p.location.likelyWithinM(now) > 0)
+                CircleMarker(
+                  point: _ll(p.location.point!),
+                  radius: p.location.likelyWithinM(now),
+                  useRadiusInMeter: true,
+                  color: p.location.kind == LocationKind.sos
+                      ? AppColors.sosArea
+                      : AppColors.markerArea,
+                  borderColor: p.location.kind == LocationKind.sos
+                      ? AppColors.sosAreaBorder
+                      : AppColors.markerAreaBorder,
+                  borderStrokeWidth: 1,
+                ),
+          ],
+        ),
         MarkerLayer(
           markers: [
             if (me != null)

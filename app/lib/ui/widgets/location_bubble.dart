@@ -50,11 +50,19 @@ class LocationBubbleContent extends StatelessWidget {
           ? (active ? '${m.senderName} needs help' : 'SOS cancelled: safe now')
           : locationKindLine(l, now);
     }
-    final where = m.outgoing
-        ? (l.point == null
-              ? 'Position unknown'
-              : 'Updated ${formatLocationAge(l.updatedAt, now)}')
-        : locationWhereLine(l, loc?.fix?.point, now);
+    final String where;
+    if (l.removed) {
+      where = 'Position deleted from this phone';
+    } else if (m.outgoing) {
+      where = l.point == null
+          ? 'Position unknown'
+          : [
+              if (l.approximate) 'Approximate (about 1 km)',
+              'Updated ${formatLocationAge(l.updatedAt, now)}',
+            ].join(' · ');
+    } else {
+      where = locationWhereLine(l, loc?.fix?.point, now);
+    }
     final canFind = !m.outgoing && l.point != null && loc != null;
 
     return Column(
