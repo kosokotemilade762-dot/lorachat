@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../storage/chat_repository.dart';
+import '../geo/geo.dart';
 import 'models.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
@@ -15,6 +16,9 @@ enum ChatEventKind {
 
   /// Someone else reacted to one of your messages.
   reaction,
+
+  /// Someone in range sent an SOS (PROTOCOL.md §3.6.2). Always alerts.
+  sos,
 }
 
 class ChatEvent {
@@ -86,6 +90,13 @@ class ChatStore extends ChangeNotifier {
         }
         if (m.outgoing && m.status != DeliveryStatus.failed) {
           _hadFirstSuccess = true;
+        }
+        // A live share can't survive a restart (its timer is gone): show it
+        // as ended. An SOS is resumed instead (LocationService.resumeSos).
+        final l = m.location;
+        if (m.outgoing && l?.kind == LocationKind.live && !l!.ended) {
+          l.ended = true;
+          _persist(() => repo.upsertMessage(c.id, m));
         }
       }
       _conversations[c.id] = c;
@@ -246,7 +257,11 @@ class ChatStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addMessage(String conversationId, ChatMessage m) {
+  void addMessage(
+    String conversationId,
+    ChatMessage m, {
+    ChatEventKind event = ChatEventKind.incoming,
+  }) {
     final c = _conversations[conversationId]!;
     c.messages.add(m);
     _persist(() => repo.upsertMessage(c.id, m));
@@ -255,12 +270,162 @@ class ChatStore extends ChangeNotifier {
         c.unread++;
         _persist(() => repo.upsertConversation(c));
       }
-      _events.add(
-        ChatEvent(ChatEventKind.incoming, conversationId, message: m),
-      );
+      _events.add(ChatEvent(event, conversationId, message: m));
     }
     notifyListeners();
   }
+
+  // ------------------------------------------------------------- locations
+
+  /// The newest message in [conversationId] from [senderUserId] carrying a
+  /// location of [kind].
+  ChatMessage? _latestLocation(
+    String conversationId,
+    int senderUserId,
+    LocationKind kind,
+  ) {
+    final c = _conversations[conversationId];
+    if (c == null) return null;
+    for (final m in c.messages.reversed) {
+      if (m.senderUserId == senderUserId && m.location?.kind == kind) return m;
+    }
+    return null;
+  }
+
+  /// An incoming location or SOS (PROTOCOL.md §3.6.2). Pins add a bubble.
+  /// Live updates and SOS repeats update the sender's running bubble in place;
+  /// one that starts something new adds a bubble. An end/cancel without a
+  /// running bubble is ignored. [m.location] must be set.
+  void applyIncomingLocation(String conversationId, ChatMessage m) {
+    final loc = m.location!;
+    if (loc.kind == LocationKind.pin) {
+      addMessage(conversationId, m);
+      return;
+    }
+    final running = _latestLocation(conversationId, m.senderUserId, loc.kind);
+    if (running != null && !running.location!.ended) {
+      final r = running.location!;
+      if (loc.kind == LocationKind.live &&
+          !(r.liveUntil?.isAfter(loc.updatedAt) ?? false) &&
+          !loc.ended) {
+        // That share ran out without an end message: this is a new one.
+      } else {
+        r
+          ..point = loc.point ?? r.point
+          ..accuracyM = loc.point != null ? loc.accuracyM : r.accuracyM
+          ..ended = loc.ended
+          ..liveUntil = loc.liveUntil ?? r.liveUntil
+          ..updatedAt = loc.updatedAt
+          ..note = loc.kind == LocationKind.sos ? loc.note : r.note;
+        _persist(() => repo.upsertMessage(conversationId, running));
+        notifyListeners();
+        return;
+      }
+    }
+    if (loc.ended) return;
+    addMessage(
+      conversationId,
+      m,
+      event: loc.kind == LocationKind.sos
+          ? ChatEventKind.sos
+          : ChatEventKind.incoming,
+    );
+  }
+
+  /// Updates one of your own location bubbles (live share / SOS) in place.
+  void updateLocation(
+    String conversationId,
+    int msgId,
+    void Function(SharedLocation l) change,
+  ) {
+    final m = findMessage(conversationId, msgId);
+    final l = m?.location;
+    if (m == null || l == null) return;
+    change(l);
+    _persist(() => repo.upsertMessage(conversationId, m));
+    notifyListeners();
+  }
+
+  /// Everyone's latest known position (newest update per person, from any
+  /// conversation), excluding you. Positionless SOS are left out.
+  List<PersonLocation> get peopleLocations {
+    final best = <int, PersonLocation>{};
+    for (final c in _conversations.values) {
+      for (final m in c.messages) {
+        final l = m.location;
+        if (m.outgoing || l == null || l.point == null) continue;
+        final prev = best[m.senderUserId];
+        if (prev != null && !l.updatedAt.isAfter(prev.location.updatedAt)) {
+          continue;
+        }
+        best[m.senderUserId] = PersonLocation(
+          userId: m.senderUserId,
+          name: _peers[m.senderUserId]?.nickname ?? m.senderName,
+          conversationId: c.id,
+          message: m,
+        );
+      }
+    }
+    return best.values.toList()
+      ..sort((a, b) => b.location.updatedAt.compareTo(a.location.updatedAt));
+  }
+
+  /// SOS from other people that haven't been cancelled, newest first.
+  List<PersonLocation> get activeSos {
+    final out = <PersonLocation>[];
+    for (final c in _conversations.values) {
+      for (final m in c.messages) {
+        final l = m.location;
+        if (m.outgoing || l?.kind != LocationKind.sos || l!.ended) continue;
+        if (_dismissedSos.contains(m.msgId)) continue;
+        out.add(
+          PersonLocation(
+            userId: m.senderUserId,
+            name: _peers[m.senderUserId]?.nickname ?? m.senderName,
+            conversationId: c.id,
+            message: m,
+          ),
+        );
+      }
+    }
+    return out
+      ..sort((a, b) => b.location.updatedAt.compareTo(a.location.updatedAt));
+  }
+
+  /// Latest position for one person (map / Find screen), if any.
+  PersonLocation? locationOf(int userId) {
+    for (final p in peopleLocations) {
+      if (p.userId == userId) return p;
+    }
+    return null;
+  }
+
+  /// Your newest SOS bubble in #mesh if it was never cancelled (the app was
+  /// closed while it was on).
+  (String, ChatMessage)? get unfinishedOwnSos {
+    for (final c in _conversations.values) {
+      for (final m in c.messages.reversed) {
+        if (!m.outgoing || m.location?.kind != LocationKind.sos) continue;
+        return m.location!.ended ? null : (c.id, m);
+      }
+    }
+    return null;
+  }
+
+  /// SOS bubbles (msg ids) whose banner you closed. Repeats of the same SOS
+  /// update the same bubble, so they stay hidden; the bubble stays in #mesh.
+  final Set<int> _dismissedSos = {};
+
+  /// Hides an SOS banner without waiting for the sender to cancel.
+  void dismissSos(int msgId) {
+    if (_dismissedSos.add(msgId)) notifyListeners();
+  }
+
+  /// Distance helper for widgets that have a position for "me".
+  static double? distanceTo(GeoPoint? me, PersonLocation p) =>
+      me == null || p.location.point == null
+      ? null
+      : Geo.distanceM(me, p.location.point!);
 
   /// The newest message in [conversationId] carrying [msgId], if any.
   ChatMessage? findMessage(String conversationId, int msgId) {
@@ -337,7 +502,8 @@ class ChatStore extends ChangeNotifier {
         status == DeliveryStatus.delivered ||
         (status == DeliveryStatus.transmitted &&
             c.kind == ConversationKind.room);
-    if (isFinalSuccess && !_hadFirstSuccess) {
+    // Confetti is for your first chat message, never for an SOS or a pin.
+    if (isFinalSuccess && !_hadFirstSuccess && m.location == null) {
       _hadFirstSuccess = true;
       _events.add(ChatEvent(ChatEventKind.firstSuccess, c.id));
     }

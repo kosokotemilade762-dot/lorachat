@@ -17,6 +17,9 @@ nodes relay packets to each other in a flood mesh. No internet, no servers, no a
 - Nicknames, contact list, and key-fingerprint verification by QR code.
 - Replies (quoting a message), iMessage-style reactions, and message notifications with
   inline reply (added 2026-11-16 as Phase 6b, DECISIONS #46–#50).
+- Map with GPS location sharing (one-off pin or live), a Find compass that points to a
+  person, and an SOS button that alerts everyone in range (added 2026-12-06 as Phase 6c,
+  DECISIONS #55–#61).
 - Nodes relay for each other, including nodes with no phone attached (repeaters).
 - Android app; firmware for ESP32-C3 + E220-900T22D.
 
@@ -207,6 +210,8 @@ nickname or node announces a different key, the app warns the user.
 - **Metadata is visible.** Node IDs, timing, packet type, and DM recipient user_id are not
   hidden.
 - **Nicknames are not unique.** Only fingerprints identify people.
+- **SOS can be faked.** It travels in #mesh, whose key everyone has, so anyone can send an SOS
+  under any nickname. Locations shared in #mesh are public in the same way.
 
 ## 8. App (Flutter, Android first)
 
@@ -218,11 +223,15 @@ nickname or node announces a different key, the app warns the user.
   - DM chat.
   - Verify: show and scan a QR code.
   - Settings: nickname, TTL, node info, export fingerprint.
+  - Map (Phase 6c): street map (areas saved for offline use) or radar; tap a person for Find.
+  - Find: compass arrow + distance to a person's last shared position.
+  - SOS: hold 3 s to send; note; "I'm safe" to cancel.
 - **Storage:** SQLite via `sqflite`. Tables: messages, contacts, rooms (the room key itself goes
   in secure storage), outbox.
 - **Message status:** queued → sent (TX_DONE) → delivered (DM_ACK, DMs only) → failed.
 - **Android permissions:** `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` on Android 12+, and location
-  on Android ≤ 11. These are requested with clear rationale screens.
+  on Android ≤ 11. These are requested with clear rationale screens. Phase 6c also asks for
+  location (when the Map tab or the share sheet first opens) and uses the internet for map tiles.
 - **Background (Phase 7):** a foreground service keeps the BLE link alive while the app is
   minimised.
 
@@ -237,6 +246,9 @@ nickname or node announces a different key, the app warns the user.
 | State | `provider` | Smallest learning curve for a beginner. |
 | Permissions | `permission_handler` | Standard. |
 | QR | `qr_flutter` (show), `mobile_scanner` (scan) | Standard, maintained. |
+| Map (Phase 6c) | `flutter_map` + `latlong2`, OpenStreetMap raster tiles | BSD/Apache, maintained, works on web. Offline areas saved with `http` + `path_provider` (DECISIONS #56). |
+| GPS (Phase 6c) | `geolocator` | Standard, MIT, supports Swift Package Manager. |
+| Compass (Phase 6c) | Own platform channel `lorachat/heading` | `flutter_compass` is unmaintained and needs CocoaPods (DECISIONS #58). |
 | Background | `flutter_foreground_task` | Android foreground service (Phase 7). |
 | Firmware BLE | `NimBLE-Arduino` **1.4.x** | Much lighter than the stock BLE stack. Version 1.4.x supports core 2.0.x. |
 | E220 driver | Own thin driver (~150 lines) | The config is fixed, and a tiny driver keeps the radio interface injectable for mesh_core. |
@@ -307,8 +319,19 @@ A checklist goes in `docs/PHASE0.md`. This phase does not block Phase 1.
 - Six fixed reactions (long-press), one per person per message.
 - Local notifications for incoming messages, with inline reply from the notification.
 
+**Phase 6c — Map, location sharing, Find, SOS (added 2026-12-06).**
+- Location travels as encrypted typed bodies, like replies (PROTOCOL.md §3.6.2). No firmware change.
+- Share into any chat: a one-off pin, or live every 2 min for 1 h (extendable).
+- Map tab: street map with "save this area" for offline use, or a radar view; tap a person
+  to open Find (compass arrow + distance).
+- SOS: hold 3 s; sent in #mesh with TTL 7, repeated every 60 s until "I'm safe". It always
+  alerts: red banner on every tab, strong haptic, notification even with #mesh muted.
+- Demo mode: demo people stand around your real GPS position; Ada shares live and walks
+  towards you; a demo control makes Mia send an SOS.
+
 **Phase 7 — Robustness.**
-- BLE auto-reconnect, the foreground service, store-and-forward on the node.
+- BLE auto-reconnect, the foreground service (also keeps live location sharing and SOS
+  repeats going with the screen off), store-and-forward on the node.
 - BLE passkey bonding, config from the app.
 - A battery-voltage readout, if the board has a divider fitted.
 

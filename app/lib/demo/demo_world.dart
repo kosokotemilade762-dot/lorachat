@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../crypto/mesh_crypto.dart';
+import '../geo/geo.dart';
 import '../protocol/frame.dart';
 import '../protocol/payloads.dart';
 
@@ -95,6 +96,117 @@ class DemoWorld {
 
   final double ackLossRate;
 
+  /// Where the venue is. The app moves it to your real position once GPS
+  /// has a fix, so the demo people are around you and the compass can be
+  /// tried by actually walking (DECISIONS #59).
+  GeoPoint anchor = defaultAnchor;
+
+  /// A park, used until GPS has a fix (and in the web preview).
+  static const defaultAnchor = GeoPoint(51.5079, -0.1657);
+
+  /// Where each demo person stands, in metres (north, east) from [anchor].
+  static const _offsets = {
+    'Ada': (140.0, 110.0),
+    'Kofi': (-260.0, 60.0),
+    'Mia': (30.0, -95.0),
+    'Sam': (900.0, -700.0),
+  };
+
+  /// Ada walks towards you over this many live updates.
+  static const adaWalkSteps = 30;
+
+  /// [p]'s position; Ada's comes closer with each [step] of her live share.
+  GeoFix positionOf(DemoPeer p, {int step = 0}) {
+    final (n, e) = _offsets[p.nickname] ?? (0.0, 0.0);
+    final k = p.nickname == 'Ada'
+        ? 1 - 0.8 * (step.clamp(0, adaWalkSteps) / adaWalkSteps)
+        : 1.0;
+    return GeoFix(
+      Geo.offset(anchor, northM: n * k, eastM: e * k),
+      accuracyM: 6 + _rng.nextInt(6).toDouble(),
+      at: DateTime.now(),
+    );
+  }
+
+  /// [p] drops a pin in #mesh.
+  Future<Frame> pinFrame(DemoPeer p) => _roomFrameInner(
+    _rooms[0],
+    p,
+    _locationInner(p, positionOf(p), LocationMode.pin, 0),
+  );
+
+  /// One update of Ada-style live sharing, sent to you by DM ([end]: the
+  /// share stops). Null until your phone has announced itself.
+  Future<Frame?> liveFrame(
+    DemoPeer p,
+    int phoneNode,
+    int step, {
+    bool end = false,
+  }) async {
+    final phone = _phones[phoneNode];
+    if (phone == null) return null;
+    final (phoneUser, phonePub) = phone;
+    final key = await MeshCrypto.dmKey(
+      p.privateKey,
+      phonePub,
+      p.userId,
+      phoneUser,
+    );
+    final left = (adaWalkSteps - step).clamp(1, 255);
+    return _dmFrame(
+      p,
+      phoneNode,
+      key,
+      phoneUser,
+      _locationInner(
+        p,
+        positionOf(p, step: step),
+        end ? LocationMode.liveEnd : LocationMode.live,
+        end ? 0 : left,
+      ),
+    );
+  }
+
+  /// [p] sends (or cancels) an SOS in #mesh.
+  Future<Frame> sosFrame(DemoPeer p, {required bool active}) {
+    final f = positionOf(p);
+    return _roomFrameInner(
+      _rooms[0],
+      p,
+      InnerPlaintext.sos(
+        sender: p.userId,
+        sentAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        sos: SosBody(
+          latE7: f.point.latE7,
+          lonE7: f.point.lonE7,
+          accuracy: f.accuracyByte,
+          active: active,
+        ),
+        note: active ? 'twisted my ankle by the food trucks' : '',
+      ).encode(),
+    );
+  }
+
+  Uint8List _locationInner(
+    DemoPeer p,
+    GeoFix f,
+    LocationMode mode,
+    int minutes,
+  ) => InnerPlaintext.location(
+    sender: p.userId,
+    sentAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    location: LocationBody(
+      latE7: f.point.latE7,
+      lonE7: f.point.lonE7,
+      accuracy: f.accuracyByte,
+      mode: mode,
+      minutesLeft: minutes,
+    ),
+  ).encode();
+
+  /// SOS msg senders we've already answered (one "on my way" per SOS).
+  final Set<int> _sosAnswered = {};
+
   /// DM msg_ids each peer has already received (a retry reuses the msg_id).
   final Map<String, Set<int>> _dmsReceived = {};
 
@@ -184,9 +296,27 @@ class DemoWorld {
           sent.associatedData(),
         );
         if (plain == null) return const [];
+        final InnerPlaintext got;
         try {
-          if (InnerPlaintext.decode(plain).isReaction) return const [];
+          got = InnerPlaintext.decode(plain);
         } on PayloadFormatException {
+          return const [];
+        }
+        if (got.isReaction) return const [];
+        final sos = got.sos;
+        if (sos != null) {
+          // Someone nearby answers your SOS once.
+          if (!sos.active || !_sosAnswered.add(got.sender)) return const [];
+          final kofi = _named('Kofi');
+          return [
+            (
+              delay: Duration(milliseconds: 3000 + _rng.nextInt(2000)),
+              frame: await _roomFrame(room, kofi, 'saw your SOS, on my way!'),
+            ),
+          ];
+        }
+        // Live updates are background noise; nobody replies to them.
+        if (got.location != null && got.location!.mode != LocationMode.pin) {
           return const [];
         }
         DemoPeer member() =>
@@ -268,8 +398,11 @@ class DemoWorld {
         ),
       ));
     }
-    // Your reactions get an ACK and nothing else.
-    if (!firstCopy || got.isReaction) return reactions;
+    // Your reactions and live updates get an ACK and nothing else.
+    final quiet =
+        got.isReaction ||
+        (got.location != null && got.location!.mode != LocationMode.pin);
+    if (!firstCopy || quiet) return reactions;
     final roll = _rng.nextDouble();
     if (roll < reactRate) {
       // They tap a reaction on your message (PROTOCOL.md §3.6.1).

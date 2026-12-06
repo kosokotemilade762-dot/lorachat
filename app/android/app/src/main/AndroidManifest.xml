@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Phase 6c: map tiles download over the internet (when there is any). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Phase 6c: GPS for the map, Find compass, location sharing and SOS. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"

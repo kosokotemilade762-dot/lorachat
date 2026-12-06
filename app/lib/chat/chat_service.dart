@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../crypto/key_ring.dart';
 import '../crypto/mesh_crypto.dart';
 import '../crypto/verify_code.dart';
+import '../geo/geo.dart';
 import '../link/node_link.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/frame.dart';
@@ -23,11 +24,18 @@ class _Pending {
     required this.conversationId,
     required this.isDm,
     required this.inner,
+    required this.bubbleId,
+    required this.ttl,
     this.peerUserId,
   });
   final String conversationId;
   final bool isDm;
   final int? peerUserId;
+
+  /// msg_id of the bubble this frame belongs to. Usually the frame's own
+  /// msg_id; for live-location updates and SOS repeats, the first frame's.
+  final int bubbleId;
+  final int ttl;
 
   /// Inner plaintext, kept in RAM so a retry can re-encrypt it with a fresh nonce.
   final Uint8List inner;
@@ -81,6 +89,12 @@ class ChatService {
   ];
   final List<Duration> ackWaits;
   final int ttl;
+
+  /// SOS goes as far as the mesh allows (PROTOCOL.md §3.6.2).
+  static const sosTtl = 7;
+
+  /// bubble msg_id -> msg_id of its newest frame (live shares and SOS).
+  final Map<int, int> _latestFrame = {};
   final Random _rng;
 
   late final StreamSubscription<BleMessage> _sub;
@@ -243,6 +257,234 @@ class ChatService {
     return null;
   }
 
+  // ---------------------------------------------------------------- location
+
+  /// Shares a one-off pin of [fix] (PROTOCOL.md §3.6.2). Returns null on
+  /// success or a user-facing reason.
+  Future<String?> sendPin(String conversationId, GeoFix fix) async {
+    final (conv, peer, nodeId, error) = _ready(conversationId);
+    if (error != null) return error;
+    final now = link.now();
+    final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
+    store.addMessage(
+      conversationId,
+      _ownLocationMessage(
+        msgId,
+        now,
+        SharedLocation(
+          kind: LocationKind.pin,
+          updatedAt: now,
+          point: fix.point,
+          accuracyM: fix.accuracyByte,
+        ),
+      ),
+    );
+    await _queue(
+      msgId,
+      conv!,
+      peer,
+      nodeId!,
+      _locationInner(now, fix, LocationMode.pin, 0),
+    );
+    return null;
+  }
+
+  /// Starts a live share ([bubbleId] null: adds a bubble) or sends the next
+  /// update of one. Returns the bubble's msg_id, or a user-facing error.
+  Future<(int?, String?)> sendLive(
+    String conversationId,
+    GeoFix fix, {
+    required DateTime until,
+    int? bubbleId,
+  }) async {
+    final (conv, peer, nodeId, error) = _ready(conversationId);
+    if (error != null) return (null, error);
+    final now = link.now();
+    final minutes = ((until.difference(now).inSeconds + 59) ~/ 60).clamp(
+      1,
+      255,
+    );
+    final inner = _locationInner(now, fix, LocationMode.live, minutes);
+    if (bubbleId == null) {
+      final id = _rng.nextInt(0xFFFFFFFF) + 1;
+      store.addMessage(
+        conversationId,
+        _ownLocationMessage(
+          id,
+          now,
+          SharedLocation(
+            kind: LocationKind.live,
+            updatedAt: now,
+            point: fix.point,
+            accuracyM: fix.accuracyByte,
+            liveUntil: until,
+          ),
+        ),
+      );
+      _latestFrame[id] = id;
+      await _queue(id, conv!, peer, nodeId!, inner);
+      return (id, null);
+    }
+    store.updateLocation(conversationId, bubbleId, (l) {
+      l
+        ..point = fix.point
+        ..accuracyM = fix.accuracyByte
+        ..liveUntil = until
+        ..updatedAt = now;
+    });
+    await _queueUpdate(bubbleId, conv!, peer, nodeId!, inner);
+    return (bubbleId, null);
+  }
+
+  /// Ends a live share: one LIVE_END with the last position.
+  Future<String?> endLive(String conversationId, int bubbleId) async {
+    final bubble = store.findMessage(conversationId, bubbleId);
+    final last = bubble?.location;
+    if (last == null || last.point == null) return 'Share not found';
+    final now = link.now();
+    store.updateLocation(conversationId, bubbleId, (l) {
+      l
+        ..ended = true
+        ..liveUntil = now
+        ..updatedAt = now;
+    });
+    final (conv, peer, nodeId, error) = _ready(conversationId);
+    if (error != null) return error;
+    final fix = GeoFix(
+      last.point!,
+      accuracyM: last.accuracyM.toDouble(),
+      at: now,
+    );
+    await _queueUpdate(
+      bubbleId,
+      conv!,
+      peer,
+      nodeId!,
+      _locationInner(now, fix, LocationMode.liveEnd, 0),
+    );
+    _latestFrame.remove(bubbleId);
+    return null;
+  }
+
+  /// Sends (or repeats, with [bubbleId]) an SOS in #mesh with TTL 7, or a
+  /// cancel when [active] is false. [fix] may be null before the first GPS
+  /// fix. Returns the bubble's msg_id, or a user-facing error. The bubble is
+  /// created even when the board isn't connected, so the screen shows it.
+  Future<(int?, String?)> sendSos({
+    required bool active,
+    GeoFix? fix,
+    String note = '',
+    int? bubbleId,
+  }) async {
+    final now = link.now();
+    var id = bubbleId;
+    if (id == null) {
+      id = _rng.nextInt(0xFFFFFFFF) + 1;
+      store.addMessage(
+        meshRoomId,
+        _ownLocationMessage(
+          id,
+          now,
+          SharedLocation(
+            kind: LocationKind.sos,
+            updatedAt: now,
+            point: fix?.point,
+            accuracyM: fix?.accuracyByte ?? 0,
+            ended: !active,
+            note: note,
+          ),
+        ),
+      );
+    } else {
+      store.updateLocation(meshRoomId, id, (l) {
+        l
+          ..point = fix?.point ?? l.point
+          ..accuracyM = fix?.accuracyByte ?? l.accuracyM
+          ..ended = !active
+          ..note = note
+          ..updatedAt = now;
+      });
+    }
+    final (conv, _, nodeId, error) = _ready(meshRoomId);
+    if (error != null) return (id, error);
+    final inner = InnerPlaintext.sos(
+      sender: store.me.userId,
+      sentAt: now.millisecondsSinceEpoch ~/ 1000,
+      sos: SosBody(
+        latE7: fix?.point.latE7,
+        lonE7: fix?.point.lonE7,
+        accuracy: fix?.accuracyByte ?? 0,
+        active: active,
+      ),
+      note: note,
+    ).encode();
+    if (bubbleId == null) {
+      _latestFrame[id] = id;
+      await _queue(id, conv!, null, nodeId!, inner, ttl: sosTtl);
+    } else {
+      // Repeats (and an SOS resumed after a restart) get a fresh msg_id, so
+      // nobody drops them as duplicates.
+      await _queueUpdate(id, conv!, null, nodeId!, inner, ttl: sosTtl);
+    }
+    return (id, null);
+  }
+
+  /// Sends a new frame for an existing bubble. A DM update makes the
+  /// previous frame obsolete, so its retries stop (PROTOCOL.md §3.6.2).
+  Future<void> _queueUpdate(
+    int bubbleId,
+    Conversation conv,
+    Peer? peer,
+    int nodeId,
+    Uint8List inner, {
+    int? ttl,
+  }) async {
+    final prev = _latestFrame[bubbleId];
+    if (prev != null) _pending.remove(prev)?.ackTimer?.cancel();
+    final frameId = _rng.nextInt(0xFFFFFFFF) + 1;
+    _latestFrame[bubbleId] = frameId;
+    await _queue(
+      frameId,
+      conv,
+      peer,
+      nodeId,
+      inner,
+      bubbleId: bubbleId,
+      ttl: ttl,
+    );
+  }
+
+  Uint8List _locationInner(
+    DateTime now,
+    GeoFix fix,
+    LocationMode mode,
+    int minutes,
+  ) => InnerPlaintext.location(
+    sender: store.me.userId,
+    sentAt: now.millisecondsSinceEpoch ~/ 1000,
+    location: LocationBody(
+      latE7: fix.point.latE7,
+      lonE7: fix.point.lonE7,
+      accuracy: fix.accuracyByte,
+      mode: mode,
+      minutesLeft: minutes,
+    ),
+  ).encode();
+
+  ChatMessage _ownLocationMessage(
+    int msgId,
+    DateTime now,
+    SharedLocation loc,
+  ) => ChatMessage(
+    msgId: msgId,
+    text: SharedLocation.previewText(loc.kind),
+    outgoing: true,
+    at: now,
+    senderUserId: store.me.userId,
+    senderName: store.me.nickname,
+    location: loc,
+  );
+
   /// Checks that [conversationId] can be sent to right now.
   (Conversation?, Peer?, int?, String?) _ready(String conversationId) {
     final conv = store.conversation(conversationId);
@@ -264,13 +506,17 @@ class ChatService {
     Conversation conv,
     Peer? peer,
     int nodeId,
-    Uint8List inner,
-  ) async {
+    Uint8List inner, {
+    int? bubbleId,
+    int? ttl,
+  }) async {
     final pending = _Pending(
       conversationId: conv.id,
       isDm: peer != null,
       peerUserId: peer?.userId,
       inner: inner,
+      bubbleId: bubbleId ?? msgId,
+      ttl: ttl ?? this.ttl,
     );
     _pending[msgId] = pending;
     await _transmit(msgId, pending, conv, nodeId);
@@ -314,7 +560,13 @@ class ChatService {
               ciphertext: ct,
             ).encode();
       await link.send(
-        BleSend(type: type, dst: dst, ttl: ttl, msgId: msgId, payload: payload),
+        BleSend(
+          type: type,
+          dst: dst,
+          ttl: p.ttl,
+          msgId: msgId,
+          payload: payload,
+        ),
       );
     } catch (_) {
       _fail(msgId);
@@ -346,6 +598,17 @@ class ChatService {
   Future<String?> retry(String conversationId, int msgId) async {
     final found = store.findOutgoing(msgId);
     if (found == null || found.$2.status != DeliveryStatus.failed) return null;
+    final loc = found.$2.location;
+    if (loc != null) {
+      // Only pins are retried; live shares and SOS keep sending on their own.
+      if (loc.kind != LocationKind.pin || loc.point == null) return null;
+      final error = await sendPin(
+        conversationId,
+        GeoFix(loc.point!, accuracyM: loc.accuracyM.toDouble(), at: link.now()),
+      );
+      if (error == null) store.removeMessage(conversationId, msgId);
+      return error;
+    }
     final error = await sendText(
       conversationId,
       found.$2.text,
@@ -361,7 +624,7 @@ class ChatService {
   void _fail(int msgId) {
     final p = _pending.remove(msgId);
     p?.ackTimer?.cancel();
-    store.setStatus(msgId, DeliveryStatus.failed);
+    store.setStatus(p?.bubbleId ?? msgId, DeliveryStatus.failed);
   }
 
   void _onLinkChanged() {
@@ -411,7 +674,7 @@ class ChatService {
         return;
       }
     } else {
-      store.setStatus(t.msgId, DeliveryStatus.transmitted);
+      store.setStatus(p.bubbleId, DeliveryStatus.transmitted);
     }
     if (p.isDm) {
       p.ackTimer = Timer(
@@ -523,6 +786,12 @@ class ChatService {
       if (plain == null) continue; // tag collision: try the next room
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender == store.me.userId) return;
+      if (inner.location != null || inner.sos != null) {
+        // SOS only counts in #mesh, where everyone can read it.
+        if (inner.sos != null && conv.id != meshRoomId) return;
+        store.applyIncomingLocation(conv.id, _incomingLocation(f, inner, rssi));
+        return;
+      }
       if (inner.isReaction) {
         store.setReaction(
           conv.id,
@@ -557,7 +826,20 @@ class ChatService {
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
       final conv = store.ensureDirect(peer);
-      if (inner.isReaction) {
+      if (inner.location != null) {
+        // A retried copy re-applies the same position: harmless.
+        final already = conv.messages.any(
+          (m) => !m.outgoing && m.msgId == f.msgId,
+        );
+        if (!already) {
+          store.applyIncomingLocation(
+            conv.id,
+            _incomingLocation(f, inner, rssi),
+          );
+        }
+      } else if (inner.sos != null) {
+        // SOS belongs in #mesh only; ACK it so the sender stops retrying.
+      } else if (inner.isReaction) {
         // Idempotent, so a retried copy is harmless.
         store.setReaction(
           conv.id,
@@ -604,7 +886,7 @@ class ChatService {
     if (expected == null || !_equal(expected, a.mac)) return;
     p.ackTimer?.cancel();
     _pending.remove(a.ackedMsgId);
-    store.setStatus(a.ackedMsgId, DeliveryStatus.delivered);
+    store.setStatus(p.bubbleId, DeliveryStatus.delivered);
   }
 
   ChatMessage _incoming(Frame f, InnerPlaintext inner, int rssi) {
@@ -621,6 +903,51 @@ class ChatService {
       status: DeliveryStatus.delivered,
       rssi: rssi,
       replyTo: inner.replyTo,
+    );
+  }
+
+  ChatMessage _incomingLocation(Frame f, InnerPlaintext inner, int rssi) {
+    final now = link.now();
+    final SharedLocation loc;
+    final l = inner.location;
+    if (l != null) {
+      final kind = l.mode == LocationMode.pin
+          ? LocationKind.pin
+          : LocationKind.live;
+      loc = SharedLocation(
+        kind: kind,
+        updatedAt: now,
+        point: GeoPoint.fromE7(l.latE7, l.lonE7),
+        accuracyM: l.accuracy,
+        ended: l.mode == LocationMode.liveEnd,
+        liveUntil: switch (l.mode) {
+          LocationMode.pin => null,
+          LocationMode.live => now.add(Duration(minutes: l.minutesLeft)),
+          LocationMode.liveEnd => now,
+        },
+      );
+    } else {
+      final sos = inner.sos!;
+      loc = SharedLocation(
+        kind: LocationKind.sos,
+        updatedAt: now,
+        point: sos.hasPosition ? GeoPoint.fromE7(sos.latE7!, sos.lonE7!) : null,
+        accuracyM: sos.accuracy,
+        ended: !sos.active,
+        note: inner.text,
+      );
+    }
+    final base = _incoming(f, inner, rssi);
+    return ChatMessage(
+      msgId: base.msgId,
+      text: SharedLocation.previewText(loc.kind),
+      outgoing: false,
+      at: base.at,
+      senderUserId: base.senderUserId,
+      senderName: base.senderName,
+      status: base.status,
+      rssi: rssi,
+      location: loc,
     );
   }
 

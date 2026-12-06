@@ -605,6 +605,105 @@
           "reacts_to": 1,
           "reaction": 0
         }
+      },
+      {
+        "name": "inner location pin",
+        "frame_type": "INNER",
+        "hex": "86bcbc56690e8800fa1eb2633cffecfbd2080000",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1762560000,
+          "text": "",
+          "location": {
+            "lat_e7": 515007292,
+            "lon_e7": -1246254,
+            "accuracy": 8,
+            "mode": 0,
+            "minutes_left": 0
+          }
+        }
+      },
+      {
+        "name": "inner location live",
+        "frame_type": "INNER",
+        "hex": "4b0eea0d690e8878faebd1dd5c5a219f87ff013c",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 1762560120,
+          "text": "",
+          "location": {
+            "lat_e7": -338567844,
+            "lon_e7": 1512152967,
+            "accuracy": 255,
+            "mode": 1,
+            "minutes_left": 60
+          }
+        }
+      },
+      {
+        "name": "inner location live end, extremes",
+        "frame_type": "INNER",
+        "hex": "4b0eea0d00000000faca5b17006b49d200000200",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 0,
+          "text": "",
+          "location": {
+            "lat_e7": -900000000,
+            "lon_e7": 1800000000,
+            "accuracy": 0,
+            "mode": 2,
+            "minutes_left": 0
+          }
+        }
+      },
+      {
+        "name": "inner sos with note",
+        "frame_type": "INNER",
+        "hex": "86bcbc56690e8800fb1849b7f5d3e6aefc0c017477697374656420616e6b6c6520627920676174652043",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1762560000,
+          "text": "twisted ankle by gate C",
+          "sos": {
+            "lat_e7": 407484405,
+            "lon_e7": -739856644,
+            "accuracy": 12,
+            "state": 1
+          }
+        }
+      },
+      {
+        "name": "inner sos position unknown",
+        "frame_type": "INNER",
+        "hex": "4b0eea0d00000001fb7fffffff7fffffff0001",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 1,
+          "text": "",
+          "sos": {
+            "lat_e7": null,
+            "lon_e7": null,
+            "accuracy": 0,
+            "state": 1
+          }
+        }
+      },
+      {
+        "name": "inner sos cancelled 100-byte note",
+        "frame_type": "INNER",
+        "hex": "4b0eea0d00000002fb000000000000000003007a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 2,
+          "text": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+          "sos": {
+            "lat_e7": 0,
+            "lon_e7": 0,
+            "accuracy": 3,
+            "state": 0
+          }
+        }
       }
     ],
     "invalid": [
@@ -705,9 +804,87 @@
         "error": "INVALID"
       },
       {
-        "name": "inner reserved kind 0xfa",
+        "name": "inner reserved kind 0xfc",
         "frame_type": "INNER",
-        "hex": "0000000000000000fa0000000000",
+        "hex": "0000000000000000fc0000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner location 19 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fa00000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner location 21 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fa000000000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner location lat out of range",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fa35a4e90100000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner location lon out of range",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fa0000000094b62dff000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner location mode 3",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fa0000000000000000000300",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner location live 0 minutes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fa0000000000000000000100",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner location pin with minutes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fa0000000000000000000005",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner sos 18 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fb000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner sos state 2",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fb00000000000000000002",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner sos note 101 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fb000000000000000000017a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner sos bad utf8 note",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fb00000000000000000001c3",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner sos half-unknown position",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fb7fffffff000000000001",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner sos lat out of range",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fbca5b16ff000000000001",
         "error": "INVALID"
       }
     ]

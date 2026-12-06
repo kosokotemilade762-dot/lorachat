@@ -103,7 +103,28 @@ def inner(sender: int, sent_at: int, text: str) -> bytes:
     return sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + t
 
 
-KIND_REPLY, KIND_REACTION = 0xF8, 0xF9
+KIND_REPLY, KIND_REACTION, KIND_LOCATION, KIND_SOS = 0xF8, 0xF9, 0xFA, 0xFB
+POS_UNKNOWN = 0x7FFFFFFF
+
+
+def e7(deg: float) -> int:
+    return int(round(deg * 1e7))
+
+
+def i32(v: int) -> bytes:
+    return v.to_bytes(4, "big", signed=True)
+
+
+def inner_location(sender, sent_at, lat_e7, lon_e7, acc, mode, minutes) -> bytes:
+    return (sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + bytes([KIND_LOCATION])
+            + i32(lat_e7) + i32(lon_e7) + bytes([acc, mode, minutes]))
+
+
+def inner_sos(sender, sent_at, lat_e7, lon_e7, acc, state, note: str) -> bytes:
+    n = note.encode("utf-8")
+    assert len(n) <= 100
+    return (sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + bytes([KIND_SOS])
+            + i32(lat_e7) + i32(lon_e7) + bytes([acc, state]) + n)
 
 
 def inner_reply(sender: int, sent_at: int, ref: int, text: str) -> bytes:
@@ -168,6 +189,35 @@ def payload_vectors():
         {"name": "inner reaction removed", "frame_type": "INNER",
          "hex": inner_reaction(uid_b, 0, 0x00000001, 0).hex(),
          "fields": {"sender": uid_b, "sent_at": 0, "text": "", "reacts_to": 1, "reaction": 0}},
+        {"name": "inner location pin", "frame_type": "INNER",
+         "hex": inner_location(uid_a, 1762560000, e7(51.5007292), e7(-0.1246254), 8, 0, 0).hex(),
+         "fields": {"sender": uid_a, "sent_at": 1762560000, "text": "",
+                    "location": {"lat_e7": e7(51.5007292), "lon_e7": e7(-0.1246254),
+                                 "accuracy": 8, "mode": 0, "minutes_left": 0}}},
+        {"name": "inner location live", "frame_type": "INNER",
+         "hex": inner_location(uid_b, 1762560120, e7(-33.8567844), e7(151.2152967), 255, 1, 60).hex(),
+         "fields": {"sender": uid_b, "sent_at": 1762560120, "text": "",
+                    "location": {"lat_e7": e7(-33.8567844), "lon_e7": e7(151.2152967),
+                                 "accuracy": 255, "mode": 1, "minutes_left": 60}}},
+        {"name": "inner location live end, extremes", "frame_type": "INNER",
+         "hex": inner_location(uid_b, 0, -900000000, 1800000000, 0, 2, 0).hex(),
+         "fields": {"sender": uid_b, "sent_at": 0, "text": "",
+                    "location": {"lat_e7": -900000000, "lon_e7": 1800000000,
+                                 "accuracy": 0, "mode": 2, "minutes_left": 0}}},
+        {"name": "inner sos with note", "frame_type": "INNER",
+         "hex": inner_sos(uid_a, 1762560000, e7(40.7484405), e7(-73.9856644), 12, 1,
+                          "twisted ankle by gate C").hex(),
+         "fields": {"sender": uid_a, "sent_at": 1762560000, "text": "twisted ankle by gate C",
+                    "sos": {"lat_e7": e7(40.7484405), "lon_e7": e7(-73.9856644),
+                            "accuracy": 12, "state": 1}}},
+        {"name": "inner sos position unknown", "frame_type": "INNER",
+         "hex": inner_sos(uid_b, 1, POS_UNKNOWN, POS_UNKNOWN, 0, 1, "").hex(),
+         "fields": {"sender": uid_b, "sent_at": 1, "text": "",
+                    "sos": {"lat_e7": None, "lon_e7": None, "accuracy": 0, "state": 1}}},
+        {"name": "inner sos cancelled 100-byte note", "frame_type": "INNER",
+         "hex": inner_sos(uid_b, 2, 0, 0, 3, 0, "z" * 100).hex(),
+         "fields": {"sender": uid_b, "sent_at": 2, "text": "z" * 100,
+                    "sos": {"lat_e7": 0, "lon_e7": 0, "accuracy": 3, "state": 0}}},
     ]
     invalid = [
         {"name": "announce no nickname", "frame_type": "ANNOUNCE", "hex": PUBKEY_A.hex()},
@@ -193,8 +243,34 @@ def payload_vectors():
          "hex": (bytes(8) + bytes([KIND_REACTION]) + bytes(4) + b"\x07").hex()},
         {"name": "inner reaction 15 bytes", "frame_type": "INNER",
          "hex": (bytes(8) + bytes([KIND_REACTION]) + bytes(4) + b"\x01\x00").hex()},
-        {"name": "inner reserved kind 0xfa", "frame_type": "INNER",
-         "hex": (bytes(8) + b"\xfa" + bytes(5)).hex()},
+        {"name": "inner reserved kind 0xfc", "frame_type": "INNER",
+         "hex": (bytes(8) + b"\xfc" + bytes(5)).hex()},
+        {"name": "inner location 19 bytes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_LOCATION]) + bytes(10)).hex()},
+        {"name": "inner location 21 bytes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_LOCATION]) + bytes(12)).hex()},
+        {"name": "inner location lat out of range", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_LOCATION]) + i32(900000001) + i32(0) + bytes([0, 0, 0])).hex()},
+        {"name": "inner location lon out of range", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_LOCATION]) + i32(0) + i32(-1800000001) + bytes([0, 0, 0])).hex()},
+        {"name": "inner location mode 3", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_LOCATION]) + bytes(8) + bytes([0, 3, 0])).hex()},
+        {"name": "inner location live 0 minutes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_LOCATION]) + bytes(8) + bytes([0, 1, 0])).hex()},
+        {"name": "inner location pin with minutes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_LOCATION]) + bytes(8) + bytes([0, 0, 5])).hex()},
+        {"name": "inner sos 18 bytes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_SOS]) + bytes(9)).hex()},
+        {"name": "inner sos state 2", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_SOS]) + bytes(8) + bytes([0, 2])).hex()},
+        {"name": "inner sos note 101 bytes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_SOS]) + bytes(8) + bytes([0, 1]) + b"z" * 101).hex()},
+        {"name": "inner sos bad utf8 note", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_SOS]) + bytes(8) + bytes([0, 1]) + b"\xc3").hex()},
+        {"name": "inner sos half-unknown position", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_SOS]) + i32(POS_UNKNOWN) + i32(0) + bytes([0, 1])).hex()},
+        {"name": "inner sos lat out of range", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_SOS]) + i32(-900000001) + i32(0) + bytes([0, 1])).hex()},
     ]
     for v in invalid:
         v["error"] = "INVALID"

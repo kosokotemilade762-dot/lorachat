@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../crypto/key_ring.dart';
 import '../../demo/demo_world.dart';
 import '../../demo/fake_node_link.dart';
+import '../../map/tile_store.dart';
 import '../../link/node_link.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_colors.dart';
@@ -144,8 +145,22 @@ class SettingsScreen extends StatelessWidget {
                 }
               : null,
         ),
+        section('Map'),
+        _OfflineMapsTile(),
         if (demo != null) ...[
           section('Demo controls'),
+          action(
+            AppIcons.sos,
+            demo.sosRunning
+                ? 'Simulate: Mia is safe'
+                : 'Simulate: Mia sends an SOS',
+            connected
+                ? (demo.sosRunning ? demo.simulateSosSafe : demo.simulateSos)
+                : null,
+            subtitle:
+                'A red banner appears on every tab; tap it to find her. '
+                'Kofi shares a pin and Ada her live location by themselves.',
+          ),
           action(
             AppIcons.notification,
             'Simulate: Ada messages you in 6 s',
@@ -253,5 +268,44 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
     controller.dispose();
+  }
+}
+
+/// Saved map areas: how much is stored, and a button to delete it.
+class _OfflineMapsTile extends StatefulWidget {
+  @override
+  State<_OfflineMapsTile> createState() => _OfflineMapsTileState();
+}
+
+class _OfflineMapsTileState extends State<_OfflineMapsTile> {
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final tiles = context.read<TileStore>();
+    final n = tiles.savedTiles;
+    final mb = (tiles.savedBytes / (1024 * 1024)).toStringAsFixed(1);
+    return ListTile(
+      leading: Icon(AppIcons.map(), size: AppSizes.icon),
+      title: Text('Offline maps', style: text.bodyLarge),
+      subtitle: Text(
+        !tiles.canDownload
+            ? 'Not available in the web preview'
+            : n == 0
+            ? 'None saved. On the Map tab, tap the download button while online.'
+            : '$n map tiles saved ($mb MB)',
+        style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+      ),
+      trailing: n == 0
+          ? null
+          : IconButton(
+              tooltip: 'Delete offline maps',
+              onPressed: () async {
+                AppHaptics.selection();
+                await tiles.clear();
+                if (mounted) setState(() {});
+              },
+              icon: Icon(AppIcons.delete, size: AppSizes.icon),
+            ),
+    );
   }
 }

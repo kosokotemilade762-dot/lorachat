@@ -37,3 +37,18 @@ String formatTime(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
 String hex4(int v) => v.toRadixString(16).toUpperCase().padLeft(4, '0');
+
+/// "just now", "3 min ago", "2 h ago" for shared locations.
+String formatLocationAge(DateTime at, DateTime now) {
+  final d = now.difference(at);
+  if (d.inSeconds < 60) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  return '${d.inHours} h ago';
+}
+
+/// Minutes left on a live share: "43 min left", "1 h 5 min left".
+String formatTimeLeft(Duration d) {
+  final m = (d.inSeconds / 60).ceil().clamp(0, 9999);
+  if (m < 60) return '$m min left';
+  return m % 60 == 0 ? '${m ~/ 60} h left' : '${m ~/ 60} h ${m % 60} min left';
+}

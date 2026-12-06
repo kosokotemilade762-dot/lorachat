@@ -32,8 +32,12 @@ class Composer extends StatefulWidget {
     required this.onSend,
     this.replyingTo,
     this.onCancelReply,
+    this.onLocation,
   });
   final bool enabled;
+
+  /// The pin button: share your location in this chat (Phase 6c).
+  final VoidCallback? onLocation;
 
   /// The message being replied to; shows a "Replying to" bar above the field.
   final ChatMessage? replyingTo;
@@ -163,6 +167,22 @@ class _ComposerState extends State<Composer> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
+        if (widget.onLocation != null)
+          IconButton(
+            tooltip: 'Share location',
+            onPressed: widget.enabled ? widget.onLocation : null,
+            constraints: const BoxConstraints.tightFor(
+              width: AppSizes.minTapTarget,
+              height: AppSizes.minTapTarget + 4,
+            ),
+            icon: Icon(
+              AppIcons.location,
+              size: AppSizes.icon,
+              color: widget.enabled
+                  ? AppColors.textPrimary
+                  : AppColors.textSecondary,
+            ),
+          ),
         Expanded(
           child: TextField(
             controller: _controller,

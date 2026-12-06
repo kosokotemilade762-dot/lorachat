@@ -18,6 +18,40 @@ abstract final class AppHaptics {
   static const failedIntensities = [0, 255, 0, 255];
   static const disconnectedPattern = [0, 110, 90, 110, 90, 110];
   static const disconnectedIntensities = [0, 170, 0, 170, 0, 170];
+
+  /// Someone's SOS: long and unmistakable, three heavy pulses twice.
+  static const sosPattern = [
+    0,
+    400,
+    150,
+    400,
+    150,
+    400,
+    500,
+    400,
+    150,
+    400,
+    150,
+    400,
+  ];
+  static const sosIntensities = [
+    0,
+    255,
+    0,
+    255,
+    0,
+    255,
+    0,
+    255,
+    0,
+    255,
+    0,
+    255,
+  ];
+
+  /// You reached the person you were finding.
+  static const arrivedPattern = [0, 90, 80, 90];
+  static const arrivedIntensities = [0, 200, 0, 200];
   static const deliveredMs = 22;
   static const deliveredAmplitude = 90;
 
@@ -54,6 +88,35 @@ abstract final class AppHaptics {
 
   /// A swipe crossed the "reply" threshold.
   static Future<void> swipeReply() => _simple(HapticFeedback.selectionClick);
+
+  /// SOS hold: each second of the 3-second hold ticks.
+  static Future<void> sosTick() => _simple(HapticFeedback.mediumImpact);
+
+  /// Your SOS went out.
+  static Future<void> sosSent() => _simple(HapticFeedback.heavyImpact);
+
+  /// Find screen: the arrow just lined up with the target.
+  static Future<void> onTarget() => _simple(HapticFeedback.selectionClick);
+
+  /// Someone near you needs help. Like [incoming], this always plays unless
+  /// incoming haptics are explicitly off.
+  static Future<void> sos() async {
+    if (!incomingEnabled) return;
+    await _pattern(
+      sosPattern,
+      sosIntensities,
+      fallback: HapticFeedback.heavyImpact,
+    );
+  }
+
+  static Future<void> arrived() async {
+    if (!enabled) return;
+    await _pattern(
+      arrivedPattern,
+      arrivedIntensities,
+      fallback: HapticFeedback.mediumImpact,
+    );
+  }
 
   static Future<void> delivered() async {
     if (!enabled || !_supported) return;

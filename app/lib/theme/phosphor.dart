@@ -54,6 +54,18 @@ abstract final class PhosphorLight {
   static const sealCheck = IconData(0xe606, fontFamily: _family);
   static const shieldWarning = IconData(0xe412, fontFamily: _family);
   static const camera = IconData(0xe10e, fontFamily: _family);
+  static const mapTrifold = IconData(0xe31a, fontFamily: _family);
+  static const mapPin = IconData(0xe316, fontFamily: _family);
+  static const navigationArrow = IconData(0xeade, fontFamily: _family);
+  static const crosshair = IconData(0xe1d6, fontFamily: _family);
+  static const compass = IconData(0xe1c8, fontFamily: _family);
+  static const siren = IconData(0xe9b8, fontFamily: _family);
+  static const downloadSimple = IconData(0xe20c, fontFamily: _family);
+  static const trash = IconData(0xe4a6, fontFamily: _family);
+  static const gpsFix = IconData(0xedd6, fontFamily: _family);
+  static const stopCircle = IconData(0xe46e, fontFamily: _family);
+  static const clockCountdown = IconData(0xed2c, fontFamily: _family);
+  static const personSimpleWalk = IconData(0xe73a, fontFamily: _family);
 }
 
 abstract final class PhosphorFill {
@@ -104,4 +116,16 @@ abstract final class PhosphorFill {
   static const sealCheck = IconData(0xe606, fontFamily: _family);
   static const shieldWarning = IconData(0xe412, fontFamily: _family);
   static const camera = IconData(0xe10e, fontFamily: _family);
+  static const mapTrifold = IconData(0xe31a, fontFamily: _family);
+  static const mapPin = IconData(0xe316, fontFamily: _family);
+  static const navigationArrow = IconData(0xeade, fontFamily: _family);
+  static const crosshair = IconData(0xe1d6, fontFamily: _family);
+  static const compass = IconData(0xe1c8, fontFamily: _family);
+  static const siren = IconData(0xe9b8, fontFamily: _family);
+  static const downloadSimple = IconData(0xe20c, fontFamily: _family);
+  static const trash = IconData(0xe4a6, fontFamily: _family);
+  static const gpsFix = IconData(0xedd6, fontFamily: _family);
+  static const stopCircle = IconData(0xe46e, fontFamily: _family);
+  static const clockCountdown = IconData(0xed2c, fontFamily: _family);
+  static const personSimpleWalk = IconData(0xe73a, fontFamily: _family);
 }

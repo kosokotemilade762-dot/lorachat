@@ -18,6 +18,8 @@ abstract final class AppIcons {
       _w(PhosphorLight.gear, PhosphorFill.gear, active);
   static IconData people({bool active = false}) =>
       _w(PhosphorLight.addressBook, PhosphorFill.addressBook, active);
+  static IconData map({bool active = false}) =>
+      _w(PhosphorLight.mapTrifold, PhosphorFill.mapTrifold, active);
 
   // Messaging
   static IconData get send => PhosphorLight.paperPlaneRight;
@@ -48,6 +50,21 @@ abstract final class AppIcons {
 
   /// Always Fill: the badge must read as solid at small sizes.
   static IconData get verified => PhosphorFill.sealCheck;
+
+  // Map, location, SOS (Phase 6c)
+  static IconData get location => PhosphorLight.mapPin;
+  static IconData get liveLocation => PhosphorLight.navigationArrow;
+  static IconData get recenter => PhosphorLight.crosshair;
+  static IconData get compass => PhosphorLight.compass;
+  static IconData get gps => PhosphorLight.gpsFix;
+  static IconData get download => PhosphorLight.downloadSimple;
+  static IconData get delete => PhosphorLight.trash;
+  static IconData get stop => PhosphorLight.stopCircle;
+  static IconData get timer => PhosphorLight.clockCountdown;
+  static IconData get walk => PhosphorLight.personSimpleWalk;
+
+  /// Always Fill: SOS must read as solid and urgent.
+  static IconData get sos => PhosphorFill.siren;
 
   // Board / radio
   static IconData get bluetooth => PhosphorLight.bluetooth;

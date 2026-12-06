@@ -32,6 +32,7 @@ Use the latest stable versions.
 | Keep BLE alive during a show | `flutter_foreground_task` (or equivalent foreground service) |
 | Icons | `phosphor_flutter` |
 | Custom SVG icons | `flutter_svg` |
+| Map (Phase 6c, owner-approved) | `flutter_map` (map widget only; all colors/icons still from `lib/theme/`) |
 
 Do not add other UI/animation/icon packages without asking.
 

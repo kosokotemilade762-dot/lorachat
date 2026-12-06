@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/storage/chat_repository.dart';
@@ -254,4 +255,88 @@ void main() {
     expect(msgs[1].reactions, isEmpty);
     await repo.close();
   });
+
+  test(
+    'SQLite: locations survive a restart, and v3 databases upgrade (v4)',
+    () async {
+      sqfliteFfiInit();
+      final dir = await Directory.systemTemp.createTemp('lorachat_db4');
+      final path = '${dir.path}/lorachat.db';
+      // A v3 database with one ordinary message.
+      var repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      await repo.close();
+      final db = await databaseFactoryFfi.openDatabase(path);
+      await db.execute('ALTER TABLE messages DROP COLUMN location');
+      await db.setVersion(3);
+      await db.close();
+
+      repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      final store = ChatStore(
+        me: const LocalUser(userId: 1, nickname: 'You'),
+        repo: repo,
+      );
+      store.ensureRoom(ChatService.meshRoomId, '#mesh', 47894);
+      final at = DateTime.fromMillisecondsSinceEpoch(1762560000000);
+      store.addMessage(
+        ChatService.meshRoomId,
+        ChatMessage(
+          msgId: 7,
+          text: SharedLocation.previewText(LocationKind.sos),
+          outgoing: false,
+          at: at,
+          senderUserId: 9,
+          senderName: 'Mia',
+          status: DeliveryStatus.delivered,
+          location: SharedLocation(
+            kind: LocationKind.sos,
+            updatedAt: at,
+            point: const GeoPoint(51.5, -0.12),
+            accuracyM: 12,
+            note: 'ankle',
+          ),
+        ),
+      );
+      store.addMessage(
+        ChatService.meshRoomId,
+        ChatMessage(
+          msgId: 8,
+          text: SharedLocation.previewText(LocationKind.live),
+          outgoing: true,
+          at: at,
+          senderUserId: 1,
+          senderName: 'You',
+          location: SharedLocation(
+            kind: LocationKind.live,
+            updatedAt: at,
+            point: const GeoPoint(-33.86, 151.21),
+            liveUntil: at.add(const Duration(hours: 1)),
+            ended: true,
+          ),
+        ),
+      );
+      await store.flush();
+      await repo.close();
+
+      repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      final msgs = (await repo.load()).conversations.single.messages;
+      final sos = msgs[0].location!;
+      expect(sos.kind, LocationKind.sos);
+      expect(sos.point, const GeoPoint(51.5, -0.12));
+      expect([sos.accuracyM, sos.note, sos.ended], [12, 'ankle', false]);
+      final live = msgs[1].location!;
+      expect(live.liveUntil, at.add(const Duration(hours: 1)));
+      expect(live.ended, isTrue);
+      await repo.close();
+      await dir.delete(recursive: true);
+    },
+  );
 }

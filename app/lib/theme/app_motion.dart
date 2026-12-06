@@ -31,6 +31,28 @@ abstract final class AppMotion {
   /// Duration of the "you're on the air" celebration.
   static const celebration = Duration(milliseconds: 2600);
 
+  // Map, location, SOS (Phase 6c)
+  /// Hold the SOS button this long to send (so it can't fire from a pocket).
+  static const sosHold = Duration(seconds: 3);
+
+  /// One beat of the pulsing SOS marker / banner.
+  static const sosPulse = Duration(milliseconds: 1100);
+
+  /// Compass arrow catching up with the phone's heading.
+  static const compassTurn = Duration(milliseconds: 180);
+
+  /// Facing within this many degrees of the target counts as "on target".
+  static const onTargetDegrees = 12.0;
+
+  /// Closer than this (metres) counts as "you're here".
+  static const arrivedMeters = 12.0;
+
+  /// A shared position older than this is drawn faded.
+  static const locationStaleAfter = Duration(minutes: 10);
+
+  /// Refresh of "updated 2 min ago" and live-share countdowns.
+  static const locationTick = Duration(seconds: 15);
+
   static const standard = Curves.easeOutCubic;
   static const emphasized = Curves.easeOutBack;
   static const exit = Curves.easeInCubic;

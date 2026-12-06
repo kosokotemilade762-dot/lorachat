@@ -226,6 +226,60 @@ void main() {
           case 'PING':
             expect(PingPayload.decode(raw).replyTo, f['reply_to']);
             reencoded = PingPayload(replyTo: f['reply_to']).encode();
+          case 'INNER' when f['location'] != null || f['sos'] != null:
+            final p = InnerPlaintext.decode(raw);
+            expect(
+              [p.sender, p.sentAt, p.text],
+              [f['sender'], f['sent_at'], f['text']],
+            );
+            final loc = f['location'] as Map<String, dynamic>?;
+            if (loc != null) {
+              final l = p.location!;
+              expect(
+                [l.latE7, l.lonE7, l.accuracy, l.mode.index, l.minutesLeft],
+                [
+                  loc['lat_e7'],
+                  loc['lon_e7'],
+                  loc['accuracy'],
+                  loc['mode'],
+                  loc['minutes_left'],
+                ],
+              );
+              reencoded = InnerPlaintext.location(
+                sender: f['sender'],
+                sentAt: f['sent_at'],
+                location: LocationBody(
+                  latE7: loc['lat_e7'],
+                  lonE7: loc['lon_e7'],
+                  accuracy: loc['accuracy'],
+                  mode: LocationMode.values[loc['mode']],
+                  minutesLeft: loc['minutes_left'],
+                ),
+              ).encode();
+            } else {
+              final sos = f['sos'] as Map<String, dynamic>;
+              final b = p.sos!;
+              expect(
+                [b.latE7, b.lonE7, b.accuracy, b.active],
+                [
+                  sos['lat_e7'],
+                  sos['lon_e7'],
+                  sos['accuracy'],
+                  sos['state'] == 1,
+                ],
+              );
+              reencoded = InnerPlaintext.sos(
+                sender: f['sender'],
+                sentAt: f['sent_at'],
+                sos: SosBody(
+                  latE7: sos['lat_e7'],
+                  lonE7: sos['lon_e7'],
+                  accuracy: sos['accuracy'],
+                  active: sos['state'] == 1,
+                ),
+                note: f['text'],
+              ).encode();
+            }
           case 'INNER':
             final p = InnerPlaintext.decode(raw);
             expect(

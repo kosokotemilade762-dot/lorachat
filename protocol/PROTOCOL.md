@@ -156,7 +156,9 @@ but a typed body. Byte 8 is the body kind:
 |---|---|---|---|
 | `0xF8` | `REPLY` | `ref_msg_id` (4) + text (0–140 B UTF-8) | A message that quotes the message `ref_msg_id` in the same conversation. |
 | `0xF9` | `REACTION` | `ref_msg_id` (4) + `reaction` (1) | Sets the sender's reaction on `ref_msg_id`. `0` = remove; `1`–`6` = ❤️ 👍 👎 😂 ‼️ ❓. |
-| `0xFA`–`0xFF` | reserved | — | Invalid (ignored). |
+| `0xFA` | `LOCATION` | see §3.6.2 | A shared position: a one-off pin or a live-sharing update (Phase 6c). |
+| `0xFB` | `SOS` | see §3.6.2 | "I need help", with position if known. Only sent in #mesh (Phase 6c). |
+| `0xFC`–`0xFF` | reserved | — | Invalid (ignored). |
 
 - `ref_msg_id` is the `msg_id` of the frame that carried the referenced message. msg_ids are
   random 32-bit values, so a reference is looked up within one conversation only.
@@ -171,6 +173,64 @@ the 140-byte text limit stays the same for replies.
 
 Delivery: REPLY and REACTION travel in ordinary `ROOM_MSG` / `DM` frames with their own new
 `msg_id`. In DMs they are ACKed and retried like any DM (§5.8).
+
+#### 3.6.2 Location and SOS (Phase 6c, DECISIONS #55)
+
+Both bodies carry a position as two signed 32-bit integers in units of 10⁻⁷ degrees
+(about 1 cm), big-endian, two's complement: `lat_e7` = round(latitude × 10⁷),
+`lon_e7` = round(longitude × 10⁷).
+
+**LOCATION** (`0xFA`), exactly **20 bytes**:
+
+| Offset | Size | Field | Notes |
+|---|---|---|---|
+| 0 | 8 | sender `user_id` + `sent_at` | as §3.6 |
+| 8 | 1 | `0xFA` | |
+| 9 | 4 | `lat_e7` | −900 000 000 … 900 000 000 |
+| 13 | 4 | `lon_e7` | −1 800 000 000 … 1 800 000 000 |
+| 17 | 1 | `accuracy` | GPS accuracy in metres, 1–254; 255 = 255 m or worse; 0 = unknown |
+| 18 | 1 | `mode` | 0 = `PIN` (one-off), 1 = `LIVE` (an update of a live share), 2 = `LIVE_END` (the live share stopped; the position is the last one) |
+| 19 | 1 | `minutes_left` | `LIVE`: minutes until the share ends, 1–255. `PIN` and `LIVE_END`: 0 |
+
+Invalid if: not exactly 20 bytes; latitude or longitude out of range; `mode` > 2; `LIVE` with
+`minutes_left` = 0; `PIN` or `LIVE_END` with `minutes_left` ≠ 0.
+
+- A LOCATION can be sent in any room or DM; only that conversation's members can read it.
+  In DMs it is ACKed and retried like any DM (§5.8).
+- Live sharing sends one `LIVE` update every **2 minutes** for up to **60 minutes** (the user
+  can extend it), then one `LIVE_END`. A newer `LIVE` update makes the previous one
+  obsolete, so the sender stops retrying the older one.
+- A receiver shows one bubble per live share: a `LIVE` from a sender whose previous live share in
+  that conversation hasn't ended updates that bubble instead of adding a new one.
+
+**SOS** (`0xFB`), **19 + note** bytes:
+
+| Offset | Size | Field | Notes |
+|---|---|---|---|
+| 0 | 8 | sender `user_id` + `sent_at` | as §3.6 |
+| 8 | 1 | `0xFB` | |
+| 9 | 4 | `lat_e7` | as LOCATION, or `0x7FFFFFFF` = position unknown |
+| 13 | 4 | `lon_e7` | as LOCATION, or `0x7FFFFFFF` = position unknown |
+| 17 | 1 | `accuracy` | as LOCATION |
+| 18 | 1 | `state` | 1 = `ACTIVE` (needs help), 0 = `CANCELLED` (safe now) |
+| 19 | 0–100 | `note` | optional UTF-8 ("twisted ankle by gate C") |
+
+Invalid if: shorter than 19 bytes; the note is longer than 100 bytes or isn't valid UTF-8;
+`state` > 1; exactly one of `lat_e7` / `lon_e7` is `0x7FFFFFFF`; a known position is out of
+range.
+
+- SOS is sent **only in #mesh** (whose key everyone has) with **TTL 7**, so every app within
+  reach can read it.
+- While active, the sender repeats it every **60 seconds** with a new `msg_id` and the latest
+  position. `CANCELLED` is sent twice, 15 seconds apart.
+- Receivers show one SOS per sender: a repeat updates it in place. An SOS always alerts, even
+  when #mesh notifications are off (DECISIONS #57).
+- Anyone can send an SOS under any nickname, as with any #mesh message (§7.5 of PLAN.md).
+
+Size check: LOCATION in a DM payload is 4 + 12 + 20 + 16 = 52 bytes (65-byte frame). The
+largest SOS is 2 + 12 + 119 + 16 = 149 bytes (162-byte frame). Both fit in 187.
+
+Older apps treat `0xFA`/`0xFB` as reserved (invalid) and ignore them, as §3.6.1 intended.
 
 ### 3.7 Associated data (AD) for encryption
 

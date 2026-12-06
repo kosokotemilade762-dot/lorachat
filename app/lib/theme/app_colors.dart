@@ -55,6 +55,30 @@ abstract final class AppColors {
   static const qrBackground = Color(0xFFFFFFFF);
   static const qrModules = Color(0xFF0A0C0F);
 
+  // Map, location, SOS (Phase 6c)
+  /// SOS button, banner and markers: the loudest color in the app.
+  static const sos = Color(0xFFEF4444);
+  static const sosSurface = Color(0xFF4A1111);
+  static const onSos = Color(0xFFFFFFFF);
+
+  /// You on the map/radar, and the accuracy circle around you.
+  static const me = Color(0xFF60A5FA);
+  static const meAccuracy = Color(0x3360A5FA);
+
+  /// Other people: live share (accent), pin (neutral), old (faded).
+  static const markerLive = accent;
+  static const markerPin = Color(0xFFE5E7EB);
+  static const markerStale = Color(0xFF6B7280);
+  static const markerText = Color(0xFF04201D);
+
+  /// Radar rings and the empty map background.
+  static const radarRing = Color(0xFF26303B);
+  static const radarBackground = Color(0xFF0D1116);
+
+  /// Compass arrow on the Find screen; turns [success] when you face the target.
+  static const compassArrow = accent;
+  static const compassDial = Color(0xFF1A2027);
+
   /// Tinted card behind the key-change warning.
   static const warningSurface = Color(0xFF3A2E0B);
   static const transparent = Color(0x00000000);

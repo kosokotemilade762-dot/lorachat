@@ -19,6 +19,8 @@ class DemoTimings {
     this.chatterMin = const Duration(seconds: 18),
     this.chatterJitterMs = 17000,
     this.nodeInfoEvery = const Duration(seconds: 30),
+    this.liveEvery = const Duration(seconds: 15),
+    this.sosEvery = const Duration(seconds: 20),
   });
   final Duration firstBoard;
   final Duration secondBoard;
@@ -29,6 +31,11 @@ class DemoTimings {
   final Duration chatterMin;
   final int chatterJitterMs;
   final Duration nodeInfoEvery;
+
+  /// Demo people's live-location updates and SOS repeats (faster than the
+  /// real 2 min / 60 s so the demo shows movement).
+  final Duration liveEvery;
+  final Duration sosEvery;
 }
 
 /// An in-app stand-in for an ESP32-C3 + E220 board (demo mode, DECISIONS #9).
@@ -40,7 +47,14 @@ class FakeNodeLink extends NodeLink {
     this.timings = const DemoTimings(),
     Random? random,
     super.now,
+    this.demoLocations = false,
   }) : _rng = random ?? Random();
+
+  /// The demo people share locations on their own: Kofi pins one in #mesh
+  /// and Ada shares her live location with you while walking over.
+  /// Off in tests so they control every message.
+  final bool demoLocations;
+  Timer? _sosTimer;
 
   final DemoWorld world;
   final DemoTimings timings;
@@ -156,6 +170,57 @@ class FakeNodeLink extends NodeLink {
     _worldTimers.add(Timer(delay, () => _hear(f)));
   }
 
+  /// Mia sends an SOS in #mesh, repeated until [simulateSosSafe].
+  Future<void> simulateSos() async {
+    if (state != LinkState.connected) return;
+    final mia = world.peers.firstWhere((p) => p.nickname == 'Mia');
+    Future<void> send() async => _hear(await world.sosFrame(mia, active: true));
+    await send();
+    _sosTimer?.cancel();
+    _sosTimer = Timer.periodic(timings.sosEvery, (_) => send());
+    _worldTimers.add(_sosTimer!);
+    notifyListeners(); // the demo control's label changes
+  }
+
+  /// Mia is safe again: her SOS is cancelled.
+  Future<void> simulateSosSafe() async {
+    if (state != LinkState.connected) return;
+    _sosTimer?.cancel();
+    _sosTimer = null;
+    notifyListeners();
+    final mia = world.peers.firstWhere((p) => p.nickname == 'Mia');
+    _hear(await world.sosFrame(mia, active: false));
+  }
+
+  bool get sosRunning => _sosTimer?.isActive ?? false;
+
+  void _startLocations() {
+    final kofi = world.peers.firstWhere((p) => p.nickname == 'Kofi');
+    final ada = world.peers.firstWhere((p) => p.nickname == 'Ada');
+    _worldTimers.add(
+      Timer(const Duration(seconds: 6), () async {
+        _hear(await world.pinFrame(kofi));
+      }),
+    );
+    var step = 0;
+    _worldTimers.add(
+      Timer(const Duration(seconds: 10), () {
+        Future<void> tick(Timer? t) async {
+          final end = step >= DemoWorld.adaWalkSteps;
+          final f = await world.liveFrame(ada, _nodeId, step, end: end);
+          if (f != null) {
+            _hear(f);
+            step++;
+          }
+          if (end) t?.cancel();
+        }
+
+        tick(null);
+        _worldTimers.add(Timer.periodic(timings.liveEvery, tick));
+      }),
+    );
+  }
+
   Future<void> simulateIncoming() async {
     if (state != LinkState.connected) return;
     _hear(await world.chatterFrame());
@@ -220,6 +285,7 @@ class FakeNodeLink extends NodeLink {
       t += 350;
     }
     _scheduleChatter();
+    if (demoLocations) _startLocations();
     _worldTimers.add(
       Timer.periodic(timings.nodeInfoEvery, (_) {
         _batteryMv = max(3300, _batteryMv - 3);

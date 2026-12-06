@@ -15,9 +15,11 @@ import '../../theme/app_motion.dart';
 import '../routes.dart';
 import '../widgets/app_tab_bar.dart';
 import '../widgets/celebration_overlay.dart';
+import '../widgets/sos_banner.dart';
 import '../widgets/status_bar.dart';
 import 'board_screen.dart';
 import 'chats_screen.dart';
+import 'map_screen.dart';
 import 'people_screen.dart';
 import 'settings_screen.dart';
 import 'thread_screen.dart';
@@ -29,8 +31,9 @@ class AppShell extends StatefulWidget {
 
   static const chatsTab = 0;
   static const peopleTab = 1;
-  static const boardTab = 2;
-  static const settingsTab = 3;
+  static const mapTab = 2;
+  static const boardTab = 3;
+  static const settingsTab = 4;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -87,6 +90,9 @@ class _AppShellState extends State<AppShell> {
         if (_notifier?.inForeground ?? true) AppHaptics.incoming();
       case ChatEventKind.reaction:
         if (_notifier?.inForeground ?? true) AppHaptics.reaction();
+      case ChatEventKind.sos:
+        // Always, even in the background: an emergency beats quiet hours.
+        AppHaptics.sos();
       case ChatEventKind.delivered:
         AppHaptics.delivered();
       case ChatEventKind.failed:
@@ -131,6 +137,11 @@ class _AppShellState extends State<AppShell> {
     final tabs = [
       AppTab(label: 'Chats', icon: AppIcons.chats, badge: unread),
       AppTab(label: 'People', icon: AppIcons.people, badge: keyWarning),
+      AppTab(
+        label: 'Map',
+        icon: AppIcons.map,
+        badge: store.activeSos.isNotEmpty,
+      ),
       const AppTab(label: 'Board', icon: AppIcons.board),
       const AppTab(label: 'Settings', icon: AppIcons.settings),
     ];
@@ -139,6 +150,7 @@ class _AppShellState extends State<AppShell> {
         onPairBoard: () => _select(AppShell.boardTab),
       ),
       AppShell.peopleTab => const PeopleScreen(),
+      AppShell.mapTab => const MapScreen(),
       AppShell.boardTab => const BoardScreen(),
       _ => const SettingsScreen(),
     };
@@ -149,6 +161,7 @@ class _AppShellState extends State<AppShell> {
         child: Column(
           children: [
             const StatusBar(),
+            const SosBanner(),
             Expanded(
               child: PageTransitionSwitcher(
                 duration: AppMotion.adaptive(context),

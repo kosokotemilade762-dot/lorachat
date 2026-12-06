@@ -25,12 +25,24 @@ class AppSettings extends ChangeNotifier {
   static const _kIncoming = 'incoming_haptics';
   static const _kNotify = 'notifications';
   static const _kNotifyMesh = 'notifications_mesh';
+  static const _kMapRadar = 'map_radar';
+
+  bool _mapRadar = false;
+
+  /// Map tab shows the radar (no map tiles) instead of the street map.
+  bool get mapRadar => _mapRadar;
+  set mapRadar(bool v) {
+    _mapRadar = v;
+    repo.setSetting(_kMapRadar, '$v');
+    notifyListeners();
+  }
 
   void load(Map<String, String> saved) {
     AppHaptics.enabled = saved[_kHaptics] != 'false';
     AppHaptics.incomingEnabled = saved[_kIncoming] != 'false';
     notifier.enabled = saved[_kNotify] != 'false';
     notifier.meshEnabled = saved[_kNotifyMesh] == 'true';
+    _mapRadar = saved[_kMapRadar] == 'true';
   }
 
   bool get notifications => notifier.enabled;

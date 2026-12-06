@@ -100,6 +100,7 @@ class MessageNotifier with WidgetsBindingObserver {
     final alert = switch (e.kind) {
       ChatEventKind.incoming => _incomingAlert(e),
       ChatEventKind.reaction => _reactionAlert(e),
+      ChatEventKind.sos => _sosAlert(e),
       _ => null,
     };
     if (alert != null) sink.show(alert);
@@ -151,6 +152,24 @@ class MessageNotifier with WidgetsBindingObserver {
       body:
           '$who ${Reactions.verbs[r]} "${_short(m.text)}" ${Reactions.emoji[r]}',
       loud: !_foreground,
+    );
+  }
+
+  /// Someone's SOS: shown even when #mesh notifications are off, and even
+  /// in the open chat, because it's an emergency (DECISIONS #57). Only the
+  /// main notifications switch turns it off.
+  MessageAlert? _sosAlert(ChatEvent e) {
+    final m = e.message;
+    if (m == null || !enabled) return null;
+    final note = m.location?.note ?? '';
+    return MessageAlert(
+      id: notificationId('sos:${m.senderUserId}'),
+      conversationId: e.conversationId,
+      title: '🆘 ${m.senderName} needs help',
+      body: note.isEmpty
+          ? 'Open LoRaChat to find them.'
+          : '"$note" Open LoRaChat to find them.',
+      loud: true,
     );
   }
 

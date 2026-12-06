@@ -12,6 +12,7 @@ import '../../theme/app_sizes.dart';
 import '../conversation_labels.dart';
 import '../routes.dart';
 import '../widgets/composer.dart';
+import 'share_location_sheet.dart';
 import '../widgets/key_change_banner.dart';
 import '../widgets/verified_badge.dart';
 import 'contact_screen.dart';
@@ -220,7 +221,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           showSender: isRoom,
                           animateIn:
                               !m.outgoing && !_initialIds.contains(m.msgId),
-                          onRetry: () => service.retry(conv.id, m.msgId),
+                          // Live shares and SOS keep sending by themselves.
+                          onRetry:
+                              m.location == null ||
+                                  m.location!.kind == LocationKind.pin
+                              ? () => service.retry(conv.id, m.msgId)
+                              : null,
                           hasQuote: m.replyTo != null,
                           quoted: m.replyTo == null
                               ? null
@@ -240,6 +246,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               enabled: link.state == LinkState.connected,
               replyingTo: _replyTo,
               onCancelReply: () => setState(() => _replyTo = null),
+              onLocation: () => showShareLocationSheet(context, conv.id),
               onSend: (t) async {
                 final error = await service.sendText(
                   conv.id,

@@ -9,14 +9,16 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 3 — radio driver + mesh_core + simulator: software done in CI (2026-11-16).** The
-hardware test (`docs/PHASE3.md`, 3 boards in a line) waits until the owner has boards.
+**Phase 6c — map, location sharing, Find compass, SOS: built 2026-12-06, waiting for the
+owner's phone test** (added by the owner, DECISIONS #55–#61). Phase 3's hardware test
+(`docs/PHASE3.md`, 3 boards in a line) waits until the owner has boards.
 Phase 6b passed the owner's iPhone test (2026-11-16).
 
-Order (DECISIONS #9, plus Phase 6b added by the owner 2026-11-16):
+Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
 2. Phase 3 (software done; hardware test pending boards).
-3. Phase 4 next: NimBLE bridge + the app's real BLE link.
+3. Phase 6c (built; phone test pending).
+4. Phase 4 next: NimBLE bridge + the app's real BLE link.
 
 Still pending:
 - The owner's hardware tests for Phases 0, 1 and 3 (no boards yet).
@@ -111,10 +113,13 @@ app/                       Flutter app
   lib/link/                NodeLink (phone <-> board); real BLE arrives in Phase 4
   lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
+  lib/geo/                 GeoPoint / GeoFix, distance + bearing math
+  lib/location/            LocationService (GPS, live share, SOS), PositionSource, HeadingSource
+  lib/map/                 TileStore (offline map tiles), TilePlan (which tiles to save)
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLite / memory)
   lib/notify/              MessageNotifier (local notifications + inline reply)
-  lib/ui/                  screens + widgets (must follow docs/UI_GUIDELINES.md)
+  lib/ui/                  screens + widgets (Map, Find, SOS screens are Phase 6c) (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, test.yml
 tools/                     merge_bin.sh, make_android_keystore.sh

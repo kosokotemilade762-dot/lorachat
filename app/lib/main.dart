@@ -15,6 +15,9 @@ import 'crypto/mesh_cipher.dart';
 import 'demo/demo_world.dart';
 import 'demo/fake_node_link.dart';
 import 'link/node_link.dart';
+import 'location/location_service.dart';
+import 'location/position_source.dart';
+import 'map/tile_store.dart';
 import 'notify/message_notifier.dart';
 import 'notify/notification_sink.dart';
 import 'settings/app_settings.dart';
@@ -33,6 +36,8 @@ class AppServices {
     required this.settings,
     required this.keys,
     required this.notifier,
+    required this.location,
+    required this.tiles,
   });
   final NodeLink link;
   final ChatStore store;
@@ -40,8 +45,11 @@ class AppServices {
   final AppSettings settings;
   final KeyRing keys;
   final MessageNotifier notifier;
+  final LocationService location;
+  final TileStore tiles;
 
   void dispose() {
+    location.dispose();
     notifier.dispose();
     service.dispose();
     link.dispose();
@@ -58,6 +66,9 @@ Future<AppServices> createServices({
   List<Duration> ackWaits = ChatService.defaultAckWaits,
   Random? random,
   NotificationSink? notifications,
+  PositionSource? positions,
+  HeadingSource? headings,
+  TileStore? tiles,
 }) async {
   final secretStore =
       secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
@@ -84,7 +95,8 @@ Future<AppServices> createServices({
   );
 
   // Demo mode only until the BLE link lands (Phase 4).
-  final nodeLink = link ?? FakeNodeLink(world: await DemoWorld.create());
+  final world = link == null ? await DemoWorld.create() : null;
+  final nodeLink = link ?? FakeNodeLink(world: world!, demoLocations: true);
   final service = ChatService(
     link: nodeLink,
     store: store,
@@ -111,8 +123,31 @@ Future<AppServices> createServices({
     service: service,
     notifier: notifier,
   )..load(data.settings);
+  final location = LocationService(
+    service: service,
+    store: store,
+    positions: positions ?? GeolocatorPositionSource(),
+    headings: headings ?? PlatformHeadingSource(),
+    now: nodeLink.now,
+    // Demo mode without GPS: stand in the demo venue (DECISIONS #59).
+    demoPosition: nodeLink.isDemo ? DemoWorld.defaultAnchor : null,
+  );
+  if (world != null) {
+    // The demo people gather around your real position once GPS has one.
+    var anchored = false;
+    location.addListener(() {
+      final f = location.fix;
+      if (anchored || f == null || location.usingDemoPosition) return;
+      anchored = true;
+      world.anchor = f.point;
+    });
+  }
+  // An SOS that was on when the app closed keeps going (DECISIONS #57).
+  unawaited(location.resumeSos());
+  final tileStore = tiles ?? TileStore();
   // Not awaited: the plugin's first call can be slow and the UI shouldn't wait.
   unawaited(notifier.start());
+  unawaited(tileStore.init());
   return AppServices(
     link: nodeLink,
     store: store,
@@ -120,6 +155,8 @@ Future<AppServices> createServices({
     settings: settings,
     keys: keys,
     notifier: notifier,
+    location: location,
+    tiles: tileStore,
   );
 }
 
@@ -131,6 +168,8 @@ Widget buildApp(AppServices s) => MultiProvider(
     Provider<KeyRing>.value(value: s.keys),
     ChangeNotifierProvider<AppSettings>.value(value: s.settings),
     Provider<MessageNotifier>.value(value: s.notifier),
+    ChangeNotifierProvider<LocationService>.value(value: s.location),
+    Provider<TileStore>.value(value: s.tiles),
   ],
   child: const LoRaChatApp(),
 );

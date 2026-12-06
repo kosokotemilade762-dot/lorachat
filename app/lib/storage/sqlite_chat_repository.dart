@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -11,7 +12,7 @@ class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._db);
   final Database _db;
 
-  static const _version = 3;
+  static const _version = 4;
 
   static Future<SqliteChatRepository> open({
     DatabaseFactory? factory,
@@ -41,7 +42,7 @@ class SqliteChatRepository implements ChatRepository {
         conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL,
         text TEXT NOT NULL, outgoing INTEGER NOT NULL, at_ms INTEGER NOT NULL,
         sender_name TEXT NOT NULL, status TEXT NOT NULL, rssi INTEGER,
-        reply_to INTEGER, reactions TEXT,
+        reply_to INTEGER, reactions TEXT, location TEXT,
         PRIMARY KEY(conversation_id, sender_user_id, msg_id))''');
     await db.execute(
       'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
@@ -68,6 +69,10 @@ class SqliteChatRepository implements ChatRepository {
       // v3 (Phase 6b): replies and reactions.
       await db.execute('ALTER TABLE messages ADD COLUMN reply_to INTEGER');
       await db.execute('ALTER TABLE messages ADD COLUMN reactions TEXT');
+    }
+    if (from < 4) {
+      // v4 (Phase 6c): shared locations and SOS, as JSON.
+      await db.execute('ALTER TABLE messages ADD COLUMN location TEXT');
     }
   }
 
@@ -148,7 +153,19 @@ class SqliteChatRepository implements ChatRepository {
     rssi: r['rssi'] as int?,
     replyTo: r['reply_to'] as int?,
     reactions: _decodeReactions(r['reactions'] as String?),
+    location: _decodeLocation(r['location'] as String?),
   );
+
+  static SharedLocation? _decodeLocation(String? s) {
+    if (s == null || s.isEmpty) return null;
+    try {
+      return SharedLocation.fromJson(
+        (jsonDecode(s) as Map).cast<String, Object?>(),
+      );
+    } catch (_) {
+      return null; // unreadable: show the message without its location
+    }
+  }
 
   @override
   Future<void> upsertConversation(Conversation c) =>
@@ -183,6 +200,9 @@ class SqliteChatRepository implements ChatRepository {
         'rssi': m.rssi,
         'reply_to': m.replyTo,
         'reactions': _encodeReactions(m.reactions),
+        'location': m.location == null
+            ? null
+            : jsonEncode(m.location!.toJson()),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override

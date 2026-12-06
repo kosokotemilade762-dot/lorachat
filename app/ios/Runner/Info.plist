@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>LoRaChat connects to your LoRa board over Bluetooth.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>LoRaChat uses your location to show you on the map, point you towards friends, and include it when you share your location or send an SOS. It only leaves the phone when you share it.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>LoRaChat uses the camera to scan verification QR codes.</string>
 	<key>UIApplicationSceneManifest</key>

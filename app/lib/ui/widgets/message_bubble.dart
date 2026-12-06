@@ -9,6 +9,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import 'delivery_status_indicator.dart';
+import 'location_bubble.dart';
 import 'message_extras.dart';
 
 /// One chat bubble. Outgoing bubbles reflect [DeliveryStatus] (UI_GUIDELINES.md §1):
@@ -89,7 +90,8 @@ class _MessageBubbleState extends State<MessageBubble>
     final m = widget.message;
     Widget bubble = m.outgoing ? _outgoing(context) : _incoming(context);
     if (widget.onLongPress != null) {
-      final inner = bubble; // the closure below must not capture `bubble` itself
+      final inner =
+          bubble; // the closure below must not capture `bubble` itself
       bubble = Builder(
         builder: (bubbleContext) => GestureDetector(
           onLongPress: () {
@@ -168,10 +170,13 @@ class _MessageBubbleState extends State<MessageBubble>
             ),
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted, onOutgoing: false),
-          Text(
-            m.text,
-            style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),
-          ),
+          if (m.location != null)
+            LocationBubbleContent(message: m)
+          else
+            Text(
+              m.text,
+              style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),
+            ),
           const SizedBox(height: 4),
           Text(
             m.rssi == null
@@ -209,10 +214,13 @@ class _MessageBubbleState extends State<MessageBubble>
         children: [
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted, onOutgoing: true),
-          Text(
-            m.text,
-            style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),
-          ),
+          if (m.location != null)
+            LocationBubbleContent(message: m)
+          else
+            Text(
+              m.text,
+              style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),
+            ),
           const SizedBox(height: 4),
           Row(
             mainAxisSize: MainAxisSize.min,

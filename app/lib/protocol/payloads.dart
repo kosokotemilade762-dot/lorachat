@@ -177,12 +177,85 @@ class PingPayload {
 const int innerKindReply = 0xF8;
 const int innerKindReaction = 0xF9;
 
+const int innerKindLocation = 0xFA;
+const int innerKindSos = 0xFB;
+
 /// Reactions 1–6 (PROTOCOL.md §3.6.1); 0 removes your reaction.
 const int maxReaction = 6;
 
+/// Position limits in 1e-7 degrees, and the SOS "position unknown" marker
+/// (PROTOCOL.md §3.6.2).
+const int maxLatE7 = 900000000;
+const int maxLonE7 = 1800000000;
+const int positionUnknownE7 = 0x7FFFFFFF;
+const int maxSosNoteBytes = 100;
+const int locationBodyLength = 20;
+const int sosHeaderLength = 19;
+
+/// LOCATION `mode` byte.
+enum LocationMode { pin, live, liveEnd }
+
+/// A LOCATION body (PROTOCOL.md §3.6.2).
+class LocationBody {
+  const LocationBody({
+    required this.latE7,
+    required this.lonE7,
+    this.accuracy = 0,
+    this.mode = LocationMode.pin,
+    this.minutesLeft = 0,
+  });
+  final int latE7;
+  final int lonE7;
+
+  /// Metres, 1–254; 255 = 255 m or worse; 0 = unknown.
+  final int accuracy;
+  final LocationMode mode;
+
+  /// LIVE: minutes until the share ends (1–255). Otherwise 0.
+  final int minutesLeft;
+
+  void _check() {
+    _checkPosition(latE7, lonE7);
+    if (accuracy < 0 || accuracy > 255) _bad('accuracy $accuracy');
+    final live = mode == LocationMode.live;
+    if (minutesLeft < 0 || minutesLeft > 255) _bad('minutes $minutesLeft');
+    if (live && minutesLeft == 0) _bad('live share with 0 minutes left');
+    if (!live && minutesLeft != 0) _bad('minutes on a non-live location');
+  }
+}
+
+/// An SOS body (PROTOCOL.md §3.6.2). The note travels as [InnerPlaintext.text].
+class SosBody {
+  const SosBody({
+    this.latE7,
+    this.lonE7,
+    this.accuracy = 0,
+    this.active = true,
+  });
+
+  /// Null when the sender's position is unknown (no GPS fix yet).
+  final int? latE7;
+  final int? lonE7;
+  final int accuracy;
+
+  /// True = needs help; false = cancelled ("I'm safe").
+  final bool active;
+
+  bool get hasPosition => latE7 != null;
+}
+
+void _checkPosition(int latE7, int lonE7) {
+  if (latE7 < -maxLatE7 || latE7 > maxLatE7) _bad('latitude $latE7');
+  if (lonE7 < -maxLonE7 || lonE7 > maxLonE7) _bad('longitude $lonE7');
+}
+
+int _readI32(Uint8List b, int o) => readU32(b, o).toSigned(32);
+void _writeI32(BytesBuilder out, int v) => writeU32(out, v & 0xFFFFFFFF);
+
 /// Plaintext inside ROOM_MSG / DM ciphertext (PROTOCOL.md §3.6).
-/// Exactly one of: plain text, a reply ([replyTo] + text), or a reaction
-/// ([reactsTo] + [reaction], empty text).
+/// Exactly one of: plain text, a reply ([replyTo] + text), a reaction
+/// ([reactsTo] + [reaction], empty text), a [location] (empty text), or an
+/// [sos] (its note in [text]).
 class InnerPlaintext {
   InnerPlaintext({
     required this.sender,
@@ -190,7 +263,9 @@ class InnerPlaintext {
     this.text = '',
     this.replyTo,
   }) : reactsTo = null,
-       reaction = null;
+       reaction = null,
+       location = null,
+       sos = null;
 
   InnerPlaintext.reaction({
     required this.sender,
@@ -198,7 +273,37 @@ class InnerPlaintext {
     required int this.reactsTo,
     required int this.reaction,
   }) : text = '',
-       replyTo = null;
+       replyTo = null,
+       location = null,
+       sos = null;
+
+  InnerPlaintext.location({
+    required this.sender,
+    required this.sentAt,
+    required LocationBody this.location,
+  }) : text = '',
+       replyTo = null,
+       reactsTo = null,
+       reaction = null,
+       sos = null;
+
+  /// [note] is optional free text (0–100 bytes).
+  InnerPlaintext.sos({
+    required this.sender,
+    required this.sentAt,
+    required SosBody this.sos,
+    String note = '',
+  }) : text = note,
+       replyTo = null,
+       reactsTo = null,
+       reaction = null,
+       location = null;
+
+  /// LOCATION body (PROTOCOL.md §3.6.2).
+  final LocationBody? location;
+
+  /// SOS body; the note is [text].
+  final SosBody? sos;
 
   final int sender; // user_id
   final int sentAt; // unix seconds
@@ -226,6 +331,43 @@ class InnerPlaintext {
         sentAt: sentAt,
         reactsTo: readU32(b, 9),
         reaction: b[13],
+      );
+    }
+    if (kind == innerKindLocation) {
+      if (b.length != locationBodyLength) _bad('location length ${b.length}');
+      if (b[18] > LocationMode.values.length - 1) _bad('mode ${b[18]}');
+      final body = LocationBody(
+        latE7: _readI32(b, 9),
+        lonE7: _readI32(b, 13),
+        accuracy: b[17],
+        mode: LocationMode.values[b[18]],
+        minutesLeft: b[19],
+      ).._check();
+      return InnerPlaintext.location(
+        sender: sender,
+        sentAt: sentAt,
+        location: body,
+      );
+    }
+    if (kind == innerKindSos) {
+      if (b.length < sosHeaderLength) _bad('sos length ${b.length}');
+      if (b.length - sosHeaderLength > maxSosNoteBytes) _bad('sos note');
+      if (b[18] > 1) _bad('sos state ${b[18]}');
+      final lat = _readI32(b, 9);
+      final lon = _readI32(b, 13);
+      final unknown = lat == positionUnknownE7;
+      if (unknown != (lon == positionUnknownE7)) _bad('half-unknown position');
+      if (!unknown) _checkPosition(lat, lon);
+      return InnerPlaintext.sos(
+        sender: sender,
+        sentAt: sentAt,
+        sos: SosBody(
+          latE7: unknown ? null : lat,
+          lonE7: unknown ? null : lon,
+          accuracy: b[17],
+          active: b[18] == 1,
+        ),
+        note: _utf8Strict(b.sublist(sosHeaderLength)),
       );
     }
     int? replyTo;
@@ -257,6 +399,36 @@ class InnerPlaintext {
       out.addByte(innerKindReaction);
       writeU32(out, reactsTo!);
       out.addByte(reaction!);
+      return out.toBytes();
+    }
+    final loc = location;
+    if (loc != null) {
+      loc._check();
+      out.addByte(innerKindLocation);
+      _writeI32(out, loc.latE7);
+      _writeI32(out, loc.lonE7);
+      out
+        ..addByte(loc.accuracy)
+        ..addByte(loc.mode.index)
+        ..addByte(loc.minutesLeft);
+      return out.toBytes();
+    }
+    final sosBody = sos;
+    if (sosBody != null) {
+      if ((sosBody.latE7 == null) != (sosBody.lonE7 == null)) {
+        _bad('half-unknown position');
+      }
+      if (sosBody.hasPosition) _checkPosition(sosBody.latE7!, sosBody.lonE7!);
+      if (sosBody.accuracy < 0 || sosBody.accuracy > 255) _bad('accuracy');
+      final note = utf8.encode(text);
+      if (note.length > maxSosNoteBytes) _bad('sos note too long');
+      out.addByte(innerKindSos);
+      _writeI32(out, sosBody.latE7 ?? positionUnknownE7);
+      _writeI32(out, sosBody.lonE7 ?? positionUnknownE7);
+      out
+        ..addByte(sosBody.accuracy)
+        ..addByte(sosBody.active ? 1 : 0)
+        ..add(note);
       return out.toBytes();
     }
     final t = utf8.encode(text);

@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../geo/geo.dart';
+
 /// Outgoing message lifecycle (UI_GUIDELINES.md §1, PLAN.md §8).
 /// Room messages end at [transmitted]; only DMs reach [delivered] (DECISIONS #18).
 enum DeliveryStatus { queued, transmitted, delivered, failed }
@@ -64,6 +66,7 @@ class ChatMessage {
     this.rssi,
     this.replyTo,
     Map<int, int>? reactions,
+    this.location,
   }) : reactions = reactions ?? {};
   final int msgId;
   final String text;
@@ -80,6 +83,10 @@ class ChatMessage {
   /// Reactions on this message: user id -> reaction 1–6 (one per person).
   final Map<int, int> reactions;
 
+  /// Set for location pins, live shares and SOS (PROTOCOL.md §3.6.2).
+  /// Live shares and SOS update this object in place.
+  final SharedLocation? location;
+
   ChatMessage copy() => ChatMessage(
     msgId: msgId,
     text: text,
@@ -91,7 +98,114 @@ class ChatMessage {
     rssi: rssi,
     replyTo: replyTo,
     reactions: Map.of(reactions),
+    location: location?.copy(),
   );
+}
+
+enum LocationKind { pin, live, sos }
+
+/// A position someone shared in a conversation (PROTOCOL.md §3.6.2).
+class SharedLocation {
+  SharedLocation({
+    required this.kind,
+    required this.updatedAt,
+    this.point,
+    this.accuracyM = 0,
+    this.ended = false,
+    this.liveUntil,
+    this.note = '',
+  });
+
+  final LocationKind kind;
+
+  /// Null only for an SOS sent before the phone had a GPS fix.
+  GeoPoint? point;
+
+  /// GPS accuracy in metres (0 = unknown).
+  int accuracyM;
+
+  /// Live share stopped, or SOS cancelled ("I'm safe").
+  bool ended;
+
+  /// Live shares: when the sender said it ends.
+  DateTime? liveUntil;
+
+  /// When the last update arrived (or was sent).
+  DateTime updatedAt;
+
+  /// SOS only: the sender's optional note.
+  String note;
+
+  /// A live share that's still running, or an SOS that hasn't been cancelled.
+  bool isActive(DateTime now) => switch (kind) {
+    LocationKind.pin => false,
+    LocationKind.live => !ended && (liveUntil?.isAfter(now) ?? false),
+    LocationKind.sos => !ended,
+  };
+
+  SharedLocation copy() => SharedLocation(
+    kind: kind,
+    updatedAt: updatedAt,
+    point: point,
+    accuracyM: accuracyM,
+    ended: ended,
+    liveUntil: liveUntil,
+    note: note,
+  );
+
+  Map<String, Object?> toJson() => {
+    'k': kind.name,
+    'u': updatedAt.millisecondsSinceEpoch,
+    if (point != null) 'la': point!.lat,
+    if (point != null) 'lo': point!.lon,
+    'a': accuracyM,
+    'e': ended,
+    if (liveUntil != null) 'lu': liveUntil!.millisecondsSinceEpoch,
+    if (note.isNotEmpty) 'n': note,
+  };
+
+  static SharedLocation? fromJson(Map<String, Object?> j) {
+    final kind = LocationKind.values.asNameMap()[j['k']];
+    if (kind == null) return null;
+    final la = j['la'] as num?;
+    final lo = j['lo'] as num?;
+    final lu = j['lu'] as int?;
+    return SharedLocation(
+      kind: kind,
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(j['u'] as int? ?? 0),
+      point: la == null || lo == null
+          ? null
+          : GeoPoint(la.toDouble(), lo.toDouble()),
+      accuracyM: j['a'] as int? ?? 0,
+      ended: j['e'] == true,
+      liveUntil: lu == null ? null : DateTime.fromMillisecondsSinceEpoch(lu),
+      note: j['n'] as String? ?? '',
+    );
+  }
+
+  /// The text stored with the message (chat list preview, notifications).
+  static String previewText(LocationKind kind) => switch (kind) {
+    LocationKind.pin => '📍 Location',
+    LocationKind.live => '📍 Live location',
+    LocationKind.sos => '🆘 SOS',
+  };
+}
+
+/// Where someone was last seen on the map, from any conversation.
+class PersonLocation {
+  const PersonLocation({
+    required this.userId,
+    required this.name,
+    required this.conversationId,
+    required this.message,
+  });
+  final int userId;
+  final String name;
+
+  /// Where it was shared (to open the chat from the map).
+  final String conversationId;
+  final ChatMessage message;
+  SharedLocation get location => message.location!;
 }
 
 /// The six fixed reactions (PROTOCOL.md §3.6.1). Index 0 is "none".

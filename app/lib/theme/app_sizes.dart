@@ -19,4 +19,11 @@ abstract final class AppSizes {
   static const mascot = 132.0;
   static const signalBarWidth = 4.0;
   static const signalBarMaxHeight = 16.0;
+
+  // Map, location, SOS (Phase 6c)
+  static const sosButton = 84.0;
+  static const mapMarker = 40.0;
+  static const meDot = 18.0;
+  static const compass = 260.0;
+  static const mapZoom = 16.0;
 }
