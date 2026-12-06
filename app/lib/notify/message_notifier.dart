@@ -17,6 +17,8 @@ class MessageAlert {
     required this.title,
     required this.body,
     required this.loud,
+    this.sosMsgId,
+    this.refresh = false,
   });
 
   /// One notification per conversation: a newer message replaces the older one.
@@ -28,6 +30,13 @@ class MessageAlert {
   /// False while the app is open: the in-app haptic already played, so the
   /// banner shows without its own sound or vibration.
   final bool loud;
+
+  /// Set for someone's SOS: the SOS bubble's msg id. The alert keeps ringing
+  /// until it's acknowledged or cancelled (DECISIONS #67).
+  final int? sosMsgId;
+
+  /// An SOS alert that's already showing, sent again to keep it going.
+  final bool refresh;
 }
 
 /// Turns incoming messages and reactions into local notifications, and
@@ -63,6 +72,7 @@ class MessageNotifier with WidgetsBindingObserver {
 
   Future<void> start() async {
     _events = store.events.listen(_onEvent);
+    store.addListener(_syncSos);
     WidgetsBinding.instance.addObserver(this);
     _foreground =
         WidgetsBinding.instance.lifecycleState == null ||
@@ -83,6 +93,8 @@ class MessageNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    // Open: the full-screen alert takes over. Closed: the notification does.
+    _syncSos();
   }
 
   /// Called by the UI once it can navigate (the app may have been launched
@@ -100,7 +112,6 @@ class MessageNotifier with WidgetsBindingObserver {
     final alert = switch (e.kind) {
       ChatEventKind.incoming => _incomingAlert(e),
       ChatEventKind.reaction => _reactionAlert(e),
-      ChatEventKind.sos => _sosAlert(e),
       _ => null,
     };
     if (alert != null) sink.show(alert);
@@ -155,22 +166,53 @@ class MessageNotifier with WidgetsBindingObserver {
     );
   }
 
-  /// Someone's SOS: shown even when #mesh notifications are off, and even
-  /// in the open chat, because it's an emergency (DECISIONS #57). Only the
-  /// main notifications switch turns it off.
-  MessageAlert? _sosAlert(ChatEvent e) {
-    final m = e.message;
-    if (m == null || !enabled) return null;
-    final note = m.location?.note ?? '';
-    return MessageAlert(
-      id: notificationId('sos:${m.senderUserId}'),
-      conversationId: e.conversationId,
-      title: '🆘 ${m.senderName} needs help',
-      body: note.isEmpty
-          ? 'Open LoRaChat to find them.'
-          : '"$note" Open LoRaChat to find them.',
-      loud: true,
-    );
+  // ------------------------------------------------------------------ SOS
+
+  /// SOS notification id -> when it was last posted.
+  final Map<int, DateTime> _sosShown = {};
+
+  /// While an SOS keeps arriving, its alert is re-posted this often (iOS
+  /// schedules its repeats ahead; Android keeps ringing by itself).
+  static const sosRefresh = Duration(seconds: 60);
+
+  static int sosNotificationId(int msgId) => notificationId('sos:$msgId');
+
+  /// Someone's SOS you haven't acknowledged rings until you tap "I see it" or
+  /// they cancel (DECISIONS #67). With the app open the full-screen alert
+  /// does that, so the notification is only used in the background. Shown
+  /// even when #mesh notifications are off; only the main switch turns it off.
+  void _syncSos() {
+    final want = <int, PersonLocation>{};
+    if (enabled && !_foreground) {
+      for (final p in store.unacknowledgedSos) {
+        want[sosNotificationId(p.message.msgId)] = p;
+      }
+    }
+    for (final id in _sosShown.keys.toList()) {
+      if (want.containsKey(id)) continue;
+      _sosShown.remove(id);
+      sink.cancel(id);
+    }
+    final now = DateTime.now();
+    want.forEach((id, p) {
+      final last = _sosShown[id];
+      if (last != null && now.difference(last) < sosRefresh) return;
+      _sosShown[id] = now;
+      final note = p.location.note;
+      sink.show(
+        MessageAlert(
+          id: id,
+          conversationId: p.conversationId,
+          title: '🆘 ${p.name} needs help',
+          body:
+              '${note.isEmpty ? '' : '"$note" '}'
+              'Tap to find them, or "I see it" to stop the alarm.',
+          loud: true,
+          sosMsgId: p.message.msgId,
+          refresh: last != null,
+        ),
+      );
+    });
   }
 
   static String _short(String t) =>
@@ -189,6 +231,15 @@ class MessageNotifier with WidgetsBindingObserver {
 
   /// A tap on a notification, or a reply typed into one.
   Future<void> handleResponse(NotificationTap t) async {
+    final sos = t.sosMsgId;
+    if (sos != null) {
+      // "I see it" stops the alarm. A tap on the alert just opens the app,
+      // where the full-screen SOS alert is waiting.
+      if (t.action == PluginNotificationSink.sosAckAction) {
+        store.acknowledgeSos(sos);
+      }
+      return;
+    }
     final convId = t.conversationId;
     if (convId == null || store.conversation(convId) == null) return;
     final reply = t.replyText?.trim();
@@ -220,6 +271,7 @@ class MessageNotifier with WidgetsBindingObserver {
 
   void dispose() {
     _events?.cancel();
+    store.removeListener(_syncSos);
     WidgetsBinding.instance.removeObserver(this);
     _port?.close();
   }

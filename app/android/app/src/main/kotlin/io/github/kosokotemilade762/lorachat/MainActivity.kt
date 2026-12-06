@@ -1,11 +1,15 @@
 package io.github.kosokotemilade762.lorachat
 
 import android.content.Context
+import android.content.Intent
 import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -15,6 +19,46 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/heading")
             .setStreamHandler(HeadingStreamHandler(applicationContext))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        wakeForSos(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        wakeForSos(intent)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        showOverLockScreen(false)
+    }
+
+    /**
+     * Someone's SOS (DECISIONS #67): its full-screen notification opens the
+     * app, which then shows over the lock screen and turns the screen on.
+     * Only for SOS, and only until the app leaves the screen, so your chats
+     * are never shown over the lock screen otherwise.
+     */
+    private fun wakeForSos(intent: Intent?) {
+        val payload = intent?.getStringExtra("payload") ?: return
+        if (intent.action == "SELECT_NOTIFICATION" && payload.startsWith("sos:")) {
+            showOverLockScreen(true)
+        }
+    }
+
+    private fun showOverLockScreen(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
+        }
     }
 }
 

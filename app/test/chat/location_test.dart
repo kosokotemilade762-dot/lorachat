@@ -201,6 +201,45 @@ void main() {
     });
   });
 
+  test('"I see it" stops the alarm; the banner stays; repeats stay quiet', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity)..connect(fake);
+      h.link.simulateSos();
+      fake.elapse(const Duration(seconds: 1));
+      final msgId = h.store.activeSos.single.message.msgId;
+      expect(h.store.unacknowledgedSos, hasLength(1));
+
+      h.store.acknowledgeSos(msgId);
+      expect(h.store.unacknowledgedSos, isEmpty);
+      expect(h.store.activeSos, hasLength(1)); // still findable
+      expect(h.store.isSosAcknowledged(msgId), isTrue);
+
+      h.link.simulateSos(); // a repeat of the same SOS
+      fake.elapse(const Duration(seconds: 1));
+      expect(h.store.unacknowledgedSos, isEmpty);
+
+      // Hiding the banner also counts as seeing it.
+      h.link.simulateSosSafe();
+      fake.elapse(const Duration(seconds: 1));
+      h.link.simulateSos(); // a new SOS from Mia
+      fake.elapse(const Duration(seconds: 1));
+      final next = h.store.activeSos.single.message.msgId;
+      expect(next, isNot(msgId));
+      expect(h.store.unacknowledgedSos, hasLength(1));
+      h.store.dismissSos(next);
+      expect(h.store.unacknowledgedSos, isEmpty);
+    });
+  });
+
+  test('acknowledged SOS are remembered across restarts', () async {
+    final repo = MemoryChatRepository();
+    const me = LocalUser(userId: 1, nickname: 'You');
+    ChatStore(me: me, repo: repo).acknowledgeSos(4242);
+    await Future<void>.delayed(Duration.zero);
+    final b = ChatStore(me: me, repo: repo)..hydrate(await repo.load());
+    expect(b.isSosAcknowledged(4242), isTrue);
+  });
+
   test('SOS inside a password room is ignored', () {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity)..connect(fake);

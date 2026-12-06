@@ -13,6 +13,10 @@
     <!-- Phase 6c: GPS for the map, Find compass, location sharing and SOS. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Someone's SOS: full-screen alert over the lock screen, and vibration
+         until it's acknowledged (DECISIONS #67). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"

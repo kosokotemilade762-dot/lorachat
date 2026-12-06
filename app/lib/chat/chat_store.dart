@@ -101,6 +101,10 @@ class ChatStore extends ChangeNotifier {
       }
       _conversations[c.id] = c;
     }
+    for (final v in (data.settings[_kSosAcked] ?? '').split(',')) {
+      final id = int.tryParse(v);
+      if (id != null) _ackedSos.add(id);
+    }
     notifyListeners();
   }
 
@@ -418,9 +422,42 @@ class ChatStore extends ChangeNotifier {
   final Set<int> _dismissedSos = {};
 
   /// Hides an SOS banner without waiting for the sender to cancel.
+  /// Hiding it also counts as having seen it (stops the alarm).
   void dismissSos(int msgId) {
-    if (_dismissedSos.add(msgId)) notifyListeners();
+    final hid = _dismissedSos.add(msgId);
+    final acked = _ack(msgId);
+    if (hid || acked) notifyListeners();
   }
+
+  /// SOS bubbles (msg ids) you tapped "I see it" on. Until then the SOS
+  /// takes over the screen and buzzes (DECISIONS #67). Kept across restarts
+  /// so a repeat of an SOS you already saw doesn't alarm again.
+  final Set<int> _ackedSos = {};
+  static const _kSosAcked = 'sos_acked';
+  static const _maxAckedSos = 50;
+
+  /// Stops the alarm for this SOS; its banner stays so you can find them.
+  void acknowledgeSos(int msgId) {
+    if (_ack(msgId)) notifyListeners();
+  }
+
+  bool isSosAcknowledged(int msgId) => _ackedSos.contains(msgId);
+
+  bool _ack(int msgId) {
+    if (!_ackedSos.add(msgId)) return false;
+    while (_ackedSos.length > _maxAckedSos) {
+      _ackedSos.remove(_ackedSos.first);
+    }
+    final v = _ackedSos.join(',');
+    _persist(() => repo.setSetting(_kSosAcked, v));
+    return true;
+  }
+
+  /// Active SOS from other people that you haven't acknowledged yet:
+  /// these keep the alarm going. Newest first.
+  List<PersonLocation> get unacknowledgedSos => activeSos
+      .where((p) => !_ackedSos.contains(p.message.msgId))
+      .toList();
 
   /// Distance helper for widgets that have a position for "me".
   static double? distanceTo(GeoPoint? me, PersonLocation p) =>

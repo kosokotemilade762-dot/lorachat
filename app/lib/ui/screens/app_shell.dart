@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
 
 import '../../app.dart';
@@ -15,10 +16,12 @@ import '../../theme/app_motion.dart';
 import '../routes.dart';
 import '../widgets/app_tab_bar.dart';
 import '../widgets/celebration_overlay.dart';
+import '../widgets/sos_alert.dart';
 import '../widgets/sos_banner.dart';
 import '../widgets/status_bar.dart';
 import 'board_screen.dart';
 import 'chats_screen.dart';
+import 'find_screen.dart';
 import 'map_screen.dart';
 import 'people_screen.dart';
 import 'settings_screen.dart';
@@ -46,11 +49,19 @@ class _AppShellState extends State<AppShell> {
   NodeLink? _link;
   LinkState _lastLinkState = LinkState.idle;
   MessageNotifier? _notifier;
+  ChatStore? _store;
+  OverlayEntry? _sosAlert;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _events ??= context.read<ChatStore>().events.listen(_onChatEvent);
+    if (_store == null) {
+      _store = context.read<ChatStore>()..addListener(_onStoreChanged);
+      // An SOS may already be waiting (e.g. the app was opened from its
+      // notification).
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncSosAlert());
+    }
     if (_notifier == null) {
       _notifier = context.read<MessageNotifier>();
       // After onboarding, so the permission prompt has some context.
@@ -67,6 +78,9 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    _store?.removeListener(_onStoreChanged);
+    _sosAlert?.remove();
+    _sosAlert = null;
     _events?.cancel();
     _notifier?.onOpen = null;
     _endCelebration();
@@ -91,8 +105,9 @@ class _AppShellState extends State<AppShell> {
       case ChatEventKind.reaction:
         if (_notifier?.inForeground ?? true) AppHaptics.reaction();
       case ChatEventKind.sos:
-        // Always, even in the background: an emergency beats quiet hours.
-        AppHaptics.sos();
+        // The full-screen SOS alert buzzes (and the notification, in the
+        // background): see _syncSosAlert.
+        break;
       case ChatEventKind.delivered:
         AppHaptics.delivered();
       case ChatEventKind.failed:
@@ -101,6 +116,38 @@ class _AppShellState extends State<AppShell> {
       case ChatEventKind.firstSuccess:
         _celebrate();
     }
+  }
+
+  void _onStoreChanged() {
+    // Never insert an overlay in the middle of a build.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncSosAlert());
+    } else {
+      _syncSosAlert();
+    }
+  }
+
+  /// Someone's SOS you haven't acknowledged takes over the screen, above any
+  /// open screen, and buzzes until you tap "I see it" (DECISIONS #67).
+  void _syncSosAlert() {
+    final store = _store;
+    if (!mounted || store == null) return;
+    final want = store.unacknowledgedSos.isNotEmpty;
+    if (want && _sosAlert == null) {
+      final entry = OverlayEntry(
+        builder: (_) => Positioned.fill(child: SosAlert(onFind: _findFromAlert)),
+      );
+      _sosAlert = entry;
+      Overlay.of(context, rootOverlay: true).insert(entry);
+    } else if (!want && _sosAlert != null) {
+      _sosAlert!.remove();
+      _sosAlert = null;
+    }
+  }
+
+  void _findFromAlert(int userId) {
+    if (mounted) openFind(context, userId);
   }
 
   /// Shown in the root overlay so it appears above any open chat thread.

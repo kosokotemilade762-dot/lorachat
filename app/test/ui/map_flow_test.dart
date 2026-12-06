@@ -12,6 +12,7 @@ import 'package:lorachat/main.dart';
 import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
+import 'package:lorachat/theme/app_haptics.dart';
 
 import '../chat/location_test.dart' show FakePositions, here, fixAt;
 import 'app_flow_test.dart' show settle;
@@ -68,10 +69,27 @@ void main() {
     positions.emit(fixAt(here));
     await tester.pump();
 
-    // Mia (95 m west-ish) sends an SOS: a red banner on every tab.
+    // Mia (95 m west-ish) sends an SOS: it takes over the screen and buzzes
+    // until we tap "I see it" (DECISIONS #67).
     await link.simulateSos();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400)); // banner grows in
+    expect(find.text('I see it'), findsOneWidget);
+    expect(find.text('Find them'), findsOneWidget);
+    expect(find.textContaining('of you'), findsOneWidget); // distance + direction
+    expect(AppHaptics.sosAlarmRunning, isTrue);
+    await tester.tap(find.text('I see it'));
+    await tester.pump();
+    expect(find.text('I see it'), findsNothing);
+    expect(AppHaptics.sosAlarmRunning, isFalse);
+    expect(
+      services.store.isSosAcknowledged(
+        services.store.activeSos.single.message.msgId,
+      ),
+      isTrue,
+    );
+
+    // The red banner stays on every tab so we can still find her.
     expect(find.text('Mia needs help'), findsOneWidget);
     expect(find.textContaining('W'), findsWidgets);
 
