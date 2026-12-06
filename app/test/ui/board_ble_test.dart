@@ -91,7 +91,11 @@ void main() {
     expect(find.text('Rename'), findsOneWidget);
     expect(link.nodeName?.name, "Zoë's board");
     expect(link.nodeName?.owner, services.store.me.userId);
-    await tester.pump(const Duration(seconds: 5)); // snackbar goes away
+    // Let the snackbar time out and slide away.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SnackBar), findsNothing);
 
     // Radio test: ping, and every demo board in range answers.
     await tester.ensureVisible(find.textContaining('Radio test'));
