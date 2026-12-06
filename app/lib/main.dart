@@ -73,6 +73,7 @@ Future<AppServices> createServices({
   PositionSource? positions,
   HeadingSource? headings,
   TileStore? tiles,
+  bool removeOldDemoData = false,
 }) async {
   final secretStore =
       secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
@@ -125,7 +126,7 @@ Future<AppServices> createServices({
     random: random,
   );
   await service.ensureMeshRoom();
-  if (link == null && !kIsWeb) {
+  if (removeOldDemoData && !kIsWeb) {
     await _removeOldDemoData(store, service, chatRepo, data.settings);
   }
 
@@ -223,7 +224,7 @@ Future<void> main() async {
   // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
   runApp(const ColoredBox(color: AppColors.background));
   await AppHaptics.init();
-  final services = await createServices();
+  final services = await createServices(removeOldDemoData: true);
   // Back in the foreground: re-announce, so people who joined while the app
   // was in the background can find us (DECISIONS #68). The binding holds the
   // listener, so it lives as long as the app.
