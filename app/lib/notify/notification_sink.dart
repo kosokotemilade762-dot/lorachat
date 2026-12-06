@@ -24,7 +24,7 @@ class NotificationTap {
   /// The action button used, if any (e.g. [PluginNotificationSink.sosAckAction]).
   final String? action;
 
-  /// Payload of an SOS notification: "sos:<msg id>".
+  /// Payload of an SOS notification: `sos:<msg id>`.
   static const sosPrefix = 'sos:';
 
   Map<String, String?> toMap() => {
