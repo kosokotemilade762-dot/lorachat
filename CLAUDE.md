@@ -9,23 +9,21 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
-**Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware
-test** (`docs/PHASE4.md`, 2 boards + 2 phones). Phase 6c (map, location, Find, SOS) was built
-just before it and is tested at the same time, now over real radios (PHASE4.md test 9).
-The owner reports the boards work (2026-12-06).
-Also built on 2026-12-06 at the owner's request, tested in the same session (PHASE4.md
-tests 11–16): listen-before-talk on (#53), encrypted database (SQLCipher, #65), and the
-location privacy + weak-signal changes (#66).
+**Phase 7 — robustness: built 2026-12-06** (auto-reconnect #72, Android background service
+#73, store-and-forward #70, passkey lock + board settings #71). The owner tests Phases 4 and 7
+together (`docs/PHASE4.md` + `docs/PHASE7.md`, 2 boards + 2 phones).
+Phase 6c (map, location, Find, SOS) is tested in the same session (PHASE4.md test 9).
 
 Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
 2. Phase 3 (software done; the 3-board relay test in `docs/PHASE3.md` is still worth running).
-3. Phase 6c and Phase 4 (built; owner's test pending).
-4. Phase 7 next: auto-reconnect, foreground service, store-and-forward, passkey, config.
+3. Phases 6c, 4 and 7 (built; owner's tests pending).
+4. Phase 8 next: field test + tuning.
 
 Still pending:
-- The owner says the boards work (2026-12-06); detailed Phase 0/3 results not reported yet.
+- The owner's results for PHASE4.md and PHASE7.md.
 - The owner's haptics feedback (now on iPhone).
+- Battery readout waits for a board with a voltage divider (PCB v2).
 
 ## Hardware facts (do not change)
 
@@ -44,9 +42,10 @@ Still pending:
 - **Packets:** 200-byte max LoRa packet, no built-in ACK or framing, about 300 B/s of shared
   airtime. Keep packets small.
 - **Node ID** = last 2 bytes of the C3 MAC.
-- **Board name + owner** live in NVS (`Preferences` namespace `lorachat`, keys `name`,
-  `owner`) and are advertised in the BLE scan response (PROTOCOL.md §4.4, DECISIONS #69).
-  Console: `name`, `name reset`.
+- **Board name + owner + passkey** live in NVS (`Preferences` namespace `lorachat`, keys
+  `name`, `owner`, `passkey`). The name is advertised in the BLE scan response (PROTOCOL.md
+  §4.4, DECISIONS #69); the passkey locks `RX` behind BLE bonding (§4.6, DECISIONS #71).
+  Console: `name`, `name reset`, `passkey`, `passkey <6 digits>|off`, `reset`.
 
 ## Build and flash
 
@@ -106,7 +105,7 @@ Apple account is needed.
 ## Repo layout
 
 ```
-docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, PHASE4.md, UI_GUIDELINES.md
+docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, PHASE4.md, PHASE7.md, UI_GUIDELINES.md
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
 firmware/lorachat_fw/      main sketch + E220 driver + NimBLE phone link + serial console (Arduino-specific)
   src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic), codecs; radio + clock injected
@@ -116,7 +115,8 @@ tools/sim/                 20-node simulator built on mesh_core (`--help`; deliv
 app/                       Flutter app
   lib/theme/               design tokens (colors, motion, haptics, icons, sizes)
   lib/protocol/            frame / BLE / payload codecs
-  lib/link/                NodeLink; BleNodeLink (real board), SwitchableNodeLink (real/demo; demo only in the web preview)
+  lib/link/                NodeLink; BleNodeLink (real board), SwitchableNodeLink (demo only in the web preview),
+                           AutoReconnect, BackgroundKeeper + BackgroundService (Android foreground service)
   lib/demo/                FakeNodeLink + DemoWorld (web preview + tests only; no demo mode on phones, DECISIONS #68)
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
   lib/geo/                 GeoPoint / GeoFix, distance + bearing math

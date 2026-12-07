@@ -724,6 +724,7 @@ class ChatService {
     _lastState = s;
     if (s == LinkState.connected) {
       link.send(const BleGetPeers());
+      link.send(const BleGetStored()); // what the board kept while we were away
       announceNow();
       _scheduleAnnounce();
       _repeatTimer?.cancel();
@@ -751,6 +752,10 @@ class ChatService {
         await _onFrame(r.frame, r.rssi, ageS: 0, isPeerReplay: false);
       case BlePeer p:
         await _onFrame(p.frame, p.rssi, ageS: p.ageS, isPeerReplay: true);
+      case BleStored st:
+        // Kept by the board while we were away (PROTOCOL.md §4.5): handled like
+        // RECV, so late DMs still get their ACK.
+        await _onFrame(st.frame, st.rssi, ageS: st.ageS, isPeerReplay: false);
       default:
         break;
     }
@@ -1005,7 +1010,19 @@ class ChatService {
     final a = DmAckPayload.decode(f.payload);
     if (a.toUser != store.me.userId) return;
     final p = _pending[a.ackedMsgId];
-    if (p == null || !p.isDm) return;
+    if (p == null) {
+      // A late ACK (e.g. their board kept our DM until their phone came back,
+      // PROTOCOL.md §4.5): a DM shown as failed turns delivered after all.
+      final found = store.findOutgoing(a.ackedMsgId);
+      if (found == null || found.$2.status != DeliveryStatus.failed) return;
+      final convId = found.$1.id;
+      if (!convId.startsWith('dm:')) return;
+      final mac = await cipher.ackMac(convId, a.ackedMsgId);
+      if (mac == null || !_equal(mac, a.mac)) return;
+      store.setStatus(a.ackedMsgId, DeliveryStatus.delivered);
+      return;
+    }
+    if (!p.isDm) return;
     final expected = await cipher.ackMac('dm:${p.peerUserId}', a.ackedMsgId);
     if (expected == null || !_equal(expected, a.mac)) return;
     p.ackTimer?.cancel();

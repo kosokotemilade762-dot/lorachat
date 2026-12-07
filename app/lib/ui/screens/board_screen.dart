@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
+import '../../link/auto_reconnect.dart';
 import '../../link/board_name.dart';
 import '../../link/ble_node_link.dart';
 import '../../link/node_link.dart';
@@ -16,6 +17,7 @@ import '../routes.dart';
 import 'radio_test_screen.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
+import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../widgets/empty_state.dart';
@@ -35,11 +37,27 @@ class BoardScreen extends StatelessWidget {
       LinkState.idle => _Idle(link: link),
       LinkState.scanning || LinkState.connecting => _Scanning(link: link),
       LinkState.lost => Center(
-        child: EmptyState(
-          illustration: const MascotView(pose: MascotPose.lost),
-          title: 'Lost the signal',
-          actionLabel: 'Reconnect',
-          onAction: () => link.connect(link.board!),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            EmptyState(
+              illustration: const MascotView(pose: MascotPose.lost),
+              title: 'Lost the signal',
+              actionLabel: 'Reconnect',
+              onAction: () => link.connect(link.board!),
+            ),
+            if (context.watch<AutoReconnect>().active)
+              Padding(
+                padding: const EdgeInsets.all(AppSizes.pagePadding),
+                child: Text(
+                  'Reconnecting by itself when the board is back in range.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
       LinkState.connected => _Connected(link: link),
@@ -77,6 +95,7 @@ class _Idle extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final ble = bleLinkOf(link);
     final problem = ble?.problem;
+    final auto = context.watch<AutoReconnect>();
     final switchable = link is SwitchableNodeLink
         ? link as SwitchableNodeLink
         : null;
@@ -87,6 +106,29 @@ class _Idle extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(AppSizes.pagePadding),
       children: [
+        if (auto.active) ...[
+          // Phase 7 (DECISIONS #72): it keeps trying on its own.
+          Card(
+            color: AppColors.surfaceRaised,
+            child: ListTile(
+              leading: Icon(AppIcons.bluetooth, size: AppSizes.icon),
+              title: Text(
+                'Looking for ${auto.board!.name}',
+                style: text.bodyLarge,
+              ),
+              subtitle: Text(
+                'Reconnects by itself when it\'s in range.',
+                style: text.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              trailing: TextButton(
+                onPressed: auto.disconnectByUser,
+                child: const Text('Stop'),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: AppSizes.gapLarge),
         EmptyState(
           illustration: const MascotView(pose: MascotPose.searching),
@@ -210,7 +252,9 @@ class _Scanning extends StatelessWidget {
         const SizedBox(height: AppSizes.gap),
         Center(
           child: TextButton(
-            onPressed: connecting ? link.disconnect : link.stopScan,
+            onPressed: connecting
+                ? context.read<AutoReconnect>().disconnectByUser
+                : link.stopScan,
             child: const Text('Cancel'),
           ),
         ),
@@ -236,6 +280,8 @@ class _Connected extends StatelessWidget {
     final named = nameInfo != null && nameInfo.name.isNotEmpty;
     final mine = canNameBoard(link, me);
     final unnamed = nameInfo != null && nameInfo.name.isEmpty && mine;
+    final owner = ownsBoard(link, me);
+    final sec = link.nodeSecurity;
 
     Widget row(String label, Widget value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
@@ -386,10 +432,67 @@ class _Connected extends StatelessWidget {
                     ],
                   ),
                 ),
-                row('Hops (TTL)', v(info == null ? '…' : '${info.defaultTtl}')),
                 row('Firmware', v(info?.fwVersion ?? '…')),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: AppSizes.gapLarge),
+        // Phase 7: board settings from the app (PLAN.md §6, DECISIONS #71).
+        Card(
+          color: AppColors.surface,
+          child: Column(
+            children: [
+              ListTile(
+                leading: Icon(AppIcons.broadcast, size: AppSizes.icon),
+                title: Text('Hops', style: text.bodyLarge),
+                subtitle: Text(
+                  'How many boards pass your messages on',
+                  style: text.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                trailing: info == null
+                    ? v('…')
+                    : DropdownButton<int>(
+                        value: info.defaultTtl.clamp(1, 7).toInt(),
+                        underline: const SizedBox.shrink(),
+                        items: [
+                          for (var i = 1; i <= 7; i++)
+                            DropdownMenuItem(value: i, child: Text('$i')),
+                        ],
+                        onChanged: (t) {
+                          if (t == null) return;
+                          AppHaptics.selection();
+                          link.send(BleSetTtl(t));
+                        },
+                      ),
+              ),
+              ListTile(
+                leading: Icon(AppIcons.lock, size: AppSizes.icon),
+                title: Text('Passkey lock', style: text.bodyLarge),
+                subtitle: Text(
+                  sec == null
+                      ? 'Needs board firmware 0.5.0 or newer'
+                      : sec.passkeyOn
+                      ? 'On: phones need the 6-digit code'
+                      : owner
+                      ? 'Off: any phone can use this board'
+                      : named
+                      ? 'Off. Only the owner can turn it on'
+                      : 'Off. Name the board first to lock it',
+                  style: text.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                trailing: sec != null && owner
+                    ? TextButton(
+                        onPressed: () => lockBoard(context, link, sec.passkeyOn),
+                        child: Text(sec.passkeyOn ? 'Change' : 'Turn on'),
+                      )
+                    : null,
+              ),
+            ],
           ),
         ),
         const SizedBox(height: AppSizes.gapLarge),
@@ -422,7 +525,8 @@ class _Connected extends StatelessWidget {
         const SizedBox(height: AppSizes.gap),
         Center(
           child: TextButton(
-            onPressed: link.disconnect,
+            // Stays disconnected until you pair again (no auto-reconnect).
+            onPressed: context.read<AutoReconnect>().disconnectByUser,
             child: const Text('Disconnect'),
           ),
         ),
@@ -521,5 +625,105 @@ class _BoardNameFormatter extends TextInputFormatter {
     final t = newValue.text;
     if (t.runes.any((r) => r < 0x20 || r == 0x7F)) return oldValue;
     return utf8.encode(t).length > maxBoardName ? oldValue : newValue;
+  }
+}
+
+/// Sets, changes or clears the passkey lock (PROTOCOL.md §4.6). Owner only.
+Future<void> lockBoard(BuildContext context, NodeLink link, bool isOn) async {
+  final store = context.read<ChatStore>();
+  final messenger = ScaffoldMessenger.of(context);
+  final code = await showDialog<int>(
+    context: context,
+    builder: (_) => _PasskeyDialog(isOn: isOn),
+  );
+  if (code == null) return;
+  final result = await setBoardPasskey(link, store.me.userId, code);
+  if (result == BoardNameResult.saved) AppHaptics.delivered();
+  final off = code == passkeyOff;
+  messenger.showSnackBar(
+    SnackBar(
+      duration: AppMotion.longSnackBar,
+      content: Text(switch (result) {
+        BoardNameResult.saved when off =>
+          'Lock off. The board restarts and reconnects in a few seconds.',
+        BoardNameResult.saved =>
+          'Lock on. The board restarts; type ${code.toString().padLeft(6, '0')} '
+              'when your phone asks to pair.',
+        BoardNameResult.notOwner =>
+          'Only the phone that named this board can lock it.',
+        BoardNameResult.noAnswer =>
+          'The board didn\'t answer. Flash firmware 0.5.0 or newer.',
+      }),
+    ),
+  );
+}
+
+class _PasskeyDialog extends StatefulWidget {
+  const _PasskeyDialog({required this.isOn});
+  final bool isOn;
+
+  @override
+  State<_PasskeyDialog> createState() => _PasskeyDialogState();
+}
+
+class _PasskeyDialogState extends State<_PasskeyDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  bool get _valid => _ctrl.text.length == 6;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: Text(widget.isOn ? 'Change the passkey' : 'Lock your board'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Pick a 6-digit code. Other phones can still see your board, but '
+            "can't use it without the code. The board restarts, and every "
+            'phone (yours too) asks for the code once. Forgot it? Type '
+            '"passkey off" in the board\'s serial monitor.',
+            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: AppSizes.gap),
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(6),
+            ],
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(hintText: '6 digits'),
+          ),
+        ],
+      ),
+      actions: [
+        if (widget.isOn)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(passkeyOff),
+            child: const Text('Turn off'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _valid
+              ? () => Navigator.of(context).pop(int.parse(_ctrl.text))
+              : null,
+          child: const Text('Lock'),
+        ),
+      ],
+    );
   }
 }

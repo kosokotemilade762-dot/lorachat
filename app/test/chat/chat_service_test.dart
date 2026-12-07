@@ -27,6 +27,7 @@ class RecordingLink extends FakeNodeLink {
   @override
   Future<void> writeBytes(Uint8List bytes) {
     final m = BleMessage.decode(bytes);
+    written.add(m);
     if (m is BleSend) sent.add(m);
     return super.writeBytes(bytes);
   }
@@ -34,6 +35,14 @@ class RecordingLink extends FakeNodeLink {
   /// Pretend the radio heard [f] (bypasses DemoWorld).
   void hearFrame(Frame f, {int rssi = -80}) =>
       onBytesFromNode(BleRecv(rssi: rssi, frame: f.encode()).encode());
+
+  /// Pretend the board kept [f] while the phone was away (PROTOCOL.md §4.5).
+  void hearStored(Frame f, {int rssi = -80, int ageS = 600}) => onBytesFromNode(
+    BleStored(rssi: rssi, ageS: ageS, frame: f.encode()).encode(),
+  );
+
+  /// Every BLE message the phone wrote (not just SENDs).
+  final written = <BleMessage>[];
 }
 
 /// Slow async setup (Argon2, X25519) happens outside fake time; the board,
@@ -560,5 +569,123 @@ void main() {
     final ada = world.peers.first;
     await ada.newKey();
     expect(ids, contains(ada.userId));
+  });
+
+  test('on connect the phone asks for stored frames; a stored DM is shown and ACKed', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      expect(h.link.written.whereType<BleGetStored>(), hasLength(1));
+
+      final ada = h.peerNamed('Ada');
+      late Frame dm;
+      () async {
+        final key = await MeshCrypto.dmKey(
+          ada.privateKey,
+          identity.publicKey,
+          ada.userId,
+          identity.userId,
+        );
+        final inner = InnerPlaintext(
+          sender: ada.userId,
+          sentAt: 0,
+          text: 'kept for you',
+        ).encode();
+        final nonce = Uint8List(nonceLength)..fillRange(0, 12, 9);
+        Frame shell(Uint8List payload) => Frame(
+          type: FrameType.dm,
+          ttl: 2,
+          src: ada.nodeId,
+          dst: 0x1A2B,
+          msgId: 4242,
+          payload: payload,
+        );
+        final ad = shell(
+          Uint8List(4 + nonceLength + inner.length + macTagLength),
+        ).associatedData();
+        final ct = await MeshCrypto.seal(key, nonce, inner, ad);
+        dm = shell(
+          DmPayload(toUser: identity.userId, nonce: nonce, ciphertext: ct)
+              .encode(),
+        );
+      }();
+      fake.flushMicrotasks();
+      h.link.hearStored(dm, ageS: 900);
+      fake.flushMicrotasks();
+      final conv = h.store.conversation('dm:${ada.userId}')!;
+      expect(conv.messages.last.text, 'kept for you');
+      expect(
+        h.link.sent.where(
+          (s) =>
+              s.type == FrameType.dmAck &&
+              DmAckPayload.decode(s.payload).ackedMsgId == 4242,
+        ),
+        hasLength(1),
+      );
+    });
+  });
+
+  test('a late DM_ACK turns a failed DM delivered', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      final samPeer = h.peerNamed('Sam');
+      final sam = h.store.peer(samPeer.userId)!;
+      sam.rssi = -90;
+      final convId = h.service.openDirect(sam);
+      h.service.sendText(convId, 'you there?');
+      fake.elapse(const Duration(minutes: 3));
+      final msg = h.store.conversation(convId)!.messages.first;
+      expect(msg.status, DeliveryStatus.failed);
+
+      // Sam's board kept it; his phone came back and ACKed it much later.
+      late Frame ack;
+      () async {
+        final key = await MeshCrypto.dmKey(
+          samPeer.privateKey,
+          identity.publicKey,
+          samPeer.userId,
+          identity.userId,
+        );
+        ack = Frame(
+          type: FrameType.dmAck,
+          ttl: 2,
+          src: samPeer.nodeId,
+          dst: 0x1A2B,
+          msgId: 5151,
+          payload: DmAckPayload(
+            toUser: identity.userId,
+            ackedMsgId: msg.msgId,
+            mac: await MeshCrypto.ackMac(key, msg.msgId),
+          ).encode(),
+        );
+      }();
+      fake.flushMicrotasks();
+      h.link.hearFrame(ack);
+      fake.flushMicrotasks();
+      expect(msg.status, DeliveryStatus.delivered);
+
+      // A forged ACK (wrong MAC) for another failed DM changes nothing.
+      h.service.sendText(convId, 'second');
+      fake.elapse(const Duration(minutes: 3));
+      final msg2 = h.store.conversation(convId)!.messages.last;
+      expect(msg2.status, DeliveryStatus.failed);
+      h.link.hearFrame(
+        Frame(
+          type: FrameType.dmAck,
+          ttl: 2,
+          src: samPeer.nodeId,
+          dst: 0x1A2B,
+          msgId: 5152,
+          payload: DmAckPayload(
+            toUser: identity.userId,
+            ackedMsgId: msg2.msgId,
+            mac: Uint8List(8),
+          ).encode(),
+        ),
+      );
+      fake.flushMicrotasks();
+      expect(msg2.status, DeliveryStatus.failed);
+    });
   });
 }

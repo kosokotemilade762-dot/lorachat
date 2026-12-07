@@ -71,4 +71,33 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('passkey lock: owner only; NODE_SECURITY shows it', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity)..connect(fake);
+      final link = h.link;
+      expect(link.nodeSecurity?.passkeyOn, isFalse);
+
+      BoardNameResult? r;
+      setBoardPasskey(link, 1111, 123456).then((v) => r = v);
+      fake.elapse(const Duration(milliseconds: 100));
+      expect(r, BoardNameResult.notOwner, reason: 'nobody owns it yet');
+
+      setBoardName(link, 1111, 'Mine').then((v) => r = v);
+      fake.elapse(const Duration(milliseconds: 100));
+      expect(ownsBoard(link, 1111), isTrue);
+      expect(ownsBoard(link, 2222), isFalse);
+
+      setBoardPasskey(link, 2222, 123456).then((v) => r = v);
+      fake.elapse(const Duration(milliseconds: 100));
+      expect(r, BoardNameResult.notOwner);
+      setBoardPasskey(link, 1111, 123456).then((v) => r = v);
+      fake.elapse(const Duration(milliseconds: 100));
+      expect(r, BoardNameResult.saved);
+      expect(link.nodeSecurity?.passkeyOn, isTrue);
+      setBoardPasskey(link, 1111, passkeyOff).then((v) => r = v);
+      fake.elapse(const Duration(milliseconds: 100));
+      expect(link.nodeSecurity?.passkeyOn, isFalse);
+    });
+  });
 }

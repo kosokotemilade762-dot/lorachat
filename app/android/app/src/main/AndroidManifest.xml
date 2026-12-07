@@ -17,6 +17,9 @@
          until it's acknowledged (DECISIONS #67). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Phase 7: keep the board connected with the screen off (DECISIONS #73). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -50,6 +53,13 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- flutter_foreground_task: keeps the app (and its BLE link) alive in the
+             background. Do not rename. -->
+        <service
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:foregroundServiceType="connectedDevice"
+            android:stopWithTask="true"
+            android:exported="false" />
         <!-- flutter_local_notifications: handles the notification Reply action. -->
         <receiver
             android:exported="false"

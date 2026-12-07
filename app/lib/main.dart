@@ -28,6 +28,9 @@ import 'storage/chat_repository.dart';
 import 'storage/database_key.dart';
 import 'storage/secret_store.dart';
 import 'storage/sqlite_chat_repository.dart';
+import 'link/auto_reconnect.dart';
+import 'link/background_keeper.dart';
+import 'link/background_service.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_haptics.dart';
 
@@ -42,6 +45,8 @@ class AppServices {
     required this.notifier,
     required this.location,
     required this.tiles,
+    required this.auto,
+    required this.keeper,
   });
   final NodeLink link;
   final ChatStore store;
@@ -51,8 +56,12 @@ class AppServices {
   final MessageNotifier notifier;
   final LocationService location;
   final TileStore tiles;
+  final AutoReconnect auto;
+  final BackgroundKeeper keeper;
 
   void dispose() {
+    keeper.dispose();
+    auto.dispose();
     location.dispose();
     notifier.dispose();
     service.dispose();
@@ -74,6 +83,8 @@ Future<AppServices> createServices({
   HeadingSource? headings,
   TileStore? tiles,
   bool removeOldDemoData = false,
+  bool? autoReconnect,
+  BackgroundService? background,
 }) async {
   final secretStore =
       secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
@@ -169,6 +180,22 @@ Future<AppServices> createServices({
   }
   // An SOS that was on when the app closed keeps going (DECISIONS #57).
   unawaited(location.resumeSos());
+  // Phase 7 (DECISIONS #72–#73): reconnect to your board by itself, and keep
+  // the link alive in the background. Tests pass their own link and get
+  // neither unless they ask.
+  final auto = AutoReconnect(
+    link: nodeLink,
+    repo: chatRepo,
+    saved: data.settings,
+  );
+  if (autoReconnect ?? link == null) auto.start();
+  final keeper = BackgroundKeeper(
+    link: nodeLink,
+    auto: auto,
+    service:
+        background ??
+        (link == null ? BackgroundService.platform() : FakeBackgroundService()),
+  );
   final tileStore = tiles ?? TileStore();
   // Not awaited: the plugin's first call can be slow and the UI shouldn't wait.
   unawaited(notifier.start());
@@ -181,6 +208,8 @@ Future<AppServices> createServices({
     keys: keys,
     notifier: notifier,
     location: location,
+    auto: auto,
+    keeper: keeper,
     tiles: tileStore,
   );
 }
@@ -215,6 +244,7 @@ Widget buildApp(AppServices s) => MultiProvider(
     Provider<MessageNotifier>.value(value: s.notifier),
     ChangeNotifierProvider<LocationService>.value(value: s.location),
     Provider<TileStore>.value(value: s.tiles),
+    ChangeNotifierProvider<AutoReconnect>.value(value: s.auto),
   ],
   child: const LoRaChatApp(),
 );

@@ -119,6 +119,7 @@ class FakeNodeLink extends NodeLink {
         setState(LinkState.connected);
         _sendInfo();
         _sendName(NameStatus.ok);
+        _sendSecurity(NameStatus.ok);
         _startWorld();
       }),
     );
@@ -243,6 +244,17 @@ class FakeNodeLink extends NodeLink {
       case BleGetInfo():
         _sendInfo();
         _sendName(NameStatus.ok);
+        _sendSecurity(NameStatus.ok);
+      case BleGetStored():
+        break; // the demo board never misses anything
+      case BleSetPasskey k:
+        // Same rules as the firmware (PROTOCOL.md §4.6); no restart here.
+        if (_owner == 0 || _owner != k.owner) {
+          _sendSecurity(NameStatus.notOwner);
+        } else {
+          _passkeyOn = k.passkey != passkeyOff;
+          _sendSecurity(NameStatus.ok);
+        }
       case BleSetName n:
         if (ignoreSetName) return; // pretend to be firmware older than 0.4.2
         // Same rules as the firmware (PROTOCOL.md §4.4).
@@ -370,6 +382,12 @@ class FakeNodeLink extends NodeLink {
   /// The demo board's name and owner (PROTOCOL.md §4.4).
   String _name = '';
   int _owner = 0;
+
+  bool _passkeyOn = false;
+
+  void _sendSecurity(int status) => _toPhone(
+    BleNodeSecurity(status: status, passkeyOn: _passkeyOn, stored: 0),
+  );
 
   void _sendName(int status) =>
       _toPhone(BleNodeName(status: status, owner: _owner, name: _name));

@@ -33,6 +33,7 @@ abstract class NodeLink extends ChangeNotifier {
   DiscoveredBoard? _board;
   BleNodeInfo? _info;
   BleNodeName? _name;
+  BleNodeSecurity? _security;
   int? _lastRssi;
   DateTime? _lastHeardAt;
 
@@ -46,6 +47,10 @@ abstract class NodeLink extends ChangeNotifier {
   /// The board's name and owner (PROTOCOL.md §4.4), or null until the board
   /// has said (older firmware never does).
   BleNodeName? get nodeName => _name;
+
+  /// Passkey lock state and stored frames (PROTOCOL.md §4.5–4.6), or null
+  /// until the board has said (firmware older than 0.5.0 never does).
+  BleNodeSecurity? get nodeSecurity => _security;
 
   /// What to call the board: its name, or the name it advertises.
   String get boardLabel {
@@ -94,6 +99,9 @@ abstract class NodeLink extends ChangeNotifier {
       case BleNodeName name:
         _name = name;
         notifyListeners();
+      case BleNodeSecurity sec:
+        _security = sec;
+        notifyListeners();
       case BleRecv recv:
         _lastRssi = recv.rssi;
         _lastHeardAt = now();
@@ -123,6 +131,7 @@ abstract class NodeLink extends ChangeNotifier {
     if (b == null) {
       _info = null;
       _name = null;
+      _security = null;
       _lastRssi = null;
       _lastHeardAt = null;
     }

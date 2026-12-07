@@ -65,6 +65,8 @@ class SwitchableNodeLink extends NodeLink {
   @override
   BleNodeName? get nodeName => active.nodeName;
   @override
+  BleNodeSecurity? get nodeSecurity => active.nodeSecurity;
+  @override
   int? get lastRssi => active.lastRssi;
   @override
   DateTime? get lastHeardAt => active.lastHeardAt;

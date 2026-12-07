@@ -19,6 +19,9 @@ abstract final class AppMotion {
   /// Refresh rate of "heard 12s ago" labels.
   static const uiTick = Duration(seconds: 1);
 
+  /// Snackbars with something to remember (e.g. the passkey to type).
+  static const longSnackBar = Duration(seconds: 8);
+
   /// Signal bars drop to zero when no LoRa packet was heard for this long.
   static const signalStaleAfter = Duration(seconds: 90);
 
