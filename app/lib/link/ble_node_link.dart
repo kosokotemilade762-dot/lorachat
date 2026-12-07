@@ -129,8 +129,20 @@ class BleNodeLink extends NodeLink {
     if (state == LinkState.scanning) setState(LinkState.idle);
   }
 
+  bool _waiting = false;
   @override
-  Future<void> connect(DiscoveredBoard b) async {
+  bool get waitingForBoard => _waiting;
+
+  @override
+  Future<void> connect(DiscoveredBoard b) => _connect(b, connectTimeout);
+
+  /// No timeout: CoreBluetooth keeps the request open and connects as soon as
+  /// the board advertises, waking the app if it's in the background
+  /// (DECISIONS #74).
+  @override
+  Future<void> connectWhenInRange(DiscoveredBoard b) => _connect(b, null);
+
+  Future<void> _connect(DiscoveredBoard b, Duration? timeout) async {
     _cancelScan();
     _teardown();
     _userDisconnect = false;
@@ -139,7 +151,8 @@ class BleNodeLink extends NodeLink {
     setBoard(b);
     setDiscovered(const []);
     setState(LinkState.connecting);
-    _connSub = transport.connect(b.id, timeout: connectTimeout).listen((s) {
+    _waiting = timeout == null;
+    _connSub = transport.connect(b.id, timeout: timeout).listen((s) {
       if (attempt != _attempt) return;
       if (s == BleConnState.connected) {
         _onConnected(b.id, attempt);
@@ -151,6 +164,7 @@ class BleNodeLink extends NodeLink {
 
   Future<void> _onConnected(String id, int attempt) async {
     if (state == LinkState.connected) return;
+    _waiting = false;
     try {
       mtu = await transport.requestMtu(id, wantedMtu);
     } catch (_) {
@@ -181,6 +195,7 @@ class BleNodeLink extends NodeLink {
   }
 
   void _teardown() {
+    _waiting = false;
     unawaited(_notifySub?.cancel());
     _notifySub = null;
     unawaited(_connSub?.cancel()); // this is what disconnects

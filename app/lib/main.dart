@@ -187,6 +187,7 @@ Future<AppServices> createServices({
     link: nodeLink,
     repo: chatRepo,
     saved: data.settings,
+    waitForBoard: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
   );
   if (autoReconnect ?? link == null) auto.start();
   final keeper = BackgroundKeeper(

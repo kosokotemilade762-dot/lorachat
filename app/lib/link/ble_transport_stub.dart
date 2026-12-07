@@ -11,7 +11,7 @@ class _NoBle implements BleTransport {
   @override
   Stream<BleDevice> scan() => const Stream.empty();
   @override
-  Stream<BleConnState> connect(String id, {required Duration timeout}) =>
+  Stream<BleConnState> connect(String id, {Duration? timeout}) =>
       Stream.value(BleConnState.disconnected);
   @override
   Future<int> requestMtu(String id, int mtu) async => 23;

@@ -67,6 +67,11 @@ class SwitchableNodeLink extends NodeLink {
   @override
   BleNodeSecurity? get nodeSecurity => active.nodeSecurity;
   @override
+  Future<void> connectWhenInRange(DiscoveredBoard b) =>
+      active.connectWhenInRange(b);
+  @override
+  bool get waitingForBoard => active.waitingForBoard;
+  @override
   int? get lastRssi => active.lastRssi;
   @override
   DateTime? get lastHeardAt => active.lastHeardAt;

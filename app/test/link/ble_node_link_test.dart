@@ -34,13 +34,17 @@ class FakeTransport implements BleTransport {
   Future<BleRadioStatus> readyStatus() async => status;
   @override
   Stream<BleDevice> scan() => scanCtrl.stream;
+  Duration? lastTimeout;
+  bool waitForever = false;
+
   @override
-  Stream<BleConnState> connect(String id, {required Duration timeout}) {
+  Stream<BleConnState> connect(String id, {Duration? timeout}) {
+    lastTimeout = timeout;
     conn = StreamController<BleConnState>(
       onListen: () {
         conn!.add(BleConnState.connecting);
         Timer(const Duration(milliseconds: 300), () {
-          if (conn!.isClosed) return;
+          if (conn!.isClosed || waitForever) return;
           conn!.add(
             failConnect ? BleConnState.disconnected : BleConnState.connected,
           );
@@ -349,6 +353,34 @@ void main() {
         expect(f.dst, 0x1A2B);
       }
       demo.disconnect();
+      fake.flushMicrotasks();
+    });
+  });
+
+  test('connectWhenInRange: no timeout; connects whenever the board shows up', () {
+    fakeAsync((fake) {
+      fresh();
+      t.waitForever = true; // the board is out of range for now
+      const board = DiscoveredBoard(id: 'aa', name: "Temi's board", rssi: 0);
+      link.connectWhenInRange(board);
+      fake.elapse(const Duration(minutes: 10));
+      expect(t.lastTimeout, isNull);
+      expect(link.state, LinkState.connecting);
+      expect(link.waitingForBoard, isTrue);
+
+      t.conn!.add(BleConnState.connected); // back in range
+      fake.elapse(const Duration(seconds: 1));
+      expect(link.state, LinkState.connected);
+      expect(link.waitingForBoard, isFalse);
+
+      // The normal connect still has a timeout.
+      link.disconnect();
+      fake.flushMicrotasks();
+      t.waitForever = false;
+      link.connect(board);
+      fake.elapse(const Duration(seconds: 1));
+      expect(t.lastTimeout, isNotNull);
+      link.disconnect();
       fake.flushMicrotasks();
     });
   });

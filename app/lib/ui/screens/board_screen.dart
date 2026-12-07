@@ -218,10 +218,24 @@ class _Scanning extends StatelessWidget {
           ),
         ),
         Text(
-          connecting ? 'Connecting…' : 'Looking for nearby boards...',
+          link.waitingForBoard
+              ? 'Waiting for ${link.board?.name ?? 'your board'}'
+              : connecting
+              ? 'Connecting…'
+              : 'Looking for nearby boards...',
           textAlign: TextAlign.center,
           style: text.titleLarge,
         ),
+        if (link.waitingForBoard)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSizes.gap),
+            child: Text(
+              'It connects by itself as soon as the board is in range, even '
+              'with LoRaChat in the background.',
+              textAlign: TextAlign.center,
+              style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+            ),
+          ),
         const SizedBox(height: AppSizes.gapLarge),
         if (!connecting)
           for (final b in link.discovered)

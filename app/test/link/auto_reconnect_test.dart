@@ -13,7 +13,29 @@ import 'package:lorachat/storage/chat_repository.dart';
 class TestLink extends NodeLink {
   bool reachable = true;
   int connects = 0;
+  int waits = 0;
+  bool _waiting = false;
   Timer? _t;
+
+  @override
+  bool get waitingForBoard => _waiting;
+
+  /// Like iOS: stays "connecting" until the board is reachable, however long.
+  @override
+  Future<void> connectWhenInRange(DiscoveredBoard b) async {
+    waits++;
+    _waiting = true;
+    setBoard(b);
+    setState(LinkState.connecting);
+  }
+
+  void comeBack() {
+    reachable = true;
+    if (_waiting) {
+      _waiting = false;
+      setState(LinkState.connected);
+    }
+  }
 
   @override
   bool get isDemo => false;
@@ -34,6 +56,7 @@ class TestLink extends NodeLink {
   @override
   Future<void> disconnect() async {
     _t?.cancel();
+    _waiting = false;
     setBoard(null);
     setState(LinkState.idle);
   }
@@ -138,6 +161,34 @@ void main() {
       fake.flushMicrotasks();
       expect(bg.running, isFalse);
       keeper.dispose();
+      auto.dispose();
+    });
+  });
+
+  test('iOS waiting mode: one open request, no timers, until the board is back', () {
+    fakeAsync((fake) {
+      final link = TestLink();
+      final auto = AutoReconnect(
+        link: link,
+        repo: MemoryChatRepository(),
+        waitForBoard: true,
+      )..start();
+      link.connect(board);
+      fake.elapse(const Duration(seconds: 2));
+      expect(link.state, LinkState.connected);
+
+      link.reachable = false;
+      link.drop();
+      fake.flushMicrotasks();
+      expect(link.waits, 1, reason: 'asked right away, no backoff');
+      fake.elapse(const Duration(hours: 1));
+      expect(link.waits, 1);
+      expect(link.connects, 1, reason: 'no timed attempts while waiting');
+      expect(fake.pendingTimers, isEmpty);
+
+      link.comeBack();
+      fake.flushMicrotasks();
+      expect(link.state, LinkState.connected);
       auto.dispose();
     });
   });

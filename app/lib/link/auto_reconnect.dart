@@ -19,6 +19,7 @@ class AutoReconnect extends ChangeNotifier {
     required this.repo,
     Map<String, String> saved = const {},
     this.backoff = defaultBackoff,
+    this.waitForBoard = false,
   }) {
     final id = saved[_kId];
     if (id != null && id.isNotEmpty) {
@@ -48,12 +49,19 @@ class AutoReconnect extends ChangeNotifier {
   final ChatRepository repo;
   final List<Duration> backoff;
 
+  /// iOS (DECISIONS #74): instead of timed attempts (timers don't run while
+  /// the app is in the background), leave one connection request open that
+  /// completes whenever the board is back in range. Timed attempts remain the
+  /// fallback if that request fails (e.g. Bluetooth off).
+  final bool waitForBoard;
+
   DiscoveredBoard? _remembered;
   bool _paused = false;
   int _failures = 0;
   Timer? _timer;
   late LinkState _last;
   bool _started = false;
+  DateTime? _waitFailedAt;
 
   /// The board this phone reconnects to, if any.
   DiscoveredBoard? get board => _remembered;
@@ -97,6 +105,7 @@ class AutoReconnect extends ChangeNotifier {
       case LinkState.connected:
         _timer?.cancel();
         _failures = 0;
+        _waitFailedAt = null;
         final b = link.board;
         if (b != null) _remember(b);
         if (_paused) {
@@ -105,11 +114,21 @@ class AutoReconnect extends ChangeNotifier {
         }
         notifyListeners();
       case LinkState.lost:
-        if (active) _schedule(backoff.first);
+        if (active) _schedule(waitForBoard ? Duration.zero : backoff.first);
       case LinkState.idle:
         // A failed attempt (connecting -> idle) or a drop we didn't ask for.
         if (!active) return;
         if (was == LinkState.connecting) _failures++;
+        // In waiting mode, go back to an open request after a minute of
+        // timed attempts (e.g. once Bluetooth is back on).
+        if (waitForBoard && _failures > 0) {
+          final now = DateTime.now();
+          _waitFailedAt ??= now;
+          if (now.difference(_waitFailedAt!) > const Duration(minutes: 1)) {
+            _failures = 0;
+            _waitFailedAt = null;
+          }
+        }
         _schedule(_delay());
       case LinkState.scanning:
       case LinkState.connecting:
@@ -142,9 +161,14 @@ class AutoReconnect extends ChangeNotifier {
         break;
     }
     notifyListeners();
-    // Connect straight to the board we know (no scan needed); if it's out of
-    // range the attempt times out and _onLink schedules the next one.
-    await link.connect(b);
+    // Connect straight to the board we know (no scan needed). Waiting mode:
+    // one open request until it's in range. Otherwise, if it's out of range
+    // the attempt times out and _onLink schedules the next one.
+    if (waitForBoard && _failures == 0) {
+      await link.connectWhenInRange(b);
+    } else {
+      await link.connect(b);
+    }
   }
 
   void _remember(DiscoveredBoard b) {

@@ -10,6 +10,7 @@ monitor shows `fw 0.5.0` and `Bluetooth: advertising as …, passkey lock off`.
 |---|---|---|
 | 1 | **Auto-reconnect.** Pair phone 1 with board A. Unplug board A for 20 s, plug it back in | Status bar: "Signal lost", Board tab "Reconnecting by itself…". Within ~30 s of the board booting, phone 1 is connected again without you tapping anything. |
 | 2 | Close LoRaChat completely on phone 1 and open it again | It connects to board A by itself. |
+| 2b | **iPhone only:** connected, press the home button (LoRaChat in the background). Unplug the board for 1 min, plug it back in, wait 30 s, then have phone 2 send a DM | Without opening LoRaChat, the DM notification arrives. Opening the app shows it connected (Board tab "Waiting for <board>" appears only while it's unplugged). |
 | 3 | Board tab → **Disconnect**, wait 1 min | It stays disconnected (no auto-reconnect). **Pair board** → board A brings auto-reconnect back. |
 | 4 | **Background (Android).** Phone 1 connected; lock the screen for 5 min while phone 2 sends 3 messages to #mesh and a DM | A quiet "LoRaChat — Connected to <board>" notification sits in the shade. All 4 messages notify phone 1 while locked; phone 2's DM turns delivered. (iPhone: messages arrive while the app is in the background; iOS may delay some.) |
 | 5 | **Store-and-forward.** Phone 1: turn Bluetooth off. Phone 2: send 3 messages to #mesh and 1 DM to phone 1. Wait until phone 2's DM shows failed. Turn phone 1's Bluetooth back on | Phone 1 reconnects and gets all 4 messages within a few seconds. Phone 2's failed DM turns into the green delivered check. |
@@ -25,7 +26,9 @@ Send me: which tests failed, phone models and OS versions, and board A's `passke
 and `stats` output after test 5.
 
 Known limits:
-- Swiping LoRaChat away from recent apps stops everything (the service stops with the app).
+- Swiping LoRaChat away from recent apps stops everything, on Android and iPhone.
+- iPhone: in the background, incoming messages, SOS alerts and reconnecting work; your own
+  live location and SOS repeats pause until you open the app (iOS stops app timers).
 - Some Android phones (Xiaomi, Huawei, Samsung "deep sleep") kill background apps anyway:
   set LoRaChat's battery use to **Unrestricted**.
 - After changing or clearing the passkey, Android may keep the old pairing: forget the board

@@ -48,6 +48,14 @@ abstract class NodeLink extends ChangeNotifier {
   /// has said (older firmware never does).
   BleNodeName? get nodeName => _name;
 
+  /// Connects to [b] and, where the platform allows, keeps waiting until it's
+  /// in range instead of timing out (iOS: even in the background,
+  /// DECISIONS #74). Elsewhere the same as [connect].
+  Future<void> connectWhenInRange(DiscoveredBoard b) => connect(b);
+
+  /// True while [connectWhenInRange] is waiting for the board to show up.
+  bool get waitingForBoard => false;
+
   /// Passkey lock state and stored frames (PROTOCOL.md §4.5–4.6), or null
   /// until the board has said (firmware older than 0.5.0 never does).
   BleNodeSecurity? get nodeSecurity => _security;

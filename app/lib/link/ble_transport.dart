@@ -47,8 +47,10 @@ abstract class BleTransport {
   /// Boards advertising the LoRaChat service.
   Stream<BleDevice> scan();
 
-  /// Connects; cancelling the subscription disconnects.
-  Stream<BleConnState> connect(String id, {required Duration timeout});
+  /// Connects; cancelling the subscription disconnects. A null [timeout]
+  /// waits until the device is in range (iOS keeps such a request open even
+  /// while the app is in the background, DECISIONS #74).
+  Stream<BleConnState> connect(String id, {Duration? timeout});
 
   Future<int> requestMtu(String id, int mtu);
 
