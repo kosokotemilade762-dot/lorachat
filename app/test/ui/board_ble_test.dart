@@ -89,6 +89,10 @@ void main() {
     expect(find.text('Name this board'), findsNothing);
     expect(find.text("Zoë's board"), findsWidgets); // status bar + Board tab
     expect(find.text('Rename'), findsOneWidget);
+    // Board settings (Phase 7): the owner can lock it; hops are adjustable.
+    expect(find.text('Passkey lock'), findsOneWidget);
+    expect(find.text('Turn on'), findsOneWidget);
+    expect(find.text('Hops'), findsOneWidget);
     expect(link.nodeName?.name, "Zoë's board");
     expect(link.nodeName?.owner, services.store.me.userId);
     // Let the snackbar time out and slide away.
@@ -98,6 +102,12 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
 
     // Radio test: ping, and every demo board in range answers.
+    // (Board settings sit above it now: scroll down until it's built.)
+    await tester.dragUntilVisible(
+      find.textContaining('Radio test'),
+      find.byType(ListView).first,
+      const Offset(0, -300),
+    );
     await tester.ensureVisible(find.textContaining('Radio test'));
     await tester.tap(find.textContaining('Radio test'));
     await settle(tester);
