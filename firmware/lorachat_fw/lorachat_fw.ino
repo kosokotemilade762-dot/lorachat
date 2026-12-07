@@ -2,7 +2,7 @@
 // Phase 4: E220 radio + mesh_core relay + BLE link to the phone + USB serial console.
 // Arduino-specific code lives here; portable logic lives in src/mesh_core (no Arduino calls).
 // Console (115200 baud, newline): help, info, stats, ble, peers, send <text>, ping [id], ttl <n>,
-// log on|off, name, name reset
+// log on|off, name, name reset, passkey, passkey <6 digits>|off, reset
 
 #include <Arduino.h>
 #include <Preferences.h>
@@ -65,6 +65,8 @@ class ConsoleObserver : public mesh::MeshObserver {
   // Board renamed by its owner's phone (PROTOCOL.md §4.4): keep it in flash
   // and advertise it. Defined after `phone` below.
   void onBoardNameChanged(uint32_t owner, const char* name) override;
+  // Passkey set or cleared from the owner's app: save, forget bonds, restart.
+  void onPasskeyChanged(uint32_t passkey) override;
 
   void onTransmit(const mesh::Frame& f, bool relay, uint32_t) override {
     if (!logFrames) return;
@@ -82,7 +84,25 @@ EspRng rng;
 ConsoleObserver observer;
 mesh::MeshNode* node = nullptr;
 uint16_t nodeId = 0;
-Preferences prefs;  // NVS namespace "lorachat": board name + owner
+Preferences prefs;  // NVS namespace "lorachat": board name, owner, passkey
+
+uint32_t restartAtMs = 0;  // 0 = no restart pending
+
+// PROTOCOL.md §4.6: save the passkey, forget every bond (all phones pair
+// again), and restart ~1 s later so the NODE_SECURITY reply reaches the phone.
+void applyPasskey(uint32_t passkey) {
+  prefs.putUInt("passkey", passkey);
+  NimBLEDevice::deleteAllBonds();
+  restartAtMs = millis() + 1000;
+  if (restartAtMs == 0) restartAtMs = 1;
+  if (passkey <= mesh::kMaxPasskey) {
+    Serial.printf("[LOCK] passkey set (%06lu); restarting\n", (unsigned long)passkey);
+  } else {
+    Serial.println("[LOCK] passkey off; restarting");
+  }
+}
+
+void ConsoleObserver::onPasskeyChanged(uint32_t passkey) { applyPasskey(passkey); }
 
 void ConsoleObserver::onBoardNameChanged(uint32_t owner, const char* name) {
   prefs.putString("name", name);
@@ -115,7 +135,10 @@ void printHelp() {
       "  ttl <1-7>       default hop limit\n"
       "  log on|off      print every frame heard / sent\n"
       "  name            the board's name and owner (set from the owner's app)\n"
-      "  name reset      forget the name and owner (e.g. lost phone)");
+      "  name reset      forget the name and owner (e.g. lost phone)\n"
+      "  passkey         is the passkey lock on? how many phones are paired\n"
+      "  passkey <6 digits> | passkey off   set / clear the lock (restarts)\n"
+      "  reset           clear name, owner, passkey and pairings (restarts)");
 }
 
 void printInfo() {
@@ -206,6 +229,26 @@ void handleLine(String line) {
     }
   } else if (line == "name reset") {
     node->clearBoardName();
+  } else if (line == "passkey") {
+    Serial.printf("passkey lock %s | paired phones %d | failed pairings %lu | stored %u\n",
+                  phone.locked() ? "ON" : "off", phone.bonds(),
+                  (unsigned long)phone.authFailures(), (unsigned)node->storedCount());
+  } else if (line == "passkey off") {
+    applyPasskey(mesh::kPasskeyOff);
+  } else if (line.startsWith("passkey ")) {
+    const String digits = line.substring(8);
+    bool ok = digits.length() == 6;
+    for (size_t i = 0; ok && i < digits.length(); i++) ok = isDigit(digits[i]);
+    if (!ok) {
+      Serial.println("passkey must be exactly 6 digits, e.g. passkey 482913");
+    } else {
+      applyPasskey((uint32_t)digits.toInt());
+    }
+  } else if (line == "reset") {
+    prefs.clear();
+    NimBLEDevice::deleteAllBonds();
+    Serial.println("[RESET] name, owner, passkey and pairings cleared; restarting");
+    restartAtMs = millis() + 500;
   } else if (line == "log on" || line == "log off") {
     logFrames = line == "log on";
     Serial.printf("frame log %s\n", logFrames ? "on" : "off");
@@ -246,8 +289,11 @@ void setup() {
   node = new mesh::MeshNode(cfg, radio, rng, &phone, &observer);
   prefs.begin("lorachat", false);
   node->loadBoardName(prefs.getUInt("owner", 0), prefs.getString("name", "").c_str());
-  phone.begin(nodeId, node->boardName());
-  Serial.printf("Bluetooth: advertising as %s\n", phone.advertisedName().c_str());
+  const uint32_t passkey = prefs.getUInt("passkey", mesh::kPasskeyOff);
+  node->setPasskeyOn(passkey <= mesh::kMaxPasskey);
+  phone.begin(nodeId, node->boardName(), passkey);
+  Serial.printf("Bluetooth: advertising as %s, passkey lock %s\n",
+                phone.advertisedName().c_str(), phone.locked() ? "ON" : "off");
   printInfo();
   printHelp();
 }
@@ -264,4 +310,8 @@ void loop() {
     default: break;
   }
   pollConsole();
+  if (restartAtMs != 0 && (int32_t)(millis() - restartAtMs) >= 0) {
+    Serial.flush();
+    ESP.restart();
+  }
 }

@@ -401,6 +401,90 @@
           "owner": 2,
           "name": "x"
         }
+      },
+      {
+        "name": "GET_STORED",
+        "hex": "06",
+        "msg": {
+          "kind": "GET_STORED"
+        }
+      },
+      {
+        "name": "STORED room msg heard 600 s ago",
+        "hex": "86a8025812200c0dffff010203042cbeef06ab9fa0d19628874f1e10c7f3a4dacbcd04237998ec17c28fc6dcfcea3a69f84afbb17083be77fb632435dd",
+        "msg": {
+          "kind": "STORED",
+          "rssi": -88,
+          "age_s": 600,
+          "frame_hex": "12200c0dffff010203042cbeef06ab9fa0d19628874f1e10c7f3a4dacbcd04237998ec17c28fc6dcfcea3a69f84afbb17083be77fb632435dd"
+        }
+      },
+      {
+        "name": "STORED age saturated",
+        "hex": "8688ffff12700001ffff00000001bbe6e009f5b185b575936512eddcf343fd7a9512a1311ee9e47c502b6f3d11f5168dfcb1ed6e885de6496a4bdbde84d00777cb1028cfc2b4882222089c3df77081683f897f6a6153b2553c538dc844dfccb73abbf6f0675ea4b9c69cda2a6c5f443d90ee59113a0446cd2ed64c91a415ed84942b40d8a6ca3a5e564f300bbee7b024e81b8affc7597060d1b4cbcf3e149e79bac24b0f0c2b4798b7c1391c83a351110e0059d21a16f5c5c8aca956d8128b18298e40bbe53991db978f680e",
+        "msg": {
+          "kind": "STORED",
+          "rssi": -120,
+          "age_s": 65535,
+          "frame_hex": "12700001ffff00000001bbe6e009f5b185b575936512eddcf343fd7a9512a1311ee9e47c502b6f3d11f5168dfcb1ed6e885de6496a4bdbde84d00777cb1028cfc2b4882222089c3df77081683f897f6a6153b2553c538dc844dfccb73abbf6f0675ea4b9c69cda2a6c5f443d90ee59113a0446cd2ed64c91a415ed84942b40d8a6ca3a5e564f300bbee7b024e81b8affc7597060d1b4cbcf3e149e79bac24b0f0c2b4798b7c1391c83a351110e0059d21a16f5c5c8aca956d8128b18298e40bbe53991db978f680e"
+        }
+      },
+      {
+        "name": "SET_PASSKEY 123456",
+        "hex": "071a2b3c4d0001e240",
+        "msg": {
+          "kind": "SET_PASSKEY",
+          "owner": 439041101,
+          "passkey": 123456
+        }
+      },
+      {
+        "name": "SET_PASSKEY 000000",
+        "hex": "070000000100000000",
+        "msg": {
+          "kind": "SET_PASSKEY",
+          "owner": 1,
+          "passkey": 0
+        }
+      },
+      {
+        "name": "SET_PASSKEY off",
+        "hex": "07ffffffffffffffff",
+        "msg": {
+          "kind": "SET_PASSKEY",
+          "owner": 4294967295,
+          "passkey": 4294967295
+        }
+      },
+      {
+        "name": "NODE_SECURITY locked, 3 stored",
+        "hex": "87000103",
+        "msg": {
+          "kind": "NODE_SECURITY",
+          "status": 0,
+          "passkey_on": 1,
+          "stored": 3
+        }
+      },
+      {
+        "name": "NODE_SECURITY open, none stored",
+        "hex": "87000000",
+        "msg": {
+          "kind": "NODE_SECURITY",
+          "status": 0,
+          "passkey_on": 0,
+          "stored": 0
+        }
+      },
+      {
+        "name": "NODE_SECURITY not owner",
+        "hex": "870100ff",
+        "msg": {
+          "kind": "NODE_SECURITY",
+          "status": 1,
+          "passkey_on": 0,
+          "stored": 255
+        }
       }
     ],
     "invalid": [
@@ -420,14 +504,59 @@
         "error": "UNKNOWN_KIND"
       },
       {
-        "name": "kind 0x87",
-        "hex": "8700",
+        "name": "kind 0x08",
+        "hex": "08",
         "error": "UNKNOWN_KIND"
       },
       {
-        "name": "kind 0x06",
-        "hex": "06",
+        "name": "kind 0x88",
+        "hex": "8800",
         "error": "UNKNOWN_KIND"
+      },
+      {
+        "name": "GET_STORED with body",
+        "hex": "0600",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "STORED frame 12 bytes",
+        "hex": "86a00001000000000000000000000000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "STORED frame 201 bytes",
+        "hex": "86a00001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_PASSKEY 7 bytes",
+        "hex": "0700000000000000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_PASSKEY 9 bytes",
+        "hex": "07000000000000000000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_PASSKEY owner 0",
+        "hex": "0700000000000004d2",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "SET_PASSKEY 1000000",
+        "hex": "0700000001000f4240",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "NODE_SECURITY 2 bytes",
+        "hex": "870001",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "NODE_SECURITY passkey_on 2",
+        "hex": "87000200",
+        "error": "BAD_FIELD"
       },
       {
         "name": "SEND body 7 bytes",

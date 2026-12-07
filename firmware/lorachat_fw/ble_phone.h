@@ -17,7 +17,9 @@ class BlePhone : public mesh::PhoneLink,
 
   // Starts the GATT server and advertising as `name`, or "LoRaChat-XXXX" when
   // the board has no name yet (PROTOCOL.md §4.4).
-  void begin(uint16_t nodeId, const char* name);
+  // passkey: 0-999999 = lock on (bonded, encrypted link required to write),
+  // mesh::kPasskeyOff = open (PROTOCOL.md §4.6).
+  void begin(uint16_t nodeId, const char* name, uint32_t passkey);
 
   // The board was (re)named: advertise the new name right away.
   void setName(const char* name);
@@ -34,17 +36,25 @@ class BlePhone : public mesh::PhoneLink,
   // mesh::PhoneLink (called from loop only)
   bool connected() const override { return connected_; }
   void notify(const uint8_t* data, size_t n) override;
+  size_t room() const override { return mesh::PhoneOutbox::kCap - outbox_.size(); }
 
   uint16_t mtu() const { return mtu_; }
   uint32_t droppedTooBig() const { return droppedTooBig_; }
   uint32_t droppedFull() const { return outbox_.dropped(); }
   uint32_t droppedInbox() const { return droppedInbox_; }
+  bool locked() const { return locked_; }
+  uint32_t authFailures() const { return authFailures_; }
 
   // NimBLE callbacks: these run on the Bluetooth task, not loop().
   void onConnect(NimBLEServer* server, ble_gap_conn_desc* desc) override;
   void onDisconnect(NimBLEServer* server, ble_gap_conn_desc* desc) override;
   void onMTUChange(uint16_t mtu, ble_gap_conn_desc* desc) override;
   void onWrite(NimBLECharacteristic* c, ble_gap_conn_desc* desc) override;
+  uint32_t onPassKeyRequest() override { return passkey_; }
+  void onAuthenticationComplete(ble_gap_conn_desc* desc) override;
+
+  // Number of phones that have paired with the passkey.
+  int bonds() const { return NimBLEDevice::getNumBonds(); }
 
  private:
   static constexpr size_t kInboxCap = 8;
@@ -55,6 +65,9 @@ class BlePhone : public mesh::PhoneLink,
     uint8_t bytes[mesh::kMaxBleMsg] = {};
   };
 
+  uint32_t passkey_ = 0;
+  bool locked_ = false;
+  volatile uint32_t authFailures_ = 0;
   std::string defaultName_;
   std::string advName_;
   NimBLEServer* server_ = nullptr;

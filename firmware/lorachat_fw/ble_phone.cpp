@@ -2,7 +2,7 @@
 
 #include "src/mesh_core/node_id.h"
 
-void BlePhone::begin(uint16_t nodeId, const char* boardName) {
+void BlePhone::begin(uint16_t nodeId, const char* boardName, uint32_t passkey) {
   char id[5];
   mesh::formatNodeId(nodeId, id);
   defaultName_ = std::string("LoRaChat-") + id;
@@ -14,16 +14,32 @@ void BlePhone::begin(uint16_t nodeId, const char* boardName) {
   NimBLEDevice::setMTU(247);  // PROTOCOL.md §4: one message = one write/notify
   NimBLEDevice::setPower(ESP_PWR_LVL_P9);
 
+  // Passkey lock (PROTOCOL.md §4.6): bonding + MITM + LE Secure Connections,
+  // the node "displays" a static passkey that the user types on the phone.
+  locked_ = passkey <= mesh::kMaxPasskey;
+  passkey_ = locked_ ? passkey : 0;
+  if (locked_) {
+    NimBLEDevice::setSecurityAuth(true, true, true);
+    NimBLEDevice::setSecurityPasskey(passkey_);
+    NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
+  }
+
   server_ = NimBLEDevice::createServer();
   server_->setCallbacks(this, false);
   server_->advertiseOnDisconnect(true);
 
   NimBLEService* svc = server_->createService(kServiceUuid);
-  NimBLECharacteristic* rx =
-      svc->createCharacteristic(kRxUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR,
-                                mesh::kMaxBleMsg);
+  // Locked: writes (and reads) need an encrypted, authenticated (bonded) link,
+  // so the phone's OS asks for the passkey the first time.
+  uint32_t rxProps = NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR;
+  uint32_t txProps = NIMBLE_PROPERTY::NOTIFY;
+  if (locked_) {
+    rxProps |= NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN;
+    txProps |= NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN;
+  }
+  NimBLECharacteristic* rx = svc->createCharacteristic(kRxUuid, rxProps, mesh::kMaxBleMsg);
   rx->setCallbacks(this);
-  tx_ = svc->createCharacteristic(kTxUuid, NIMBLE_PROPERTY::NOTIFY, mesh::kMaxBleMsg);
+  tx_ = svc->createCharacteristic(kTxUuid, txProps, mesh::kMaxBleMsg);
   svc->start();
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
@@ -56,6 +72,14 @@ void BlePhone::onConnect(NimBLEServer*, ble_gap_conn_desc*) {
 
 void BlePhone::onDisconnect(NimBLEServer*, ble_gap_conn_desc*) {
   disconnectEvent_ = true;  // advertising restarts by itself (advertiseOnDisconnect)
+}
+
+void BlePhone::onAuthenticationComplete(ble_gap_conn_desc* desc) {
+  // Wrong passkey (or the phone gave up): drop the link so the board is free.
+  if (locked_ && !(desc->sec_state.encrypted && desc->sec_state.authenticated)) {
+    authFailures_ = authFailures_ + 1;
+    NimBLEDevice::getServer()->disconnect(desc->conn_handle);
+  }
 }
 
 void BlePhone::onMTUChange(uint16_t mtu, ble_gap_conn_desc*) { pendingMtu_ = mtu; }

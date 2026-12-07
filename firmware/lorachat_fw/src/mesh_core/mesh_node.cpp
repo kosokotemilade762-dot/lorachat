@@ -138,6 +138,7 @@ int MeshNode::pickNext(uint32_t nowMs) const {
 }
 
 void MeshNode::tick(uint32_t nowMs) {
+  sendStored(nowMs);
   refillTokens(nowMs);
   const int next = pickNext(nowMs);
   if (next < 0) {
@@ -225,7 +226,13 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
     m.rssi = rssi;
     std::memcpy(m.data, data, n);
     m.dataLen = static_cast<uint8_t>(n);
-    toPhone(m);
+    if (phone_ != nullptr && phone_->connected()) {
+      toPhone(m);
+    } else if (f.type == static_cast<uint8_t>(FrameType::RoomMsg) ||
+               f.type == static_cast<uint8_t>(FrameType::Dm) ||
+               f.type == static_cast<uint8_t>(FrameType::DmAck)) {
+      storeFrame(data, n, rssi, nowMs);  // PROTOCOL §4.5: kept for the phone
+    }
     // Nodes answer pings directly (PROTOCOL §3.5): reply = request's msg_id.
     if (cfg_.answerPings && f.type == static_cast<uint8_t>(FrameType::Ping) && f.len == 0) {
       const uint8_t reply[4] = {static_cast<uint8_t>(f.msgId >> 24),
@@ -378,6 +385,53 @@ void MeshNode::sendNodeName(NameStatus status) {
   toPhone(m);
 }
 
+void MeshNode::storeFrame(const uint8_t* data, size_t n, int8_t rssi, uint32_t nowMs) {
+  if (n > kMaxFrame) return;
+  if (storeLen_ == kStoreCap) {  // full: forget the oldest
+    storeHead_ = (storeHead_ + 1) % kStoreCap;
+    storeLen_--;
+  }
+  StoredFrame& s = store_[(storeHead_ + storeLen_) % kStoreCap];
+  s.rssi = rssi;
+  s.heardMs = nowMs;
+  s.n = static_cast<uint8_t>(n);
+  std::memcpy(s.bytes, data, n);
+  storeLen_++;
+}
+
+// Hands stored frames to the phone a few at a time, oldest first, leaving
+// room in the BLE buffer for live traffic.
+void MeshNode::sendStored(uint32_t nowMs) {
+  if (!sendingStored_) return;
+  if (phone_ == nullptr || !phone_->connected()) {
+    sendingStored_ = false;  // phone left: the rest stay stored
+    return;
+  }
+  while (storeLen_ > 0 && phone_->room() > 4) {
+    const StoredFrame& s = store_[storeHead_];
+    BleMsg m;
+    m.kind = BleKind::Stored;
+    m.rssi = s.rssi;
+    const uint32_t age = (nowMs - s.heardMs) / 1000;
+    m.ageS = age > 0xFFFF ? 0xFFFF : static_cast<uint16_t>(age);
+    std::memcpy(m.data, s.bytes, s.n);
+    m.dataLen = s.n;
+    toPhone(m);
+    storeHead_ = (storeHead_ + 1) % kStoreCap;
+    storeLen_--;
+  }
+  if (storeLen_ == 0) sendingStored_ = false;
+}
+
+void MeshNode::sendNodeSecurity(NameStatus status) {
+  BleMsg m;
+  m.kind = BleKind::NodeSecurity;
+  m.status = static_cast<uint8_t>(status);
+  m.passkeyOn = passkeyOn_ ? 1 : 0;
+  m.stored = storeLen_ > 255 ? 255 : static_cast<uint8_t>(storeLen_);
+  toPhone(m);
+}
+
 void MeshNode::sendPeers(uint32_t nowMs) {
   for (const PeerEntry& p : peers_) {
     if (!p.used) continue;
@@ -415,6 +469,21 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
     case BleKind::GetInfo:
       sendNodeInfo();
       sendNodeName(NameStatus::Ok);
+      sendNodeSecurity(NameStatus::Ok);
+      return;
+    case BleKind::GetStored:
+      sendingStored_ = true;
+      sendStored(nowMs);
+      return;
+    case BleKind::SetPasskey:
+      // Owner only; a board nobody has named can't be locked (PROTOCOL §4.6).
+      if (owner_ == 0 || owner_ != m.owner) {
+        sendNodeSecurity(NameStatus::NotOwner);
+        return;
+      }
+      passkeyOn_ = m.passkey != kPasskeyOff;
+      sendNodeSecurity(NameStatus::Ok);
+      if (observer_ != nullptr) observer_->onPasskeyChanged(m.passkey);
       return;
     case BleKind::SetName:
       // First phone to name the board owns it; only the owner renames or clears

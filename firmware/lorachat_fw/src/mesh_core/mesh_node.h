@@ -31,6 +31,9 @@ class PhoneLink {
   virtual ~PhoneLink() = default;
   virtual bool connected() const = 0;
   virtual void notify(const uint8_t* data, size_t n) = 0;
+  // How many more messages notify() can take without dropping any. Used to
+  // hand over stored frames a few at a time (PROTOCOL §4.5).
+  virtual size_t room() const { return 32; }
 };
 
 class Rng {
@@ -50,6 +53,9 @@ class MeshObserver {
   // The board's name or owner changed (PROTOCOL §4.4): save it and advertise it.
   // name is NUL-terminated UTF-8; empty = no name (advertise LoRaChat-XXXX).
   virtual void onBoardNameChanged(uint32_t /*owner*/, const char* /*name*/) {}
+  // The owner set (0-999999) or cleared (kPasskeyOff) the passkey (PROTOCOL §4.6).
+  // The board saves it and restarts, since BLE security is set up at start-up.
+  virtual void onPasskeyChanged(uint32_t /*passkey*/) {}
 };
 
 struct MeshConfig {
@@ -92,6 +98,7 @@ class MeshNode {
   static constexpr size_t kQueueCap = 16;   // PLAN §5
   static constexpr size_t kDedupeCap = 128; // PLAN §5
   static constexpr size_t kPeerCap = 32;
+  static constexpr size_t kStoreCap = 32;  // PROTOCOL §4.5
 
   MeshNode(const MeshConfig& cfg, Radio& radio, Rng& rng, PhoneLink* phone = nullptr,
            MeshObserver* observer = nullptr);
@@ -124,6 +131,14 @@ class MeshNode {
   const char* boardName() const { return name_; }
   uint32_t boardOwner() const { return owner_; }
   void sendNodeName(NameStatus status);
+
+  // Passkey lock (PROTOCOL §4.6): only whether it's on; the code lives in NVS.
+  void setPasskeyOn(bool on) { passkeyOn_ = on; }
+  bool passkeyOn() const { return passkeyOn_; }
+  void sendNodeSecurity(NameStatus status);
+
+  // Store-and-forward (PROTOCOL §4.5): frames kept while no phone was connected.
+  size_t storedCount() const { return storeLen_; }
   uint8_t defaultTtl() const { return cfg_.defaultTtl; }
   void setDefaultTtl(uint8_t ttl);
   uint16_t nodeId() const { return cfg_.nodeId; }
@@ -182,6 +197,18 @@ class MeshNode {
   MeshObserver* observer_;
   MeshStats stats_;
   uint16_t batteryMv_ = 0;
+  bool passkeyOn_ = false;
+  struct StoredFrame {
+    int8_t rssi = 0;
+    uint32_t heardMs = 0;
+    uint8_t n = 0;
+    uint8_t bytes[kMaxFrame] = {};
+  };
+  StoredFrame store_[kStoreCap];
+  size_t storeHead_ = 0, storeLen_ = 0;
+  bool sendingStored_ = false;
+  void storeFrame(const uint8_t* data, size_t n, int8_t rssi, uint32_t nowMs);
+  void sendStored(uint32_t nowMs);
   uint32_t owner_ = 0;                    // 0 = nobody
   char name_[kMaxBoardName + 1] = {};     // "" = no name
   void applyBoardName(uint32_t owner, const char* name, size_t len);

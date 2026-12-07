@@ -291,6 +291,8 @@ Kinds `0x01–0x7F` go phone → node; kinds `0x81–0xFF` go node → phone.
 | `0x03` | `GET_PEERS` | empty → the node replies with one `PEER` per cached announce |
 | `0x04` | `SET_TTL` | `ttl` (1), range 1–7 |
 | `0x05` | `SET_NAME` | `owner` (4, the phone's user ID, not 0), `name` (0–20 bytes UTF-8, the rest; empty = clear) → the node replies with `NODE_NAME` (§4.4) |
+| `0x06` | `GET_STORED` | empty → the node sends what it stored while no phone was connected, as `STORED` messages (§4.5) |
+| `0x07` | `SET_PASSKEY` | `owner` (4, not 0), `passkey` (4): 0–999999 turns the lock on with that 6-digit code, `0xFFFFFFFF` turns it off → the node replies with `NODE_SECURITY` (§4.6)
 
 For `SEND`, the node builds the frame with `ver` = 1, `flags` = 0, and `src` = its own ID.
 It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
@@ -304,9 +306,12 @@ It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
 | `0x83` | `NODE_INFO` | `node_id` (2), `proto_ver` (1), `default_ttl` (1), `queue_depth` (1), `battery_mv` (2; 0 = unknown), `fw_version` (0–16 bytes ASCII, the rest) |
 | `0x84` | `PEER` | `rssi` (1, signed dBm), `age_s` (2, seconds since heard, saturates at 65535), announce frame (13–200 bytes) |
 | `0x85` | `NODE_NAME` | `status` (1), `owner` (4; 0 = nobody), `name` (0–20 bytes UTF-8, the rest; empty = no name) |
+| `0x86` | `STORED` | `rssi` (1, signed dBm), `age_s` (2, seconds since heard, saturates at 65535), frame (13–200 bytes) — same layout as `PEER` |
+| `0x87` | `NODE_SECURITY` | `status` (1), `passkey_on` (1: 0 or 1), `stored` (1: frames waiting for `GET_STORED`, saturates at 255) |
 
-`NODE_NAME` follows `NODE_INFO` whenever the phone sends `GET_INFO`, and answers every
-`SET_NAME`. Its `status`: 0 = `OK`, 1 = `NOT_OWNER` (the name was not changed; the fields show
+`NODE_NAME` and then `NODE_SECURITY` follow `NODE_INFO` whenever the phone sends `GET_INFO`.
+`NODE_NAME` answers every `SET_NAME`; `NODE_SECURITY` answers every `SET_PASSKEY` (its
+`status`: 0 = `OK`, 1 = `NOT_OWNER`, others reserved). Its `status`: 0 = `OK`, 1 = `NOT_OWNER` (the name was not changed; the fields show
 the current name and owner), others reserved.
 
 `TX_DONE.status` values:
@@ -326,7 +331,7 @@ as received, so the app re-validates it with the frame decoder.
 | zero bytes | `EMPTY` |
 | kind not in the tables above | `UNKNOWN_KIND` |
 | body too short, too long, or not the fixed size | `BAD_LENGTH` |
-| field out of range: `SEND` type > 15 or ttl > 7; `SET_TTL` ttl outside 1–7; `fw_version` not printable ASCII (0x20–0x7E); `SET_NAME` owner 0; a `name` byte below 0x20 or equal to 0x7F | `BAD_FIELD` |
+| field out of range: `SEND` type > 15 or ttl > 7; `SET_TTL` ttl outside 1–7; `fw_version` not printable ASCII (0x20–0x7E); `SET_NAME` owner 0; a `name` byte below 0x20 or equal to 0x7F; `SET_PASSKEY` owner 0, or passkey above 999999 and not `0xFFFFFFFF`; `NODE_SECURITY` passkey_on not 0 or 1 | `BAD_FIELD` |
 
 Size rules per kind (body = message without the kind byte):
 
@@ -337,11 +342,15 @@ Size rules per kind (body = message without the kind byte):
 | `GET_PEERS` | exactly 0 |
 | `SET_TTL` | exactly 1 |
 | `SET_NAME` | 4 to 24 |
+| `GET_STORED` | exactly 0 |
+| `SET_PASSKEY` | exactly 8 |
 | `RECV` | 14 to 201 |
 | `TX_DONE` | exactly 5 |
 | `NODE_INFO` | 7 to 23 |
 | `PEER` | 16 to 203 |
 | `NODE_NAME` | 5 to 25 |
+| `STORED` | 16 to 203 |
+| `NODE_SECURITY` | exactly 3 |
 
 The frame inside `RECV` and `PEER` is checked only for length here. Use the frame decoder for
 the rest.
@@ -360,6 +369,40 @@ Like naming your earbuds: the first phone to give a board a name becomes its **o
   user's ID. Pairing with a passkey (Phase 7) is what will keep strangers out.
 - Names are cut to 20 bytes on a character boundary by the app. The node only checks that no
   byte is a control character (below 0x20, or 0x7F).
+
+### 4.5 Store-and-forward (Phase 7, DECISIONS #70)
+
+While no phone is connected, the node keeps the frames it would have sent as `RECV`, so you
+don't miss messages while your phone is away from its board (out of Bluetooth range, or
+Bluetooth off).
+
+- Kept: `ROOM_MSG`, `DM` and `DM_ACK` frames addressed to this node or to broadcast. Not
+  kept: `ANNOUNCE` (the peer cache already has them), `PING` (the node answers them itself),
+  and the console's `DEBUG` text.
+- Up to **32 frames** in RAM, oldest dropped first when full. A restart empties it.
+- After connecting, the phone sends `GET_STORED`. The node sends them oldest first as
+  `STORED`, a few at a time so the BLE buffer never overflows, and forgets each one once it
+  has been handed to the BLE stack. If the phone leaves halfway, the rest stay stored.
+- The app handles `STORED` exactly like `RECV`, except the frame was heard `age_s` seconds
+  ago. A late DM still gets its `DM_ACK`, so the sender's bubble turns delivered even if it
+  had already shown "failed".
+- `NODE_SECURITY.stored` says how many are waiting.
+
+### 4.6 Passkey lock (Phase 7, DECISIONS #71)
+
+The board name (§4.4) is only a label. The passkey keeps other phones out.
+
+- Only the board's owner can set or clear it (`SET_PASSKEY`); a board without an owner answers
+  `NOT_OWNER` (name it first).
+- The node saves it in flash, answers `NODE_SECURITY`, then **restarts** about 1 s later,
+  because BLE security is set up at start-up.
+- With the lock on, `RX` and `TX` need an encrypted, bonded link (BLE passkey entry, the
+  node displays nothing: you type the code on the phone). Each phone's OS asks for the 6
+  digits once and remembers the bond. Phones without the code can see the board but can't
+  read or write.
+- Changing or clearing the passkey forgets all bonds, so every phone has to pair again.
+- Locked out? The serial console's `passkey off` clears it (and the bonds), and `reset` clears
+  the name, owner and passkey.
 
 ---
 

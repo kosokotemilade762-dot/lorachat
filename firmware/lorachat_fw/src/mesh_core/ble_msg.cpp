@@ -68,6 +68,7 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       return BleError::Ok;
     case 0x02:  // GET_INFO
     case 0x03:  // GET_PEERS
+    case 0x06:  // GET_STORED
       if (bn != 0) return BleError::BadLength;
       out.kind = static_cast<BleKind>(buf[0]);
       return BleError::Ok;
@@ -86,6 +87,16 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       out.nameLen = static_cast<uint8_t>(bn - 4);
       std::memcpy(out.name, b + 4, out.nameLen);
       out.name[out.nameLen] = '\0';
+      return BleError::Ok;
+    }
+    case 0x07: {  // SET_PASSKEY
+      if (bn != 8) return BleError::BadLength;
+      const uint32_t owner = rd32(b);
+      const uint32_t key = rd32(b + 4);
+      if (owner == 0 || (key > kMaxPasskey && key != kPasskeyOff)) return BleError::BadField;
+      out.kind = BleKind::SetPasskey;
+      out.owner = owner;
+      out.passkey = key;
       return BleError::Ok;
     }
     case 0x81:  // RECV
@@ -116,8 +127,9 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       return BleError::Ok;
     }
     case 0x84:  // PEER
+    case 0x86:  // STORED (same layout)
       if (bn < 3 + kFrameOverhead || bn > 3 + kMaxFrame) return BleError::BadLength;
-      out.kind = BleKind::Peer;
+      out.kind = static_cast<BleKind>(buf[0]);
       out.rssi = static_cast<int8_t>(b[0]);
       out.ageS = rd16(b + 1);
       out.dataLen = static_cast<uint8_t>(bn - 3);
@@ -134,6 +146,14 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       out.name[out.nameLen] = '\0';
       return BleError::Ok;
     }
+    case 0x87:  // NODE_SECURITY
+      if (bn != 3) return BleError::BadLength;
+      if (b[1] > 1) return BleError::BadField;
+      out.kind = BleKind::NodeSecurity;
+      out.status = b[0];
+      out.passkeyOn = b[1];
+      out.stored = b[2];
+      return BleError::Ok;
     default:
       return BleError::UnknownKind;
   }
@@ -156,7 +176,21 @@ size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap) {
       break;
     case BleKind::GetInfo:
     case BleKind::GetPeers:
+    case BleKind::GetStored:
       n = 1;
+      break;
+    case BleKind::SetPasskey:
+      if (m.owner == 0 || (m.passkey > kMaxPasskey && m.passkey != kPasskeyOff)) return 0;
+      wr32(b, m.owner);
+      wr32(b + 4, m.passkey);
+      n = 9;
+      break;
+    case BleKind::NodeSecurity:
+      if (m.passkeyOn > 1) return 0;
+      b[0] = m.status;
+      b[1] = m.passkeyOn;
+      b[2] = m.stored;
+      n = 4;
       break;
     case BleKind::SetTtl:
       if (m.ttl < 1 || m.ttl > kMaxTtl) return 0;
@@ -205,6 +239,7 @@ size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap) {
       break;
     }
     case BleKind::Peer:
+    case BleKind::Stored:
       if (m.dataLen < kFrameOverhead || m.dataLen > kMaxFrame) return 0;
       b[0] = static_cast<uint8_t>(m.rssi);
       wr16(b + 1, m.ageS);

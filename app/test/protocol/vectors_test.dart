@@ -110,6 +110,21 @@ void main() {
             owner: m['owner'],
             name: m['name'],
           ),
+          'GET_STORED' => const BleGetStored(),
+          'SET_PASSKEY' => BleSetPasskey(
+            owner: m['owner'],
+            passkey: m['passkey'],
+          ),
+          'STORED' => BleStored(
+            rssi: m['rssi'],
+            ageS: m['age_s'],
+            frame: unhex(m['frame_hex']),
+          ),
+          'NODE_SECURITY' => BleNodeSecurity(
+            status: m['status'],
+            passkeyOn: m['passkey_on'] == 1,
+            stored: m['stored'],
+          ),
           'PEER' => BlePeer(
             rssi: m['rssi'],
             ageS: m['age_s'],
@@ -124,8 +139,20 @@ void main() {
               [s.type, s.dst, s.ttl, s.msgId, hex(s.payload)],
               [m['type'], m['dst'], m['ttl'], m['msg_id'], m['payload_hex']],
             );
-          case BleGetInfo() || BleGetPeers():
+          case BleGetInfo() || BleGetPeers() || BleGetStored():
             break;
+          case BleSetPasskey k:
+            expect([k.owner, k.passkey], [m['owner'], m['passkey']]);
+          case BleStored st:
+            expect(
+              [st.rssi, st.ageS, hex(st.frame)],
+              [m['rssi'], m['age_s'], m['frame_hex']],
+            );
+          case BleNodeSecurity sec:
+            expect(
+              [sec.status, sec.passkeyOn ? 1 : 0, sec.stored],
+              [m['status'], m['passkey_on'], m['stored']],
+            );
           case BleSetTtl s:
             expect(s.ttl, m['ttl']);
           case BleRecv r:

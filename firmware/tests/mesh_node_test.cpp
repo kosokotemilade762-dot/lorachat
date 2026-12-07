@@ -399,9 +399,10 @@ TEST_CASE("board name: first phone names it, only the owner renames or clears it
   // GET_INFO: NODE_INFO, then NODE_NAME (unnamed, nobody owns it).
   uint8_t getInfo = static_cast<uint8_t>(BleKind::GetInfo);
   node.onPhoneMessage(&getInfo, 1, 0);
-  REQUIRE(phone.got.size() == 2);
+  REQUIRE(phone.got.size() == 3);
   CHECK(phone.got[0].kind == BleKind::NodeInfo);
   CHECK(phone.got[1].kind == BleKind::NodeName);
+  CHECK(phone.got[2].kind == BleKind::NodeSecurity);
   CHECK(last().owner == 0);
   CHECK(last().nameLen == 0);
 
@@ -449,6 +450,111 @@ TEST_CASE("board name loaded at boot; bad saved names are ignored") {
   r.phoneSetName(8, "nope");
   CHECK(r.phone.of(BleKind::NodeName).back().status ==
         static_cast<uint8_t>(NameStatus::NotOwner));
+}
+
+TEST_CASE("store-and-forward: frames heard with no phone are kept and handed over") {
+  Rig r;
+  r.phone.isConnected = false;
+  r.hear(frameBytes(kRoom, 0x2E11, kBroadcastId, 1, 0, kPayload), -70);
+  r.now += 2000;
+  r.hear(frameBytes(kDm, 0x2E11, 0x1A2B, 2, 0, kPayload), -80);
+  // Not kept: announces (cached separately) and pings (answered by the node).
+  Bytes ann(32, 0x42);
+  r.hear(frameBytes(kAnnounce, 0x2E11, kBroadcastId, 3, 0, ann));
+  r.hear(frameBytes(kPing, 0x2E11, 0x1A2B, 4, 0, {}));
+  CHECK(r.node.storedCount() == 2);
+  CHECK(r.phone.got.empty());
+
+  // The phone comes back: GET_INFO says 2 are waiting, GET_STORED hands them over.
+  r.phone.isConnected = true;
+  r.now += 3000;
+  r.phoneCmd(BleKind::GetInfo);
+  auto sec = r.phone.of(BleKind::NodeSecurity);
+  REQUIRE(sec.size() == 1);
+  CHECK(sec[0].stored == 2);
+  CHECK(sec[0].passkeyOn == 0);
+  r.phoneCmd(BleKind::GetStored);
+  auto st = r.phone.of(BleKind::Stored);
+  REQUIRE(st.size() == 2);
+  CHECK(decoded(Bytes(st[0].data, st[0].data + st[0].dataLen)).msgId == 1);
+  CHECK(st[0].ageS == 5);
+  CHECK(st[0].rssi == -70);
+  CHECK(decoded(Bytes(st[1].data, st[1].data + st[1].dataLen)).msgId == 2);
+  CHECK(st[1].ageS == 3);
+  CHECK(r.node.storedCount() == 0);
+
+  // While connected, frames go straight to the phone and nothing is stored.
+  r.hear(frameBytes(kRoom, 0x2E11, kBroadcastId, 5, 0, kPayload));
+  CHECK(r.node.storedCount() == 0);
+  CHECK(r.phone.of(BleKind::Recv).size() == 1);
+}
+
+TEST_CASE("store-and-forward: 32 kept, oldest dropped; handed over as room allows") {
+  struct TightPhone : FakePhone {
+    size_t cap = 6;
+    size_t room() const override { return cap > got.size() ? cap - got.size() : 0; }
+  };
+  FakeRadio radio;
+  TightPhone phone;
+  ZeroRng rng;
+  MeshConfig cfg = Rig::withId(Rig::plain(), 0x1A2B);
+  MeshNode node(cfg, radio, rng, &phone);
+  phone.isConnected = false;
+  for (uint32_t i = 1; i <= 40; i++) {
+    const Bytes f = frameBytes(kRoom, 0x2E11, kBroadcastId, i, 0, kPayload);
+    node.onRadioPacket(f.data(), f.size(), -90, 1000 + i);
+  }
+  CHECK(node.storedCount() == MeshNode::kStoreCap);
+  phone.isConnected = true;
+  uint8_t getStored = static_cast<uint8_t>(BleKind::GetStored);
+  node.onPhoneMessage(&getStored, 1, 2000);
+  CHECK(phone.got.size() == 2);  // room 6, keeps 4 free
+  CHECK(decoded(Bytes(phone.got[0].data, phone.got[0].data + phone.got[0].dataLen)).msgId == 9);
+  phone.cap = 1000;  // the BLE buffer drained
+  node.tick(2001);
+  CHECK(phone.of(BleKind::Stored).size() == 32);
+  CHECK(node.storedCount() == 0);
+}
+
+TEST_CASE("passkey: owner only; NODE_SECURITY reports it; observer saves it") {
+  struct KeyObserver : MeshObserver {
+    std::vector<uint32_t> keys;
+    void onPasskeyChanged(uint32_t k) override { keys.push_back(k); }
+  };
+  FakeRadio radio;
+  FakePhone phone;
+  ZeroRng rng;
+  KeyObserver obs;
+  MeshConfig cfg = Rig::withId(Rig::plain(), 0x1A2B);
+  MeshNode node(cfg, radio, rng, &phone, &obs);
+  auto setKey = [&](uint32_t owner, uint32_t key) {
+    BleMsg m;
+    m.kind = BleKind::SetPasskey;
+    m.owner = owner;
+    m.passkey = key;
+    uint8_t buf[kMaxBleMsg];
+    const size_t n = encodeBle(m, buf, sizeof(buf));
+    REQUIRE(n > 0);
+    node.onPhoneMessage(buf, n, 0);
+  };
+  auto last = [&]() { return phone.of(BleKind::NodeSecurity).back(); };
+
+  setKey(0xAAAA0001, 123456);  // nobody owns the board yet
+  CHECK(last().status == static_cast<uint8_t>(NameStatus::NotOwner));
+  CHECK(obs.keys.empty());
+
+  node.loadBoardName(0xAAAA0001, "Temi's board");
+  setKey(0xBBBB0002, 123456);  // not the owner
+  CHECK(last().status == static_cast<uint8_t>(NameStatus::NotOwner));
+  CHECK_FALSE(node.passkeyOn());
+
+  setKey(0xAAAA0001, 123456);
+  CHECK(last().status == static_cast<uint8_t>(NameStatus::Ok));
+  CHECK(last().passkeyOn == 1);
+  CHECK(node.passkeyOn());
+  setKey(0xAAAA0001, kPasskeyOff);
+  CHECK(last().passkeyOn == 0);
+  CHECK(obs.keys == std::vector<uint32_t>{123456, kPasskeyOff});
 }
 
 TEST_CASE("a newer announce replaces the cached one for that node") {

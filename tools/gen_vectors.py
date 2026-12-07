@@ -348,6 +348,17 @@ def node_name(title, status, owner, name):
                      {"kind": "NODE_NAME", "status": status, "owner": owner, "name": name})
 
 
+def set_passkey(title, owner, passkey):
+    return ble_valid(title, b"\x07" + owner.to_bytes(4, "big") + passkey.to_bytes(4, "big"),
+                     {"kind": "SET_PASSKEY", "owner": owner, "passkey": passkey})
+
+
+def node_security(title, status, on, stored):
+    return ble_valid(title, bytes([0x87, status, on, stored]),
+                     {"kind": "NODE_SECURITY", "status": status, "passkey_on": on,
+                      "stored": stored})
+
+
 def ble_vectors():
     ann_frame = frame(TYPES["ANNOUNCE"], 2, 0x1A2B, BROADCAST, 0xA1B2C3D4, announce(PUBKEY_A, "alice"))
     room_frame = frame(TYPES["ROOM_MSG"], 2, 0x0C0D, BROADCAST, 0x01020304,
@@ -406,6 +417,18 @@ def ble_vectors():
         node_name("NODE_NAME unnamed", 0, 0, ""),
         node_name("NODE_NAME not owner", 1, 0x1A2B3C4D, "Temi's board"),
         node_name("NODE_NAME reserved status 7", 7, 0x00000002, "x"),
+        # Store-and-forward (§4.5) and passkey (§4.6)
+        ble_valid("GET_STORED", b"\x06", {"kind": "GET_STORED"}),
+        ble_valid("STORED room msg heard 600 s ago", b"\x86" + i8(-88) + (600).to_bytes(2, "big") + room_frame,
+                  {"kind": "STORED", "rssi": -88, "age_s": 600, "frame_hex": room_frame.hex()}),
+        ble_valid("STORED age saturated", b"\x86" + i8(-120) + (65535).to_bytes(2, "big") + max_frame,
+                  {"kind": "STORED", "rssi": -120, "age_s": 65535, "frame_hex": max_frame.hex()}),
+        set_passkey("SET_PASSKEY 123456", 0x1A2B3C4D, 123456),
+        set_passkey("SET_PASSKEY 000000", 0x00000001, 0),
+        set_passkey("SET_PASSKEY off", 0xFFFFFFFF, 0xFFFFFFFF),
+        node_security("NODE_SECURITY locked, 3 stored", 0, 1, 3),
+        node_security("NODE_SECURITY open, none stored", 0, 0, 0),
+        node_security("NODE_SECURITY not owner", 1, 0, 255),
     ]
 
     def bad(name, raw, err):
@@ -415,8 +438,18 @@ def ble_vectors():
         bad("empty", b"", "EMPTY"),
         bad("kind 0x00", b"\x00", "UNKNOWN_KIND"),
         bad("kind 0x7F", b"\x7f", "UNKNOWN_KIND"),
-        bad("kind 0x87", b"\x87\x00", "UNKNOWN_KIND"),
-        bad("kind 0x06", b"\x06", "UNKNOWN_KIND"),
+        bad("kind 0x08", b"\x08", "UNKNOWN_KIND"),
+        bad("kind 0x88", b"\x88\x00", "UNKNOWN_KIND"),
+        bad("GET_STORED with body", b"\x06\x00", "BAD_LENGTH"),
+        bad("STORED frame 12 bytes", b"\x86\xa0\x00\x01" + bytes(12), "BAD_LENGTH"),
+        bad("STORED frame 201 bytes", b"\x86\xa0\x00\x01" + bytes(201), "BAD_LENGTH"),
+        bad("SET_PASSKEY 7 bytes", b"\x07" + bytes(7), "BAD_LENGTH"),
+        bad("SET_PASSKEY 9 bytes", b"\x07" + bytes(9), "BAD_LENGTH"),
+        bad("SET_PASSKEY owner 0", b"\x07" + bytes(4) + (1234).to_bytes(4, "big"), "BAD_FIELD"),
+        bad("SET_PASSKEY 1000000", b"\x07" + (1).to_bytes(4, "big") + (1000000).to_bytes(4, "big"),
+            "BAD_FIELD"),
+        bad("NODE_SECURITY 2 bytes", b"\x87\x00\x01", "BAD_LENGTH"),
+        bad("NODE_SECURITY passkey_on 2", b"\x87\x00\x02\x00", "BAD_FIELD"),
         bad("SEND body 7 bytes", bytes([0x01, 2, 0xFF, 0xFF, 3, 0, 0, 0]), "BAD_LENGTH"),
         bad("SEND payload 188 bytes", bytes([0x01, 2, 0xFF, 0xFF, 3, 0, 0, 0, 1]) + bytes(188),
             "BAD_LENGTH"),

@@ -33,6 +33,10 @@ class BleFormatException implements Exception {
   String toString() => 'BleFormatException(${error.code})';
 }
 
+/// 6-digit passkey lock (PROTOCOL.md §4.6).
+const int maxPasskey = 999999;
+const int passkeyOff = 0xFFFFFFFF;
+
 abstract final class NameStatus {
   static const int ok = 0;
   static const int notOwner = 1;
@@ -101,6 +105,30 @@ sealed class BleMessage {
           status: b[0],
           owner: readU32(b, 1),
           name: utf8.decode(name, allowMalformed: true),
+        );
+      case BleGetStored.kindId:
+        len(n == 0);
+        return const BleGetStored();
+      case BleSetPasskey.kindId:
+        len(n == 8);
+        final owner = readU32(b, 0);
+        final key = readU32(b, 4);
+        field(owner != 0 && (key <= maxPasskey || key == passkeyOff));
+        return BleSetPasskey(owner: owner, passkey: key);
+      case BleStored.kindId:
+        len(n >= 3 + frameOverhead && n <= 3 + maxFrame);
+        return BleStored(
+          rssi: b[0].toSigned(8),
+          ageS: readU16(b, 1),
+          frame: Uint8List.fromList(b.sublist(3)),
+        );
+      case BleNodeSecurity.kindId:
+        len(n == 3);
+        field(b[1] <= 1);
+        return BleNodeSecurity(
+          status: b[0],
+          passkeyOn: b[1] == 1,
+          stored: b[2],
         );
       case BleRecv.kindId:
         len(n >= 1 + frameOverhead && n <= 1 + maxFrame);
@@ -236,6 +264,35 @@ class BleSetName extends BleMessage {
   }
 }
 
+/// Asks for the frames the board kept while no phone was connected
+/// (PROTOCOL.md §4.5).
+class BleGetStored extends BleMessage {
+  const BleGetStored();
+  static const int kindId = 0x06;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {}
+}
+
+/// Turns the passkey lock on ([passkey] 0–999999) or off ([passkeyOff]).
+/// Owner only (PROTOCOL.md §4.6). The board restarts afterwards.
+class BleSetPasskey extends BleMessage {
+  const BleSetPasskey({required this.owner, required this.passkey});
+  static const int kindId = 0x07;
+  final int owner;
+  final int passkey;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(owner, 1, 0xFFFFFFFF, 'owner');
+    if (passkey != passkeyOff) _check(passkey, 0, maxPasskey, 'passkey');
+    writeU32(out, owner);
+    writeU32(out, passkey);
+  }
+}
+
 // ---------------------------------------------------------------- node -> phone
 
 class BleRecv extends BleMessage {
@@ -359,6 +416,48 @@ class BleNodeName extends BleMessage {
     out.addByte(status);
     writeU32(out, owner);
     out.add(b);
+  }
+}
+
+/// A frame the board kept while no phone was connected (PROTOCOL.md §4.5).
+/// Same layout as [BlePeer]; handle it like [BleRecv], heard [ageS] ago.
+class BleStored extends BleMessage {
+  const BleStored({required this.rssi, required this.ageS, required this.frame});
+  static const int kindId = 0x86;
+  final int rssi;
+  final int ageS;
+  final Uint8List frame;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(rssi, -128, 127, 'rssi');
+    _check(ageS, 0, 0xFFFF, 'ageS');
+    _check(frame.length, frameOverhead, maxFrame, 'frame length');
+    out.addByte(rssi & 0xFF);
+    writeU16(out, ageS);
+    out.add(frame);
+  }
+}
+
+/// Passkey lock state and stored frames waiting (PROTOCOL.md §4.5–4.6).
+class BleNodeSecurity extends BleMessage {
+  const BleNodeSecurity({
+    required this.status,
+    required this.passkeyOn,
+    required this.stored,
+  });
+  static const int kindId = 0x87;
+  final int status; // NameStatus.ok / NameStatus.notOwner; others reserved
+  final bool passkeyOn;
+  final int stored;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(status, 0, 255, 'status');
+    _check(stored, 0, 255, 'stored');
+    out.add([status, passkeyOn ? 1 : 0, stored]);
   }
 }
 

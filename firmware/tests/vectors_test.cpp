@@ -55,6 +55,10 @@ const char* kindName(mesh::BleKind k) {
     case mesh::BleKind::Peer: return "PEER";
     case mesh::BleKind::SetName: return "SET_NAME";
     case mesh::BleKind::NodeName: return "NODE_NAME";
+    case mesh::BleKind::GetStored: return "GET_STORED";
+    case mesh::BleKind::SetPasskey: return "SET_PASSKEY";
+    case mesh::BleKind::Stored: return "STORED";
+    case mesh::BleKind::NodeSecurity: return "NODE_SECURITY";
   }
   return "?";
 }
@@ -64,7 +68,9 @@ mesh::BleKind kindFromName(const std::string& n) {
                                mesh::BleKind::GetPeers, mesh::BleKind::SetTtl,
                                mesh::BleKind::Recv,   mesh::BleKind::TxDone,
                                mesh::BleKind::NodeInfo, mesh::BleKind::Peer,
-                               mesh::BleKind::SetName, mesh::BleKind::NodeName};
+                               mesh::BleKind::SetName, mesh::BleKind::NodeName,
+                               mesh::BleKind::GetStored, mesh::BleKind::SetPasskey,
+                               mesh::BleKind::Stored, mesh::BleKind::NodeSecurity};
   for (auto k : all) {
     if (n == kindName(k)) return k;
   }
@@ -155,14 +161,26 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
     } else if (kind == "SET_TTL") {
       CHECK(msg.ttl == m["ttl"].get<int>());
       built.ttl = m["ttl"];
-    } else if (kind == "RECV" || kind == "PEER") {
+    } else if (kind == "SET_PASSKEY") {
+      CHECK(msg.owner == m["owner"].get<uint32_t>());
+      CHECK(msg.passkey == m["passkey"].get<uint32_t>());
+      built.owner = m["owner"];
+      built.passkey = m["passkey"];
+    } else if (kind == "NODE_SECURITY") {
+      CHECK(msg.status == m["status"].get<int>());
+      CHECK(msg.passkeyOn == m["passkey_on"].get<int>());
+      CHECK(msg.stored == m["stored"].get<int>());
+      built.status = m["status"];
+      built.passkeyOn = m["passkey_on"];
+      built.stored = m["stored"];
+    } else if (kind == "RECV" || kind == "PEER" || kind == "STORED") {
       CHECK(msg.rssi == m["rssi"].get<int>());
       CHECK(hex(msg.data, msg.dataLen) == m["frame_hex"].get<std::string>());
       built.rssi = m["rssi"];
       auto fb = unhex(m["frame_hex"]);
       built.dataLen = static_cast<uint8_t>(fb.size());
       std::memcpy(built.data, fb.data(), fb.size());
-      if (kind == "PEER") {
+      if (kind == "PEER" || kind == "STORED") {
         CHECK(msg.ageS == m["age_s"].get<int>());
         built.ageS = m["age_s"];
       }

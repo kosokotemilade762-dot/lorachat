@@ -11,6 +11,8 @@ namespace mesh {
 constexpr size_t kMaxBleMsg = 244;  // MTU 247 - 3
 constexpr size_t kMaxFwVersion = 16;
 constexpr size_t kMaxBoardName = 20;  // bytes of UTF-8 (PROTOCOL.md §4.4)
+constexpr uint32_t kMaxPasskey = 999999;      // 6 digits (PROTOCOL.md §4.6)
+constexpr uint32_t kPasskeyOff = 0xFFFFFFFF;  // SET_PASSKEY: turn the lock off
 
 enum class BleKind : uint8_t {
   // phone -> node
@@ -19,12 +21,16 @@ enum class BleKind : uint8_t {
   GetPeers = 0x03,
   SetTtl = 0x04,
   SetName = 0x05,
+  GetStored = 0x06,
+  SetPasskey = 0x07,
   // node -> phone
   Recv = 0x81,
   TxDone = 0x82,
   NodeInfo = 0x83,
   Peer = 0x84,
   NodeName = 0x85,
+  Stored = 0x86,
+  NodeSecurity = 0x87,
 };
 
 enum class TxStatus : uint8_t { Sent = 0, QueueFull = 1, Invalid = 2, RadioError = 3 };
@@ -46,6 +52,11 @@ struct BleMsg {
   uint32_t owner = 0;        // SetName (not 0), NodeName (0 = nobody)
   char name[kMaxBoardName + 1] = {};  // SetName, NodeName: UTF-8, NUL-terminated
   uint8_t nameLen = 0;
+  uint32_t passkey = 0;      // SetPasskey (0-999999, or kPasskeyOff)
+  uint8_t passkeyOn = 0;     // NodeSecurity (0/1)
+  uint8_t stored = 0;        // NodeSecurity: frames waiting
+  // NodeSecurity uses status (NameStatus values: Ok / NotOwner).
+  // Stored uses rssi, ageS, data/dataLen like Peer.
   int8_t rssi = 0;           // Recv, Peer
   uint16_t ageS = 0;         // Peer
   uint16_t nodeId = 0;       // NodeInfo
