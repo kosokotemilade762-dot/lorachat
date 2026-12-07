@@ -52,7 +52,7 @@ class AutoReconnect extends ChangeNotifier {
   bool _paused = false;
   int _failures = 0;
   Timer? _timer;
-  LinkState _last;
+  late LinkState _last;
   bool _started = false;
 
   /// The board this phone reconnects to, if any.
