@@ -179,7 +179,7 @@ void main() {
 
       link.reachable = false;
       link.drop();
-      fake.flushMicrotasks();
+      fake.elapse(Duration.zero);
       expect(link.waits, 1, reason: 'asked right away, no backoff');
       fake.elapse(const Duration(hours: 1));
       expect(link.waits, 1);
