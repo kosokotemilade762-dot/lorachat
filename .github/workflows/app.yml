@@ -48,7 +48,7 @@ jobs:
           PROPS
 
       - run: flutter pub get
-      - run: flutter build apk --release
+      - run: flutter build apk --release --dart-define=FEEDBACK_URL=${{ secrets.FEEDBACK_URL }} --dart-define=FEEDBACK_TOKEN=${{ secrets.FEEDBACK_TOKEN }}
 
       - uses: actions/upload-artifact@v7
         with:

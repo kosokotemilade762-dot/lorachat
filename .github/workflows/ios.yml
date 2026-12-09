@@ -30,7 +30,7 @@ jobs:
 
       - name: Build iOS (no codesign)
         working-directory: app
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --dart-define=FEEDBACK_URL=${{ secrets.FEEDBACK_URL }} --dart-define=FEEDBACK_TOKEN=${{ secrets.FEEDBACK_TOKEN }}
 
       - name: Package IPA
         run: |

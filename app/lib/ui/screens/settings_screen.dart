@@ -14,11 +14,12 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/nickname_field.dart';
 import '../routes.dart';
+import 'feedback_screen.dart';
 import 'gallery_screen.dart';
 import 'tutorial_screen.dart';
 import 'my_code_screen.dart';
 
-const appVersion = '0.5.2';
+const appVersion = '0.5.3';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -226,6 +227,9 @@ class SettingsScreen extends StatelessWidget {
             ),
           );
         }, subtitle: 'Replay the tour of every feature'),
+        action(AppIcons.feedback, 'Send feedback', () {
+          Navigator.of(context).push(slideRoute<void>(const FeedbackScreen()));
+        }, subtitle: 'What you like, what you don\'t, what you want next'),
         section('About'),
         action(
           AppIcons.info,

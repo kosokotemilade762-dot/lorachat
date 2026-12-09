@@ -88,6 +88,17 @@ abstract final class AppIcons {
 
   // Settings / misc
   static IconData get vibrate => PhosphorLight.vibrate;
+
+  // Feedback (feedback_screen.dart): light = not picked, fill = picked.
+  static IconData get feedback => PhosphorLight.chatCenteredText;
+  static IconData like({bool active = false}) =>
+      _w(PhosphorLight.thumbsUp, PhosphorFill.thumbsUp, active);
+  static IconData dislike({bool active = false}) =>
+      _w(PhosphorLight.thumbsDown, PhosphorFill.thumbsDown, active);
+  static IconData idea({bool active = false}) =>
+      _w(PhosphorLight.lightbulb, PhosphorFill.lightbulb, active);
+  static IconData bug({bool active = false}) =>
+      _w(PhosphorLight.bug, PhosphorFill.bug, active);
   static IconData get info => PhosphorLight.info;
   static IconData get palette => PhosphorLight.palette;
   static IconData get warning => PhosphorLight.warningCircle;

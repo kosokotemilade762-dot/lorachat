@@ -5,6 +5,11 @@ import 'package:flutter/widgets.dart';
 
 abstract final class PhosphorLight {
   static const _family = 'PhosphorLight';
+  static const thumbsUp = IconData(0xe48e, fontFamily: _family);
+  static const thumbsDown = IconData(0xe48c, fontFamily: _family);
+  static const lightbulb = IconData(0xe2dc, fontFamily: _family);
+  static const bug = IconData(0xe5f4, fontFamily: _family);
+  static const chatCenteredText = IconData(0xe166, fontFamily: _family);
   static const chatsCircle = IconData(0xe17e, fontFamily: _family);
   static const chatCircle = IconData(0xe168, fontFamily: _family);
   static const broadcast = IconData(0xe0f2, fontFamily: _family);
@@ -70,6 +75,11 @@ abstract final class PhosphorLight {
 
 abstract final class PhosphorFill {
   static const _family = 'PhosphorFill';
+  static const thumbsUp = IconData(0xe48e, fontFamily: _family);
+  static const thumbsDown = IconData(0xe48c, fontFamily: _family);
+  static const lightbulb = IconData(0xe2dc, fontFamily: _family);
+  static const bug = IconData(0xe5f4, fontFamily: _family);
+  static const chatCenteredText = IconData(0xe166, fontFamily: _family);
   static const chatsCircle = IconData(0xe17e, fontFamily: _family);
   static const chatCircle = IconData(0xe168, fontFamily: _family);
   static const broadcast = IconData(0xe0f2, fontFamily: _family);

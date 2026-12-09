@@ -14,6 +14,7 @@ import 'crypto/key_ring.dart';
 import 'crypto/mesh_cipher.dart';
 import 'demo/demo_world.dart';
 import 'demo/fake_node_link.dart';
+import 'feedback/feedback_service.dart';
 import 'link/ble_node_link.dart';
 import 'link/ble_transport.dart';
 import 'link/node_link.dart';
@@ -47,6 +48,7 @@ class AppServices {
     required this.tiles,
     required this.auto,
     required this.keeper,
+    required this.feedback,
   });
   final NodeLink link;
   final ChatStore store;
@@ -58,8 +60,10 @@ class AppServices {
   final TileStore tiles;
   final AutoReconnect auto;
   final BackgroundKeeper keeper;
+  final FeedbackService feedback;
 
   void dispose() {
+    feedback.dispose();
     keeper.dispose();
     auto.dispose();
     location.dispose();
@@ -85,6 +89,8 @@ Future<AppServices> createServices({
   bool removeOldDemoData = false,
   bool? autoReconnect,
   BackgroundService? background,
+  FeedbackPost? feedbackPost,
+  String? feedbackUrl,
 }) async {
   final secretStore =
       secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
@@ -197,6 +203,14 @@ Future<AppServices> createServices({
         background ??
         (link == null ? BackgroundService.platform() : FakeBackgroundService()),
   );
+  // Feedback waits on the phone until there's internet (DECISIONS #76).
+  final feedbackService = FeedbackService(
+    repo: chatRepo,
+    saved: data.settings,
+    post: feedbackPost,
+    endpoint: feedbackUrl,
+  );
+  if (link == null) feedbackService.start();
   final tileStore = tiles ?? TileStore();
   // Not awaited: the plugin's first call can be slow and the UI shouldn't wait.
   unawaited(notifier.start());
@@ -212,6 +226,7 @@ Future<AppServices> createServices({
     auto: auto,
     keeper: keeper,
     tiles: tileStore,
+    feedback: feedbackService,
   );
 }
 
@@ -246,6 +261,7 @@ Widget buildApp(AppServices s) => MultiProvider(
     ChangeNotifierProvider<LocationService>.value(value: s.location),
     Provider<TileStore>.value(value: s.tiles),
     ChangeNotifierProvider<AutoReconnect>.value(value: s.auto),
+    ChangeNotifierProvider<FeedbackService>.value(value: s.feedback),
   ],
   child: const LoRaChatApp(),
 );
@@ -259,6 +275,11 @@ Future<void> main() async {
   // Back in the foreground: re-announce, so people who joined while the app
   // was in the background can find us (DECISIONS #68). The binding holds the
   // listener, so it lives as long as the app.
-  AppLifecycleListener(onResume: services.service.announceIfStale);
+  AppLifecycleListener(
+    onResume: () {
+      services.service.announceIfStale();
+      services.feedback.flush();
+    },
+  );
   runApp(buildApp(services));
 }

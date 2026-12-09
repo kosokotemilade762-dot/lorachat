@@ -105,7 +105,7 @@ Apple account is needed.
 ## Repo layout
 
 ```
-docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, PHASE4.md, PHASE7.md, UI_GUIDELINES.md
+docs/                      PLAN.md, DECISIONS.md, FEEDBACK.md, PHASE0.md, PHASE3.md, PHASE4.md, PHASE7.md, UI_GUIDELINES.md
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
 firmware/lorachat_fw/      main sketch + E220 driver + NimBLE phone link + serial console (Arduino-specific)
   src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic), codecs; radio + clock injected
@@ -125,6 +125,7 @@ app/                       Flutter app
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLCipher SQLite / memory), DatabaseKey
   lib/notify/              MessageNotifier (local notifications + inline reply)
+  lib/feedback/            FeedbackService (offline queue → Google Sheet, docs/FEEDBACK.md)
   lib/ui/                  screens + widgets (Map, Find, SOS screens are Phase 6c) (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, test.yml
