@@ -18,6 +18,11 @@ abstract final class AppSizes {
   static const tabBarHeight = 72.0;
   static const mascot = 132.0;
 
+  // First-run tour (tutorial_screen.dart)
+  static const tutorialIcon = 64.0;
+  static const dot = 8.0;
+  static const dotActive = 24.0;
+
   /// Siren on the full-screen SOS alert.
   static const sosAlertIcon = 96.0;
   static const signalBarWidth = 4.0;

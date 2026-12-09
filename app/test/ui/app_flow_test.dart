@@ -45,7 +45,21 @@ void main() {
       await tester.pumpWidget(buildApp(services));
       await tester.pump();
 
-      // First run: nickname.
+      // First run: the tour, then the nickname.
+      expect(find.text('Chat when there\'s no signal'), findsOneWidget);
+      await tester.tap(find.text('Next'));
+      await settle(tester);
+      expect(find.text('Pair your board once'), findsOneWidget);
+      await tester.tap(find.text('Back'));
+      await settle(tester);
+      expect(find.text('Chat when there\'s no signal'), findsOneWidget);
+      for (var i = 0; i < 6; i++) {
+        await tester.tap(find.text('Next'));
+        await settle(tester);
+      }
+      expect(find.text('Good to know'), findsOneWidget);
+      await tester.tap(find.text('Pick your name'));
+      await settle(tester);
       expect(find.text('What should people call you?'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'Zoë');
       await tester.pump();

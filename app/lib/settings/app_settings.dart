@@ -26,6 +26,19 @@ class AppSettings extends ChangeNotifier {
   static const _kNotify = 'notifications';
   static const _kNotifyMesh = 'notifications_mesh';
   static const _kMapRadar = 'map_radar';
+  static const _kTutorial = 'tutorial_done';
+
+  bool _tutorialDone = false;
+
+  /// The first-run tour was finished or skipped. People who already had a
+  /// nickname before the tour existed skip it (they can replay it in Settings).
+  bool get tutorialDone => _tutorialDone || hasNickname;
+
+  Future<void> finishTutorial() async {
+    _tutorialDone = true;
+    notifyListeners();
+    await repo.setSetting(_kTutorial, 'true');
+  }
 
   /// Old builds' saved choice of the demo board. Demo mode is gone from
   /// phones (DECISIONS #68); the key is only reset by the one-time clean-up.
@@ -47,6 +60,7 @@ class AppSettings extends ChangeNotifier {
     notifier.enabled = saved[_kNotify] != 'false';
     notifier.meshEnabled = saved[_kNotifyMesh] == 'true';
     _mapRadar = saved[_kMapRadar] == 'true';
+    _tutorialDone = saved[_kTutorial] == 'true';
   }
 
   bool get notifications => notifier.enabled;

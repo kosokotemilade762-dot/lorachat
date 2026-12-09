@@ -15,9 +15,10 @@ import '../../theme/app_sizes.dart';
 import '../widgets/nickname_field.dart';
 import '../routes.dart';
 import 'gallery_screen.dart';
+import 'tutorial_screen.dart';
 import 'my_code_screen.dart';
 
-const appVersion = '0.5.1';
+const appVersion = '0.5.2';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -212,6 +213,19 @@ class SettingsScreen extends StatelessWidget {
             MaterialPageRoute<void>(builder: (_) => const GalleryScreen()),
           );
         }, subtitle: 'Every bubble state, empty state and indicator'),
+        section('Help'),
+        action(AppIcons.info, 'How LoRaChat works', () {
+          Navigator.of(context).push(
+            slideRoute<void>(
+              Builder(
+                builder: (route) => TutorialScreen(
+                  doneLabel: 'Done',
+                  onDone: () => Navigator.of(route).pop(),
+                ),
+              ),
+            ),
+          );
+        }, subtitle: 'Replay the tour of every feature'),
         section('About'),
         action(
           AppIcons.info,

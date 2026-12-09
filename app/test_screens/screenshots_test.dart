@@ -97,6 +97,14 @@ void main() {
     final store = services.store;
     await tester.pumpWidget(framed(buildApp(services)));
     await tester.pump();
+    // First-run tour: one shot per page.
+    for (var i = 1; i <= 7; i++) {
+      await shot(tester, '00_tour_$i');
+      await tester.tap(find.text(i == 7 ? 'Pick your name' : 'Next'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+    }
     await shot(tester, '00_onboarding');
     await tester.enterText(find.byType(TextField), 'Zoë');
     await tester.pump();
