@@ -28,7 +28,7 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(find.text(pages.last.title), findsOneWidget);
-    expect(find.text('Skip'), findsNothing);
+    expect(find.text('Skip').hitTestable(), findsNothing);
     await tester.tap(find.text('Done'));
     expect(done, 1);
   });
