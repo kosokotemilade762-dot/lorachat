@@ -20,9 +20,17 @@ add_library(mesh_core STATIC ${MESH_CORE_SRC})
 target_include_directories(mesh_core PUBLIC ${MESH_CORE_DIR})
 target_compile_options(mesh_core PRIVATE -Wall -Wextra -Werror)
 
+# RAK3172 AT P2P driver: pure C++ too (DECISIONS #77), tested against a fake module.
+set(RAK3172_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../lorachat_fw/src/rak3172)
+file(GLOB RAK3172_SRC CONFIGURE_DEPENDS ${RAK3172_DIR}/*.cpp)
+add_library(rak3172 STATIC ${RAK3172_SRC})
+target_include_directories(rak3172 PUBLIC ${RAK3172_DIR})
+target_link_libraries(rak3172 PUBLIC mesh_core)
+target_compile_options(rak3172 PRIVATE -Wall -Wextra -Werror)
+
 file(GLOB TEST_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*_test.cpp)
 add_executable(mesh_core_tests test_main.cpp ${TEST_SRC})
-target_link_libraries(mesh_core_tests PRIVATE mesh_core doctest::doctest nlohmann_json::nlohmann_json)
+target_link_libraries(mesh_core_tests PRIVATE mesh_core rak3172 doctest::doctest nlohmann_json::nlohmann_json)
 target_compile_definitions(mesh_core_tests PRIVATE
   VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../../protocol/vectors.json")
 

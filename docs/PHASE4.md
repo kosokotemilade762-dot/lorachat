@@ -13,7 +13,7 @@ locations, SOS) now goes over the real radio.
 ## Setup
 
 1. **Firmware.** Actions → latest green **Firmware** run (on the `phase-4` branch) →
-   `lorachat-fw-merged` → `lorachat_fw.merged.bin`. Flash both boards at **0x0** with
+   `lorachat-fw-e220-merged` → `lorachat_fw_e220.merged.bin` (E220 boards; `lorachat-fw-rak3172-merged` for PCB v2). Flash both boards at **0x0** with
    https://esptool.spacehuhn.com.
    On the serial monitor after RESET you should see `fw 0.4.2` and
    `Bluetooth: advertising as LoRaChat-XXXX`. Note each board's ID.

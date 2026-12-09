@@ -5,7 +5,7 @@ boards can't hear each other, so anything between them must be relayed by the mi
 
 **Do Phase 0 first** on every board (`docs/PHASE0.md`): it proves the wiring and E220 config.
 
-**Firmware:** artifact `lorachat-fw-merged` → `lorachat_fw.merged.bin` from the latest green
+**Firmware:** artifact `lorachat-fw-e220-merged` → `lorachat_fw_e220.merged.bin` (E220 boards; `lorachat-fw-rak3172-merged` for PCB v2) from the latest green
 **Firmware** run. Flash it at offset **0x0** with https://esptool.spacehuhn.com, on all three
 boards. There's no app connection yet (Bluetooth arrives in Phase 4); you drive each board from
 a serial monitor at **115200** baud (e.g. https://serial.huhn.me, line ending "Newline").
