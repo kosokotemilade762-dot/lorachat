@@ -78,5 +78,8 @@ void main() {
     expect(posted.single['text'], 'Group photos');
     expect(jsonEncode(posted.single), isNot(contains('Zoë')));
     expect(find.text('Thanks! Your feedback was sent.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    services.dispose();
   });
 }
