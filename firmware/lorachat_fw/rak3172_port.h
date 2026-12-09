@@ -6,6 +6,8 @@
 #include "board_pins.h"
 #include "src/rak3172/rak3172.h"
 
+#if defined(LORACHAT_RADIO_RAK3172)
+
 class ArduinoRakPort : public rak::Port {
  public:
   void begin() {
@@ -31,3 +33,5 @@ class SerialRakLog : public rak::Log {
  public:
   void line(const char* text) override { Serial.println(text); }
 };
+
+#endif  // LORACHAT_RADIO_RAK3172
