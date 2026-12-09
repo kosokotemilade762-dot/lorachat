@@ -9,6 +9,7 @@
 
 #include "ble_msg.h"
 #include "frame.h"
+#include "lora_airtime.h"
 
 namespace mesh {
 
@@ -16,8 +17,9 @@ namespace mesh {
 // Apps ignore it; nodes relay it like any broadcast.
 constexpr uint8_t kTypeDebug = 15;
 
-// The E220. ready() mirrors AUX HIGH (idle, may transmit). transmit() hands one
-// whole frame to the module and returns false if it couldn't.
+// The LoRa module (RAK3172 or, on v1 boards, the E220). ready() = idle and may
+// transmit. transmit() hands one whole frame to the module and returns false if
+// it couldn't.
 class Radio {
  public:
   virtual ~Radio() = default;
@@ -69,7 +71,16 @@ struct MeshConfig {
   // earlier slots; nearer nodes then hear them and cancel. 0 = continuous delay.
   uint8_t relaySlots = 8;
   uint32_t slotGuardMs = 40;
-  uint32_t airRateBps = 2400;  // E220 REG0 air rate, for airtime estimates
+  // How long a frame holds the channel (DECISIONS #77): LoRa time on air from
+  // SF/BW/CR/preamble. airRateBps > 0 instead uses the E220 byte-rate estimate
+  // (v1 boards built with LORACHAT_RADIO_E220).
+  LoraParams lora;
+  uint32_t airRateBps = 0;
+  // Radio -> MCU hand-off of a received frame: fixed part + per byte.
+  // RAK3172: hex at 115200 baud (~0.17 ms/byte) plus the event line overhead.
+  // E220: 9600 baud (1.042 ms/byte) plus the driver's 20 ms end-of-packet gap.
+  uint32_t rxHandoffMs = 5;
+  uint32_t rxHandoffUsPerByte = 174;
   uint8_t suppressAfter = 2;       // cancel our relay after hearing this many copies
   uint32_t quietMs = 50;           // nothing received for this long before we talk
   uint32_t backoffMaxMs = 300;     // then a random 0..backoffMax wait
@@ -145,8 +156,11 @@ class MeshNode {
   size_t queueDepth() const { return queueLen_; }
   const MeshStats& stats() const { return stats_; }
   uint32_t randomMsgId();
-  // Time a frame of n bytes holds the channel (preamble + payload at airRateBps).
+  // Time a frame of n bytes holds the channel (LoRa time on air).
   uint32_t airtimeMs(size_t n) const;
+  // New radio settings (console / app): relay timing follows them.
+  void setLoraParams(const LoraParams& p) { cfg_.lora = p; }
+  const LoraParams& loraParams() const { return cfg_.lora; }
 
   struct PeerEntry {
     bool used = false;

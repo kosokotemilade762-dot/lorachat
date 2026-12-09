@@ -1,17 +1,21 @@
-// E220-900T22D driver (Arduino-specific; mesh_core only sees the Radio interface).
-// Pins and config: CLAUDE.md "Hardware facts" / PLAN.md §3. Never change them here.
+// E220-900T22D driver for v1 boards (Arduino-specific; mesh_core only sees the
+// Radio interface). Pins: board_pins.h. Config: CLAUDE.md / PLAN.md §3.
 #pragma once
 #include <Arduino.h>
 
 #include "src/mesh_core/mesh_node.h"
 
+#include "board_pins.h"
+
+#if defined(LORACHAT_RADIO_E220)
+// Only built for v1 boards (-DLORACHAT_RADIO_E220); see board_pins.h.
 class E220 : public mesh::Radio {
  public:
-  static const int kPinTx = 4;   // C3 TX -> E220 RXD
-  static const int kPinRx = 5;   // C3 RX <- E220 TXD
-  static const int kPinAux = 3;  // HIGH = ready
-  static const int kPinM0 = 6;
-  static const int kPinM1 = 7;
+  static const int kPinTx = pins::kRadioTx;
+  static const int kPinRx = pins::kRadioRx;
+  static const int kPinAux = pins::kE220Aux;
+  static const int kPinM0 = pins::kE220M0;
+  static const int kPinM1 = pins::kE220M1;
 
   // Writes the fixed config, reads it back, switches to normal mode.
   // Returns true if the read-back matches.
@@ -41,3 +45,4 @@ class E220 : public mesh::Radio {
   uint32_t lastByteAt_ = 0;
   uint32_t overflows_ = 0;
 };
+#endif  // LORACHAT_RADIO_E220

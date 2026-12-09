@@ -1,14 +1,20 @@
 // LoRaChat node firmware.
-// Phase 4: E220 radio + mesh_core relay + BLE link to the phone + USB serial console.
-// Arduino-specific code lives here; portable logic lives in src/mesh_core (no Arduino calls).
+// Radio (board_pins.h): RAK3172 over RUI3 AT commands (PCB v2, default) or, built
+// with -DLORACHAT_RADIO_E220, the E220 of v1 boards. Plus mesh_core relay, the BLE
+// link to the phone and a USB serial console.
+// Arduino-specific code lives here; portable logic lives in src/mesh_core and
+// src/rak3172 (no Arduino calls).
 // Console (115200 baud, newline): help, info, stats, ble, peers, send <text>, ping [id], ttl <n>,
-// log on|off, name, name reset, passkey, passkey <6 digits>|off, reset
+// log on|off, name, name reset, passkey, passkey <6 digits>|off, reset,
+// radio, radio reset, radio preset standard|fast|long, radio sf|bw|power <n> (RAK3172)
 
 #include <Arduino.h>
 #include <Preferences.h>
 
 #include "ble_phone.h"
+#include "board_pins.h"
 #include "e220.h"
+#include "rak3172_port.h"
 #include "src/mesh_core/mesh_node.h"
 #include "src/mesh_core/node_id.h"
 #include "src/mesh_core/version.h"
@@ -78,7 +84,15 @@ class ConsoleObserver : public mesh::MeshObserver {
   }
 };
 
+#if defined(LORACHAT_RADIO_E220)
 E220 radio;
+#else
+ArduinoRakPort rakPort;
+SerialRakLog rakLog;
+rak::Rak3172 radio(rakPort, &rakLog);
+rak::RadioConfig radioCfg;  // saved in NVS: rsf, rbw, rpwr (DECISIONS #77)
+int8_t lastSnr = 0;
+#endif
 BlePhone phone;
 EspRng rng;
 ConsoleObserver observer;
@@ -123,6 +137,102 @@ uint16_t readNodeId() {
   return mesh::nodeIdFromMac(mac);
 }
 
+#if defined(LORACHAT_RADIO_RAK3172)
+rak::RadioConfig loadRadioConfig() {
+  rak::RadioConfig c;
+  c.sf = (uint8_t)prefs.getUChar("rsf", c.sf);
+  c.bwKhz = (uint16_t)prefs.getUShort("rbw", c.bwKhz);
+  c.txPowerDbm = (uint8_t)prefs.getUChar("rpwr", c.txPowerDbm);
+  if (rak::validate(c) != nullptr) c = rak::RadioConfig{};  // bad flash: defaults
+  return c;
+}
+
+// Saves new settings, hands them to the driver and to the mesh's airtime maths.
+bool applyRadioConfig(const rak::RadioConfig& c) {
+  const char* why = rak::validate(c);
+  if (why != nullptr) {
+    Serial.printf("not changed: %s\n", why);
+    return false;
+  }
+  radioCfg = c;
+  prefs.putUChar("rsf", c.sf);
+  prefs.putUShort("rbw", c.bwKhz);
+  prefs.putUChar("rpwr", c.txPowerDbm);
+  radio.setConfig(c);
+  node->setLoraParams(rak::loraParams(c));
+  Serial.printf("radio: SF%u / %u kHz / %u dBm; every board must use the same settings\n", c.sf,
+                c.bwKhz, c.txPowerDbm);
+  return true;
+}
+
+const char* linkName(rak::Link l) {
+  switch (l) {
+    case rak::Link::Starting: return "starting";
+    case rak::Link::Online: return "online";
+    case rak::Link::Offline: return "OFFLINE";
+  }
+  return "?";
+}
+
+void printRadio() {
+  const rak::DriverStats& s = radio.stats();
+  rak::Preset p;
+  const bool named = rak::presetOf(radioCfg, p);
+  Serial.printf("RAK3172 %s (%s) | RUI3 %s\n", linkName(radio.link()), radio.stepName(),
+                radio.version()[0] ? radio.version() : "?");
+  Serial.printf("  %.3f MHz | SF%u | BW %u kHz | CR 4/%u | preamble %u | %u dBm | preset %s\n",
+                radioCfg.freqHz / 1e6, radioCfg.sf, radioCfg.bwKhz, radioCfg.cr + 5,
+                radioCfg.preamble, radioCfg.txPowerDbm, named ? rak::presetName(p) : "custom");
+  Serial.printf("  sync word %04X%s | CAD %s | 200-byte frame on air %lu ms\n", radioCfg.syncWord,
+                radio.syncWordSupported() ? "" : " (not supported: default)",
+                radio.cadSupported() ? "on" : "not supported (random backoff only)",
+                (unsigned long)node->airtimeMs(200));
+  Serial.printf(
+      "  rx %lu (bad %lu, dropped %lu, last SNR %d dB) | tx done %lu, failed %lu | rx re-armed %lu\n",
+      (unsigned long)s.rxPackets, (unsigned long)s.rxBad, (unsigned long)s.rxDropped, lastSnr,
+      (unsigned long)s.txDone, (unsigned long)s.txFailed, (unsigned long)s.rearms);
+  Serial.printf("  resets %lu, self-reboots %lu | command timeouts %lu, errors %lu | config rewrites %lu\n",
+                (unsigned long)s.resets, (unsigned long)s.unexpectedBoots,
+                (unsigned long)s.cmdTimeouts, (unsigned long)s.cmdErrors,
+                (unsigned long)s.configWrites);
+}
+
+void handleRadio(const String& args) {
+  if (args.length() == 0) {
+    printRadio();
+    return;
+  }
+  if (args == "reset") {
+    radio.requestReset();
+    Serial.println("radio: resetting the RAK3172 and reapplying its config");
+    return;
+  }
+  rak::RadioConfig c = radioCfg;
+  if (args.startsWith("preset ")) {
+    const String name = args.substring(7);
+    if (name == "standard") c = rak::presetConfig(rak::Preset::Standard);
+    else if (name == "fast") c = rak::presetConfig(rak::Preset::Fast);
+    else if (name == "long") c = rak::presetConfig(rak::Preset::LongRange);
+    else {
+      Serial.println("presets: standard (SF7/125), fast (SF7/250), long (SF9/125)");
+      return;
+    }
+    c.txPowerDbm = radioCfg.txPowerDbm;
+  } else if (args.startsWith("sf ")) {
+    c.sf = (uint8_t)args.substring(3).toInt();
+  } else if (args.startsWith("bw ")) {
+    c.bwKhz = (uint16_t)args.substring(3).toInt();
+  } else if (args.startsWith("power ")) {
+    c.txPowerDbm = (uint8_t)args.substring(6).toInt();
+  } else {
+    Serial.println("radio | radio reset | radio preset standard|fast|long | radio sf <7-12> | "
+                   "radio bw <125|250|500> | radio power <5-22>");
+    return;
+  }
+  applyRadioConfig(c);
+}
+#endif
+
 void printHelp() {
   Serial.println(
       "Commands:\n"
@@ -138,27 +248,43 @@ void printHelp() {
       "  name reset      forget the name and owner (e.g. lost phone)\n"
       "  passkey         is the passkey lock on? how many phones are paired\n"
       "  passkey <6 digits> | passkey off   set / clear the lock (restarts)\n"
-      "  reset           clear name, owner, passkey and pairings (restarts)");
+      "  reset           clear name, owner, passkey and pairings (restarts)"
+#if defined(LORACHAT_RADIO_RAK3172)
+      "\n  radio           RAK3172 state, settings and counters"
+      "\n  radio reset     pulse RST and reapply the config"
+      "\n  radio preset standard|fast|long   SF7/125 | SF7/250 | SF9/125"
+      "\n  radio sf <7-12> | radio bw <125|250|500> | radio power <5-22>"
+#endif
+  );
 }
 
 void printInfo() {
   char id[5];
   mesh::formatNodeId(nodeId, id);
+#if defined(LORACHAT_RADIO_E220)
+  const char* radioState = radio.configOk() ? "E220 OK" : "E220 CONFIG FAILED";
+#else
+  const char* radioState = radio.online() ? "RAK3172 online" : (radio.link() == rak::Link::Offline ? "RAK3172 OFFLINE" : "RAK3172 starting");
+#endif
   Serial.printf("LoRaChat fw %s | protocol v%d | node %s | ttl %u | queue %u | radio %s | uptime %lus\n",
                 mesh::kFirmwareVersion, mesh::kProtocolVersion, id, node->defaultTtl(),
-                (unsigned)node->queueDepth(), radio.configOk() ? "OK" : "CONFIG FAILED",
-                (unsigned long)(millis() / 1000));
+                (unsigned)node->queueDepth(), radioState, (unsigned long)(millis() / 1000));
 }
 
 void printStats() {
   const mesh::MeshStats& s = node->stats();
   Serial.printf(
       "heard %lu (bad %lu, duplicate %lu) | delivered %lu | relayed %lu of %lu queued, %lu "
-      "suppressed | sent own %lu | dropped %lu, refused %lu | radio errors %lu | uart overflows %lu\n",
+      "suppressed | sent own %lu | dropped %lu, refused %lu | radio errors %lu | %s %lu\n",
       (unsigned long)s.rxFrames, (unsigned long)s.rxBad, (unsigned long)s.rxDuplicate,
       (unsigned long)s.delivered, (unsigned long)s.relayed, (unsigned long)s.relayQueued,
       (unsigned long)s.suppressed, (unsigned long)s.originated, (unsigned long)s.queueDrops,
-      (unsigned long)s.queueFull, (unsigned long)s.radioErrors, (unsigned long)radio.overflows());
+      (unsigned long)s.queueFull, (unsigned long)s.radioErrors,
+#if defined(LORACHAT_RADIO_E220)
+      "uart overflows", (unsigned long)radio.overflows());
+#else
+      "radio tx failed", (unsigned long)radio.stats().txFailed);
+#endif
 }
 
 void printBle() {
@@ -249,6 +375,10 @@ void handleLine(String line) {
     NimBLEDevice::deleteAllBonds();
     Serial.println("[RESET] name, owner, passkey and pairings cleared; restarting");
     restartAtMs = millis() + 500;
+#if defined(LORACHAT_RADIO_RAK3172)
+  } else if (line == "radio" || line.startsWith("radio ")) {
+    handleRadio(line.length() > 6 ? line.substring(6) : String());
+#endif
   } else if (line == "log on" || line == "log off") {
     logFrames = line == "log on";
     Serial.printf("frame log %s\n", logFrames ? "on" : "off");
@@ -281,13 +411,27 @@ void setup() {
   char id[5];
   mesh::formatNodeId(nodeId, id);
   Serial.printf("\n=== LoRaChat node %s, fw %s ===\n", id, mesh::kFirmwareVersion);
-  radio.begin(Serial);
+  prefs.begin("lorachat", false);
 
   mesh::MeshConfig cfg;
   cfg.nodeId = nodeId;
   cfg.fwVersion = mesh::kFirmwareVersion;
+#if defined(LORACHAT_RADIO_E220)
+  radio.begin(Serial);
+  cfg.airRateBps = 2400;         // E220 REG0
+  cfg.rxHandoffMs = 20;          // driver's end-of-packet gap
+  cfg.rxHandoffUsPerByte = 1042; // 9600 baud
+#else
+  if (!pins::kPinsConfirmed) {
+    Serial.println("!!! board_pins.h: RAK3172 pins are placeholders, not yet checked against "
+                   "the v2 schematic !!!");
+  }
+  radioCfg = loadRadioConfig();
+  rakPort.begin();
+  radio.begin(radioCfg, millis());
+  cfg.lora = rak::loraParams(radioCfg);
+#endif
   node = new mesh::MeshNode(cfg, radio, rng, &phone, &observer);
-  prefs.begin("lorachat", false);
   node->loadBoardName(prefs.getUInt("owner", 0), prefs.getString("name", "").c_str());
   const uint32_t passkey = prefs.getUInt("passkey", mesh::kPasskeyOff);
   node->setPasskeyOn(passkey <= mesh::kMaxPasskey);
@@ -302,7 +446,12 @@ void loop() {
   static uint8_t buf[mesh::kMaxFrame];
   size_t n = 0;
   int8_t rssi = 0;
+#if defined(LORACHAT_RADIO_E220)
   if (radio.poll(buf, n, rssi)) node->onRadioPacket(buf, n, rssi, millis());
+#else
+  radio.poll(millis());
+  while (radio.takePacket(buf, n, rssi, lastSnr)) node->onRadioPacket(buf, n, rssi, millis());
+#endif
   node->tick(millis());
   switch (phone.poll(*node, millis())) {
     case BlePhone::Event::Connected: Serial.println("[BLE]  phone connected"); break;

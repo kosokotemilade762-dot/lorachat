@@ -1,5 +1,7 @@
 #include "e220.h"
 
+#if defined(LORACHAT_RADIO_E220)
+
 namespace {
 const uint8_t kConfigCmd[9] = {0xC0, 0x00, 0x06, 0x00, 0x00, 0x62, 0x00, 0x41, 0x93};
 const uint8_t kReadCmd[3] = {0xC1, 0x00, 0x06};
@@ -102,3 +104,5 @@ bool E220::poll(uint8_t* out, size_t& n, int8_t& rssi) {
   rxOverflow_ = false;
   return !bad;
 }
+
+#endif  // LORACHAT_RADIO_E220

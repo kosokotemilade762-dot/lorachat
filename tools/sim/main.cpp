@@ -1,11 +1,15 @@
 // LoRaChat mesh simulator (PLAN.md §10 Phase 3).
 //
-// Runs N copies of the real mesh_core MeshNode against a simulated E220 radio:
+// Runs N copies of the real mesh_core MeshNode against a simulated radio
+// (--radio rak3172, the default, or e220 for v1 boards):
 // - nodes on a range graph (random placement or a line);
-// - airtime from packet size (2.4 kbps air rate), half duplex;
+// - airtime: LoRa time on air at the RAK3172's SF/BW (default SF7/125 kHz), or
+//   2.4 kbps for the E220; half duplex;
 // - collisions: two packets overlapping at a receiver are both lost (no capture);
-// - the E220 hands a packet to the MCU over 9600-baud UART after it's received,
-//   and the driver needs a 20 ms gap to see the end of it;
+// - the module hands a packet to the MCU after it's received: RAK3172 as a hex
+//   event line at 115200 baud, E220 over 9600 baud plus the driver's 20 ms gap;
+// - listen before talk: RAK3172 CAD / E220 LBT (both hold off while a packet is
+//   being heard);
 // - every node has a simulated phone running the app's traffic pattern:
 //   room messages, DMs with DM_ACK and the app's retries (PLAN §7.2).
 // Reports delivery rate, latency and airtime, and exits 1 below the thresholds
@@ -52,16 +56,31 @@ struct Options {
   int relayMaxMs = static_cast<int>(MeshConfig{}.relayDelayMaxMs);
   int backoffMaxMs = static_cast<int>(MeshConfig{}.backoffMaxMs);
   int relaySlots = MeshConfig{}.relaySlots;
-  bool lbt = true;          // model E220 listen-before-talk (REG3 bit 4; on since DECISIONS #53)
+  bool lbt = true;          // listen before talk: RAK3172 CAD / E220 LBT (DECISIONS #53, #77)
+  std::string radio = "rak3172";  // rak3172 | e220
+  int sf = 7;               // RAK3172 only
+  int bwKhz = 125;
 };
+
+// Set from the options before the run.
+bool g_e220 = false;
+LoraParams g_lora;
 
 // ---------------------------------------------------------------- timings
 
 // LoRa at 2.4 kbps air rate plus ~30 ms of preamble/header: a 200-byte frame
 // holds the channel for ~0.7 s (PLAN §3).
-uint32_t airtimeMs(size_t n) { return 30 + static_cast<uint32_t>(n * 8 * 1000 / 2400); }
+// RAK3172: LoRa time on air at the configured SF/BW.
+uint32_t airtimeMs(size_t n) {
+  if (g_e220) return 30 + static_cast<uint32_t>(n * 8 * 1000 / 2400);
+  return loraAirtimeMs(g_lora, n);
+}
 // E220 -> MCU over 9600 8N1 (~1.04 ms per byte) plus the driver's 20 ms end gap.
-uint32_t uartOutMs(size_t n) { return static_cast<uint32_t>((n + 1) * 1042 / 1000) + 20; }
+// RAK3172 -> MCU: "+EVT:RXP2P:..." with the frame as hex at 115200 (~0.17 ms/byte).
+uint32_t uartOutMs(size_t n) {
+  if (g_e220) return static_cast<uint32_t>((n + 1) * 1042 / 1000) + 20;
+  return static_cast<uint32_t>((n + 1) * 174 / 1000) + 5;
+}
 
 // ---------------------------------------------------------------- world
 
@@ -387,7 +406,9 @@ void usage() {
       "  --min-room F       (0)        --min-dm-ack F (0)   fail (exit 1) below these\n"
       "  tuning (defaults = firmware): --suppress N --relay-min MS --relay-max MS --backoff MS\n"
       "                              --slots N (0 = continuous random delay)\n"
-      "  --no-lbt           model the radio without listen-before-talk (the old config)\n");
+      "  --no-lbt           model the radio without listen-before-talk (the old config)\n"
+      "  --radio rak3172|e220  radio model (default rak3172)\n"
+      "  --sf N --bw KHZ    RAK3172 spreading factor (7-12) and bandwidth (default 7, 125)\n");
 }
 
 bool parse(int argc, char** argv, Options& o) {
@@ -406,6 +427,13 @@ bool parse(int argc, char** argv, Options& o) {
       o.lbt = true;  // the default; kept so old command lines still work
     } else if (a == "--no-lbt") {
       o.lbt = false;
+    } else if (a == "--radio" && i + 1 < argc) {
+      o.radio = argv[++i];
+      if (o.radio != "rak3172" && o.radio != "e220") return false;
+    } else if (a == "--sf" && i + 1 < argc) {
+      o.sf = std::atoi(argv[++i]);
+    } else if (a == "--bw" && i + 1 < argc) {
+      o.bwKhz = std::atoi(argv[++i]);
     } else if (a == "--topology" && i + 1 < argc) {
       o.topology = argv[++i];
     } else if (val(v)) {
@@ -448,6 +476,13 @@ int main(int argc, char** argv) {
     return 2;
   }
   w.rng.seed(w.opt.seed);
+  g_e220 = w.opt.radio == "e220";
+  g_lora.sf = static_cast<uint8_t>(w.opt.sf);
+  g_lora.bwHz = static_cast<uint32_t>(w.opt.bwKhz) * 1000;
+  if (!g_e220 && loraAirtimeMs(g_lora, 13) == 0) {
+    std::printf("Bad --sf/--bw\n");
+    return 2;
+  }
   int attempts = 0;
   while (!buildGraph(w)) {
     if (++attempts > 1000) {
@@ -476,6 +511,13 @@ int main(int argc, char** argv) {
     cfg.relayDelayMaxMs = static_cast<uint32_t>(w.opt.relayMaxMs);
     cfg.backoffMaxMs = static_cast<uint32_t>(w.opt.backoffMaxMs);
     cfg.relaySlots = static_cast<uint8_t>(w.opt.relaySlots);
+    if (g_e220) {
+      cfg.airRateBps = 2400;
+      cfg.rxHandoffMs = 20;
+      cfg.rxHandoffUsPerByte = 1042;
+    } else {
+      cfg.lora = g_lora;
+    }
     w.nodes.push_back(std::make_unique<MeshNode>(cfg, *w.radios[i], *w.rngs[i], w.phones[i].get()));
   }
 

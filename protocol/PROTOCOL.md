@@ -26,9 +26,14 @@ General rules:
 
 ## 2. LoRa frame
 
-One frame = one E220 transmission. The E220 appends **one RSSI byte** after each received
-packet. The radio driver strips it (dBm = −(256 − value)) before passing the frame to the
-decoder.
+One frame = one LoRa packet. The frame bytes on the air are the same with either radio:
+- **RAK3172** (PCB v2, DECISIONS #77): the driver sends a frame with `AT+PSEND=<hex>` and
+  receives it as `+EVT:RXP2P:<rssi>:<snr>:<hex>`; it passes the bytes, RSSI and SNR on.
+- **E220** (v1 boards): the module appends **one RSSI byte** after each received packet. The
+  driver strips it (dBm = −(256 − value)) before passing the frame to the decoder.
+
+A RAK3172 board and an E220 board can't hear each other (different chips, sync words and
+settings): every board in a mesh must run the same radio.
 
 | Offset | Size | Field | Notes |
 |---|---|---|---|

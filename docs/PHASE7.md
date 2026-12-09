@@ -3,7 +3,7 @@
 Needs: 2 boards on **firmware 0.5.0**, 2 phones on **app 0.5.0**, the serial monitor for
 board A. Run `docs/PHASE4.md` first or alongside (owner's choice, 2026-12-06).
 
-Flash both boards (Firmware workflow → `lorachat_fw.merged.bin` at 0x0). After RESET the serial
+Flash both boards (Firmware workflow → `lorachat_fw_e220.merged.bin` on E220 boards, `lorachat_fw_rak3172.merged.bin` on PCB v2, at 0x0). After RESET the serial
 monitor shows `fw 0.5.0` and `Bluetooth: advertising as …, passkey lock off`.
 
 | # | Do this | Pass looks like |

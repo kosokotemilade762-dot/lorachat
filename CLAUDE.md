@@ -9,6 +9,10 @@ don't silently change it. Decisions not covered by the plan go in `docs/DECISION
 
 ## Current phase
 
+**RAK3172 radio switch (owner, 2026-12-09): Phases R1-R4**, one branch + PR each, stacked on
+`phase-7`, CI green before the next: R1 radio driver (`phase-r1-rak3172-driver`), R2 robustness
++ protocol, R3 mesh / airtime / power, R4 app. Hand tests: `docs/RAK3172.md`.
+
 **Phase 7 — robustness: built 2026-12-06** (auto-reconnect #72, Android background service
 #73, store-and-forward #70, passkey lock + board settings #71). The owner tests Phases 4 and 7
 together (`docs/PHASE4.md` + `docs/PHASE7.md`, 2 boards + 2 phones).
@@ -27,25 +31,31 @@ Still pending:
 
 ## Hardware facts (do not change)
 
-- **Board:** ESP32-C3 SuperMini, Arduino core esp32 **2.0.x** (CI pins 2.0.17).
-  - FQBN: `esp32:esp32:esp32c3:CDCOnBoot=cdc` (required, or USB serial shows nothing).
-- **Radio:** E220-900T22D on HardwareSerial(1): `Serial1.begin(9600, SERIAL_8N1, 5, 4)`.
-  - GPIO4 = C3 TX → E220 RXD
-  - GPIO5 = C3 RX ← E220 TXD
-  - GPIO3 = AUX (HIGH = ready)
-  - GPIO6 = M0, GPIO7 = M1
+Two boards, one sketch (`firmware/lorachat_fw/board_pins.h` holds every pin, DECISIONS #77):
+
+- **PCB v2 (default build):** ESP32-C3 + **RAK3172** (STM32WLE5 + SX1262, RUI3 AT firmware).
+  - UART at 115200 8N1, LoRa P2P (`AT+NWM=0`). RST driven by a C3 GPIO (never floating).
+  - Pins: see `board_pins.h` (still placeholders until the owner confirms the v2 nets).
+  - Settings: 921.500 MHz, SF7 / 125 kHz, CR 4/5, preamble 12, 22 dBm, sync word 0x54C4,
+    CAD on. Every AT command has a timeout + retry; RST pulse + full config if it stops answering.
+- **v1 boards / breadboards (`-DLORACHAT_RADIO_E220`):** ESP32-C3 SuperMini + E220-900T22D on
+  HardwareSerial(1): `Serial1.begin(9600, SERIAL_8N1, 5, 4)`.
+  - GPIO4 = C3 TX → E220 RXD, GPIO5 = C3 RX ← E220 TXD, GPIO3 = AUX (HIGH = ready),
+    GPIO6 = M0, GPIO7 = M1.
+  - E220 config `C0 00 06 00 00 62 00 41 93`: CH 65 = 915.125 MHz, 2.4 kbps, RSSI byte on,
+    transparent mode, listen-before-talk on (DECISIONS #53). Wait for AUX HIGH before sending.
+- RAK3172 and E220 boards can't hear each other: one mesh = one radio type.
+- Arduino core esp32 **2.0.x** (CI pins 2.0.17). FQBN: `esp32:esp32:esp32c3:CDCOnBoot=cdc`
+  (required, or USB serial shows nothing).
 - **Avoid** GPIO2, GPIO8, GPIO9, GPIO20/21.
-- **E220 config:** `C0 00 06 00 00 62 00 41 93`.
-  - CH 65 = 915.125 MHz, 2.4 kbps, RSSI byte on, transparent mode, listen-before-talk on
-    (REG3 `0x93`, owner-approved 2026-12-06, DECISIONS #53).
-  - Always wait for AUX HIGH before sending or changing modes.
-- **Packets:** 200-byte max LoRa packet, no built-in ACK or framing, about 300 B/s of shared
-  airtime. Keep packets small.
+- **Packets:** 200-byte max LoRa frame, no built-in ACK. Keep packets small: under the 400 ms
+  dwell cap (a full frame is 322 ms at SF7/125).
 - **Node ID** = last 2 bytes of the C3 MAC.
 - **Board name + owner + passkey** live in NVS (`Preferences` namespace `lorachat`, keys
-  `name`, `owner`, `passkey`). The name is advertised in the BLE scan response (PROTOCOL.md
-  §4.4, DECISIONS #69); the passkey locks `RX` behind BLE bonding (§4.6, DECISIONS #71).
-  Console: `name`, `name reset`, `passkey`, `passkey <6 digits>|off`, `reset`.
+  `name`, `owner`, `passkey`; RAK3172 settings `rsf`, `rbw`, `rpwr`). The name is advertised in
+  the BLE scan response (PROTOCOL.md §4.4, DECISIONS #69); the passkey locks `RX` behind BLE
+  bonding (§4.6, DECISIONS #71).
+  Console: `name`, `name reset`, `passkey`, `passkey <6 digits>|off`, `reset`, `radio …`.
 
 ## Build and flash
 
@@ -53,7 +63,7 @@ Everything builds in GitHub Actions. The owner cannot run Flutter or arduino-cli
 
 | What | Workflow | Artifact |
 |---|---|---|
-| Firmware | `.github/workflows/firmware.yml` | `lorachat-fw-merged` → `lorachat_fw.merged.bin` |
+| Firmware | `.github/workflows/firmware.yml` | `lorachat-fw-rak3172-merged` (PCB v2), `lorachat-fw-e220-merged` (v1 boards) |
 | Android app | `.github/workflows/app.yml` | `lorachat-apk` → `app-release.apk` |
 | Tests | `.github/workflows/test.yml` | — (C++ mesh_core tests, simulator smoke, Flutter analyze/test) |
 
@@ -74,8 +84,9 @@ Local commands (in the Codespace / devcontainer):
 cmake -S firmware/tests -B build/tests && cmake --build build/tests && ctest --test-dir build/tests --output-on-failure
 cmake -S tools/sim -B build/sim && cmake --build build/sim && ./build/sim/lorachat_sim
 
-# firmware (same as CI)
+# firmware (same as CI): RAK3172 build, then the E220 build for v1 boards
 arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --output-dir build/fw firmware/lorachat_fw
+arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc --build-property "compiler.cpp.extra_flags=-DLORACHAT_RADIO_E220" --output-dir build/fw-e220 firmware/lorachat_fw
 
 # app
 cd app && flutter pub get && flutter analyze && flutter test
@@ -105,12 +116,13 @@ Apple account is needed.
 ## Repo layout
 
 ```
-docs/                      PLAN.md, DECISIONS.md, FEEDBACK.md, PHASE0.md, PHASE3.md, PHASE4.md, PHASE7.md, UI_GUIDELINES.md
+docs/                      PLAN.md, DECISIONS.md, FEEDBACK.md, RAK3172.md, PHASE0.md, PHASE3.md, PHASE4.md, PHASE7.md, UI_GUIDELINES.md
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
-firmware/lorachat_fw/      main sketch + E220 driver + NimBLE phone link + serial console (Arduino-specific)
-  src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic), codecs; radio + clock injected
+firmware/lorachat_fw/      main sketch, board_pins.h, E220 driver, RAK3172 port glue, NimBLE phone link, console
+  src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic), codecs, LoRa airtime; radio + clock injected
+  src/rak3172/             pure C++, NO Arduino calls; RAK3172 RUI3 AT P2P driver + radio settings (DECISIONS #77)
 firmware/phase0_test/      standalone hardware bring-up sketch
-firmware/tests/            CMake + doctest host tests for mesh_core
+firmware/tests/            CMake + doctest host tests for mesh_core and the RAK3172 driver (fake module)
 tools/sim/                 20-node simulator built on mesh_core (`--help`; delivery/latency/airtime)
 app/                       Flutter app
   lib/theme/               design tokens (colors, motion, haptics, icons, sizes)

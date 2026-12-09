@@ -624,8 +624,20 @@ TEST_CASE("slotted relays: a far (weak) node relays before a near (strong) one")
   CHECK(farAt >= 200);
 }
 
-TEST_CASE("airtime estimate: a full 200-byte frame holds the channel ~0.7 s") {
-  Rig r;
+TEST_CASE("airtime: E220 builds keep the 2.4 kbps estimate (~0.7 s for 200 bytes)") {
+  MeshConfig c = Rig::plain();
+  c.airRateBps = 2400;
+  Rig r(0x1A2B, c);
   CHECK(r.node.airtimeMs(200) == 696);
   CHECK(r.node.airtimeMs(13) == 73);
+}
+
+TEST_CASE("airtime: RAK3172 default SF7/125 kHz, a full frame fits the 400 ms dwell cap") {
+  Rig r;
+  CHECK(r.node.airtimeMs(200) == 322);
+  CHECK(r.node.airtimeMs(13) == 51);
+  LoraParams p = r.node.loraParams();
+  p.sf = 9;
+  r.node.setLoraParams(p);
+  CHECK(r.node.airtimeMs(200) > 1000);
 }

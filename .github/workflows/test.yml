@@ -17,8 +17,8 @@ jobs:
       - name: mesh_core must not use Arduino APIs
         run: |
           if grep -rnE '#include\s*[<"](Arduino|HardwareSerial|Wire|SPI|esp_|freertos/|NimBLE)' \
-               firmware/lorachat_fw/src/mesh_core; then
-            echo "::error::mesh_core must stay free of Arduino/ESP-IDF calls (CLAUDE.md rule 4)"
+               firmware/lorachat_fw/src/mesh_core firmware/lorachat_fw/src/rak3172; then
+            echo "::error::mesh_core and rak3172 must stay free of Arduino/ESP-IDF calls (CLAUDE.md rule 4)"
             exit 1
           fi
 
@@ -33,7 +33,7 @@ jobs:
       - name: Golden vectors are up to date with tools/gen_vectors.py
         run: python3 tools/gen_vectors.py --check
 
-      - name: Build and run unit tests (incl. golden vectors)
+      - name: Build and run unit tests (incl. golden vectors and the RAK3172 driver)
         run: |
           cmake -S firmware/tests -B build/tests -DCMAKE_BUILD_TYPE=Debug
           cmake --build build/tests -j
@@ -43,12 +43,17 @@ jobs:
         run: |
           cmake -S tools/sim -B build/sim
           cmake --build build/sim -j
-          # Regression guards, set below today's results (docs/PHASE3.md, DECISIONS #52).
+          # Regression guards, set below today's results (docs/PHASE3.md, DECISIONS #52, #77).
+          for radio in rak3172 e220; do
+            ./build/sim/lorachat_sim --radio $radio --minutes 10 --room-every 300 --dm-every 600 \
+              --min-room 0.45 --min-dm-ack 0.60
+            # Same layout as the Phase 3 hardware test: 3 boards in a line.
+            ./build/sim/lorachat_sim --radio $radio --nodes 3 --topology line --minutes 10 \
+              --room-every 60 --dm-every 120 --min-room 0.75 --min-dm-ack 0.90
+          done
+          # RAK3172 default (SF7/125): faster than the E220, so tighter guards.
           ./build/sim/lorachat_sim --minutes 10 --room-every 300 --dm-every 600 \
-            --min-room 0.45 --min-dm-ack 0.60
-          # Same layout as the Phase 3 hardware test: 3 boards in a line.
-          ./build/sim/lorachat_sim --nodes 3 --topology line --minutes 10 \
-            --room-every 60 --dm-every 120 --min-room 0.75 --min-dm-ack 0.90
+            --min-room 0.85 --min-dm-ack 0.95
 
   app:
     runs-on: ubuntu-24.04

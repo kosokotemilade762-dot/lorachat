@@ -40,20 +40,34 @@ jobs:
           arduino-cli core install "$ESP32_CORE"
           arduino-cli lib install "NimBLE-Arduino@1.4.3"
 
+      # Two builds of lorachat_fw (DECISIONS #77): RAK3172 (PCB v2, default) and
+      # E220 (v1 boards / breadboards, -DLORACHAT_RADIO_E220). Pins: board_pins.h.
       - name: Compile and merge sketches
         run: |
           mkdir -p out
-          for sketch in lorachat_fw phase0_test; do
-            arduino-cli compile --fqbn "$FQBN" --warnings default \
-              --output-dir "build/$sketch" "firmware/$sketch"
-            tools/merge_bin.sh "build/$sketch" "$sketch" "out/$sketch.merged.bin"
-          done
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --output-dir build/rak3172 firmware/lorachat_fw
+          tools/merge_bin.sh build/rak3172 lorachat_fw out/lorachat_fw_rak3172.merged.bin
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --build-property "compiler.cpp.extra_flags=-DLORACHAT_RADIO_E220" \
+            --output-dir build/e220 firmware/lorachat_fw
+          tools/merge_bin.sh build/e220 lorachat_fw out/lorachat_fw_e220.merged.bin
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --output-dir build/phase0_test firmware/phase0_test
+          tools/merge_bin.sh build/phase0_test phase0_test out/phase0_test.merged.bin
 
-      - name: Upload lorachat_fw (flash at 0x0)
+      - name: Upload lorachat_fw for PCB v2 / RAK3172 (flash at 0x0)
         uses: actions/upload-artifact@v7
         with:
-          name: lorachat-fw-merged
-          path: out/lorachat_fw.merged.bin
+          name: lorachat-fw-rak3172-merged
+          path: out/lorachat_fw_rak3172.merged.bin
+          retention-days: 30
+
+      - name: Upload lorachat_fw for v1 boards / E220 (flash at 0x0)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lorachat-fw-e220-merged
+          path: out/lorachat_fw_e220.merged.bin
           retention-days: 30
 
       - name: Upload phase0_test (flash at 0x0)

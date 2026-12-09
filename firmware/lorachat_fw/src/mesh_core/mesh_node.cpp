@@ -29,14 +29,16 @@ uint32_t MeshNode::randomIn(uint32_t lo, uint32_t hi) {
 }
 
 uint32_t MeshNode::airtimeMs(size_t n) const {
-  const uint32_t rate = cfg_.airRateBps == 0 ? 2400 : cfg_.airRateBps;
-  return 30 + static_cast<uint32_t>(n * 8 * 1000 / rate);
+  if (cfg_.airRateBps > 0) return 30 + static_cast<uint32_t>(n * 8 * 1000 / cfg_.airRateBps);
+  const uint32_t ms = loraAirtimeMs(cfg_.lora, n);
+  return ms > 0 ? ms : 30 + static_cast<uint32_t>(n * 8 * 1000 / 2400);
 }
 
 uint32_t MeshNode::relayDelay(size_t frameLen, int8_t rssi) {
   if (cfg_.relaySlots == 0) return randomIn(cfg_.relayDelayMinMs, cfg_.relayDelayMaxMs);
-  // E220 -> MCU at 9600 baud (~1.04 ms/byte) + the driver's 20 ms end-of-packet gap.
-  const uint32_t uartMs = static_cast<uint32_t>((frameLen + 1) * 1042 / 1000) + 20;
+  // Radio -> MCU hand-off of the received frame (MeshConfig::rxHandoff*).
+  const uint32_t uartMs =
+      static_cast<uint32_t>((frameLen + 1) * cfg_.rxHandoffUsPerByte / 1000) + cfg_.rxHandoffMs;
   const uint32_t slotMs = airtimeMs(frameLen) + uartMs + cfg_.slotGuardMs;
   // -120 dBm (edge of range) -> 0, -60 dBm or better -> 1.
   int strength = rssi + 120;
