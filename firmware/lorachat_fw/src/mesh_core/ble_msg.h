@@ -30,7 +30,13 @@ enum class BleKind : uint8_t {
 // SET_RADIO / STATUS air rate codes (PROTOCOL.md §6.1).
 constexpr uint8_t kMaxAirRateCode = 3;  // 0 = 2.4, 1 = 4.8, 2 = 9.6, 3 = 19.2 kbps
 
-enum class TxStatus : uint8_t { Sent = 0, QueueFull = 1, Invalid = 2, RadioError = 3 };
+enum class TxStatus : uint8_t {
+  Sent = 0,
+  QueueFull = 1,
+  Invalid = 2,
+  RadioError = 3,
+  RateLimited = 4,  // image budget for this source used up (PROTOCOL.md §6.2)
+};
 
 enum class BleError : uint8_t { Ok = 0, Empty, UnknownKind, BadLength, BadField };
 

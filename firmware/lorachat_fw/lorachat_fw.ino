@@ -172,11 +172,13 @@ void printStats() {
   const mesh::MeshStats& s = node->stats();
   Serial.printf(
       "heard %lu (bad %lu, duplicate %lu) | delivered %lu | relayed %lu of %lu queued, %lu "
-      "suppressed | sent own %lu | dropped %lu, refused %lu | radio errors %lu | uart overflows %lu\n",
+      "suppressed | sent own %lu | dropped %lu, refused %lu | radio errors %lu | uart overflows %lu"
+      " | images: over budget %lu, no room %lu\n",
       (unsigned long)s.rxFrames, (unsigned long)s.rxBad, (unsigned long)s.rxDuplicate,
       (unsigned long)s.delivered, (unsigned long)s.relayed, (unsigned long)s.relayQueued,
       (unsigned long)s.suppressed, (unsigned long)s.originated, (unsigned long)s.queueDrops,
-      (unsigned long)s.queueFull, (unsigned long)s.radioErrors, (unsigned long)radio.overflows());
+      (unsigned long)s.queueFull, (unsigned long)s.radioErrors, (unsigned long)radio.overflows(),
+      (unsigned long)s.imageBudgetDrops, (unsigned long)s.imageQueueDrops);
 }
 
 void printBle() {

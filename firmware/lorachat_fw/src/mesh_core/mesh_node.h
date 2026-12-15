@@ -59,6 +59,12 @@ struct MeshConfig {
   uint32_t originIntervalMs = 2000;  // airtime guard: 1 originated packet per 2 s ...
   uint8_t originBurst = 3;           // ... with a burst of up to 3
   bool answerPings = true;           // PROTOCOL §3.5
+  // Images (PROTOCOL.md §6.2). Image frames skip the origin guard above and
+  // use these limits instead, so a thumbnail never eats the tokens text needs.
+  uint8_t imageQueueCap = 4;              // IMG_* frames in the 16-frame queue
+  uint8_t imageBudgetFrames = 12;         // per source node ...
+  uint32_t imageBudgetWindowMs = 120000;  // ... per 2 minutes (IMG_REQ costs 1/4)
+  uint32_t statusMinIntervalMs = 250;     // STATUS pushes to the phone, at most
   const char* fwVersion = "";
 };
 
@@ -74,7 +80,16 @@ struct MeshStats {
   uint32_t queueDrops = 0;   // relays dropped because the queue was full
   uint32_t queueFull = 0;    // originated frames rejected: queue full of our own
   uint32_t radioErrors = 0;
+  uint32_t imageBudgetDrops = 0;  // IMG_* frames over their source's budget
+  uint32_t imageQueueDrops = 0;   // IMG_* frames refused or evicted: queue limits
 };
+
+// Send order when several frames are due (PROTOCOL.md §6.2): higher first.
+enum class TxPriority : uint8_t { Image = 0, Other = 1, Room = 2, Dm = 3, Ack = 4 };
+TxPriority priorityOf(uint8_t frameType);
+
+// Phase 7 store-and-forward must not keep image frames (PROTOCOL.md §6.2).
+inline bool storeAndForwardAllowed(uint8_t frameType) { return !isImageType(frameType); }
 
 class MeshNode {
  public:
@@ -131,6 +146,7 @@ class MeshNode {
   struct TxItem {
     uint8_t bytes[kMaxFrame];
     uint8_t n;
+    uint8_t type;     // frame type (bytes[0] & 0x0F), for priority and limits
     bool relay;
     bool fromPhone;   // send TX_DONE when transmitted
     uint32_t msgId;
@@ -146,7 +162,17 @@ class MeshNode {
     uint16_t payloadCrc;
   };
 
+  struct ImageBudget {
+    bool used = false;
+    uint16_t src = 0;
+    uint32_t budgetMs = 0;  // like the origin guard: one frame costs window/frames
+    uint32_t atMs = 0;
+  };
+  static constexpr size_t kImageBudgetCap = 16;
+
   static uint16_t payloadCrc(const Frame& f);
+  bool takeImageBudget(uint16_t src, uint8_t type, uint32_t nowMs);
+  void maybeSendStatus(uint32_t nowMs);
   bool seen(const DedupeKey& k) const;
   void remember(const DedupeKey& k);
   bool enqueue(const TxItem& item);
@@ -182,6 +208,13 @@ class MeshNode {
   bool accessPending_ = false;  // random backoff running
   uint32_t accessAtMs_ = 0;
   uint32_t accessRxMark_ = 0;   // lastRxMs_ when the backoff started
+
+  ImageBudget imageBudgets_[kImageBudgetCap];
+  uint32_t imageNotBeforeMs_ = 0;  // pacing: next IMG_* frame not before this
+  bool imagePaced_ = false;
+  bool statusSent_ = false;
+  uint8_t statusDepth_ = 0, statusImages_ = 0;
+  uint32_t statusAtMs_ = 0;
 
   uint32_t budgetMs_ = 0;  // airtime guard (see refillTokens)
   bool tokensInit_ = false;

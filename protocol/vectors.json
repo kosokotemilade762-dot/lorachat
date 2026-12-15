@@ -278,6 +278,15 @@
         }
       },
       {
+        "name": "TX_DONE rate limited",
+        "hex": "820000000704",
+        "msg": {
+          "kind": "TX_DONE",
+          "msg_id": 7,
+          "status": 4
+        }
+      },
+      {
         "name": "TX_DONE reserved status 9",
         "hex": "820000000709",
         "msg": {

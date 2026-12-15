@@ -318,11 +318,17 @@ class ImageTransfers {
     final q = _inFlight.remove(t.msgId);
     if (q == null) return false;
     q.timeout?.cancel();
-    if (t.status == TxStatus.queueFull) {
-      // Board busy with other traffic: try this chunk again shortly.
+    if (t.status == TxStatus.queueFull || t.status == TxStatus.rateLimited) {
+      // Board busy with other traffic (or our image budget is used up for
+      // now, PROTOCOL.md §6.2): try this chunk again shortly.
       _queue.insert(0, q);
       _retryPump?.cancel();
-      _retryPump = Timer(const Duration(seconds: 1), _pump);
+      _retryPump = Timer(
+        t.status == TxStatus.rateLimited
+            ? const Duration(seconds: 5)
+            : const Duration(seconds: 1),
+        _pump,
+      );
       return true;
     }
     if (t.status == TxStatus.sent) {

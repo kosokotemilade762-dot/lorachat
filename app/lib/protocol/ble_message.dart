@@ -56,6 +56,9 @@ abstract final class TxStatus {
   static const int queueFull = 1;
   static const int invalid = 2;
   static const int radioError = 3;
+
+  /// Image frame over the board's image budget; try again shortly.
+  static const int rateLimited = 4;
 }
 
 sealed class BleMessage {

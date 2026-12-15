@@ -431,6 +431,8 @@ It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
 - 1 = `QUEUE_FULL`
 - 2 = `INVALID` (the SEND couldn't be framed)
 - 3 = `RADIO_ERROR`
+- 4 = `RATE_LIMITED`: an `IMG_*` frame over this node's image budget (§6.2); try again in a
+  few seconds. Older apps treat it like any failure.
 - others reserved
 
 `STATUS` (DECISIONS #67) tells the app how busy the board is and how fast its radio is:
@@ -600,11 +602,15 @@ Boards look only at the frame `type` (never the payload):
 - **Priority** when several frames are due: `DM_ACK` > `DM` > `ROOM_MSG` > everything else
   (`ANNOUNCE`, `PING`, `DEBUG`, unknown) > `IMG_*`.
 - **Pacing:** after sending an `IMG_*` frame, a board waits at least one full-frame airtime
-  before its next `IMG_*` frame, so text always gets a slot in between.
+  (plus the UART hand-off) before its next `IMG_*` frame, so text always gets a slot in between.
+- Image frames don't use the origin airtime guard (PLAN.md §5, 1 frame per 2 s for a node's own
+  traffic). They have the budget below instead, so a thumbnail never delays your next text.
 - **Budget per source node** (at the origin and at every relay): about 12 `IMG_*` frames per
-  2 minutes. Frames over the budget are dropped.
+  2 minutes (an `IMG_REQ` counts as a quarter). Frames over the budget are dropped; the phone
+  gets `TX_DONE` `RATE_LIMITED` for its own. 12 frames cover a 900-byte thumbnail (6 frames)
+  plus a few resends; the 3 KB tier will need a bigger budget.
 - At most 4 `IMG_*` frames in the 16-frame queue. When the queue is full, `IMG_*` frames are
-  dropped first.
+  dropped first (the phone gets `TX_DONE` `QUEUE_FULL` for its own, and sends it again).
 - Image frames are never kept for store-and-forward.
 
 ### 6.3 Regulatory note (US 915 MHz, FCC Part 15) — not legal advice

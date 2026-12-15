@@ -500,6 +500,8 @@ def ble_vectors():
                   {"kind": "TX_DONE", "msg_id": 0x11223344, "status": 0}),
         ble_valid("TX_DONE queue full", b"\x82" + (7).to_bytes(4, "big") + b"\x01",
                   {"kind": "TX_DONE", "msg_id": 7, "status": 1}),
+        ble_valid("TX_DONE rate limited", b"\x82" + (7).to_bytes(4, "big") + b"\x04",
+                  {"kind": "TX_DONE", "msg_id": 7, "status": 4}),
         ble_valid("TX_DONE reserved status 9", b"\x82" + (7).to_bytes(4, "big") + b"\x09",
                   {"kind": "TX_DONE", "msg_id": 7, "status": 9}),
         ble_valid("NODE_INFO with battery", b"\x83" + (0x1A2B).to_bytes(2, "big") + bytes([1, 3, 2]) +

@@ -13,6 +13,18 @@ namespace {
 bool atOrAfter(uint32_t a, uint32_t b) { return static_cast<int32_t>(a - b) >= 0; }
 }  // namespace
 
+TxPriority priorityOf(uint8_t type) {
+  switch (static_cast<FrameType>(type)) {
+    case FrameType::DmAck: return TxPriority::Ack;
+    case FrameType::Dm: return TxPriority::Dm;
+    case FrameType::RoomMsg: return TxPriority::Room;
+    case FrameType::ImgOffer:
+    case FrameType::ImgChunk:
+    case FrameType::ImgReq: return TxPriority::Image;
+    default: return TxPriority::Other;  // ANNOUNCE, PING, DEBUG, unknown
+  }
+}
+
 MeshNode::MeshNode(const MeshConfig& cfg, Radio& radio, Rng& rng, PhoneLink* phone,
                    MeshObserver* observer)
     : cfg_(cfg), radio_(radio), rng_(rng), phone_(phone), observer_(observer) {
@@ -70,6 +82,28 @@ void MeshNode::remember(const DedupeKey& k) {
 // ------------------------------------------------------------------ queue
 
 bool MeshNode::enqueue(const TxItem& item) {
+  const bool image = isImageType(item.type);
+  if (image && imageQueued() >= cfg_.imageQueueCap) {
+    // Images may use only a few slots, so text always has room.
+    stats_.imageQueueDrops++;
+    return false;
+  }
+  if (queueLen_ == kQueueCap && !image) {
+    // Full: text pushes out the oldest image frame first (PROTOCOL.md §6.2).
+    int oldestImage = -1;
+    for (size_t i = 0; i < queueLen_; i++) {
+      if (isImageType(queue_[i].type) &&
+          (oldestImage < 0 || queue_[i].seq < queue_[oldestImage].seq)) {
+        oldestImage = static_cast<int>(i);
+      }
+    }
+    if (oldestImage >= 0) {
+      const TxItem& gone = queue_[oldestImage];
+      if (gone.fromPhone) txDone(gone.msgId, TxStatus::QueueFull);  // the app retries it
+      removeAt(static_cast<size_t>(oldestImage));
+      stats_.imageQueueDrops++;
+    }
+  }
   if (queueLen_ == kQueueCap) {
     // Full: the oldest relay makes room (PLAN §5).
     int oldestRelay = -1;
@@ -101,6 +135,48 @@ void MeshNode::removeAt(size_t i) {
   queueLen_--;
 }
 
+// Per-source image budget (PROTOCOL.md §6.2), at the origin and at every relay:
+// about imageBudgetFrames IMG_* frames per imageBudgetWindowMs; an IMG_REQ costs a
+// quarter. Same bucket idea as the origin guard below. False = over budget.
+bool MeshNode::takeImageBudget(uint16_t src, uint8_t type, uint32_t nowMs) {
+  const uint32_t frames = cfg_.imageBudgetFrames == 0 ? 1 : cfg_.imageBudgetFrames;
+  const uint32_t perFrame = cfg_.imageBudgetWindowMs / frames;
+  const uint32_t cost =
+      type == static_cast<uint8_t>(FrameType::ImgReq) ? perFrame / 4 : perFrame;
+  const uint32_t cap = cfg_.imageBudgetWindowMs;
+  ImageBudget* slot = nullptr;
+  for (ImageBudget& b : imageBudgets_) {
+    if (b.used && b.src == src) {
+      slot = &b;
+      break;
+    }
+  }
+  if (slot == nullptr) {
+    // New source: a free slot, or the one idle longest (it has refilled anyway).
+    slot = &imageBudgets_[0];
+    for (ImageBudget& b : imageBudgets_) {
+      if (!b.used) {
+        slot = &b;
+        break;
+      }
+      if (static_cast<int32_t>(b.atMs - slot->atMs) < 0) slot = &b;
+    }
+    slot->used = true;
+    slot->src = src;
+    slot->budgetMs = cap;
+    slot->atMs = nowMs;
+  }
+  const uint32_t elapsed = nowMs - slot->atMs;
+  slot->atMs = nowMs;
+  slot->budgetMs = (cap - slot->budgetMs < elapsed) ? cap : slot->budgetMs + elapsed;
+  if (slot->budgetMs < cost) {
+    stats_.imageBudgetDrops++;
+    return false;
+  }
+  slot->budgetMs -= cost;
+  return true;
+}
+
 // Airtime guard as a millisecond budget: one originated frame costs
 // originIntervalMs; the budget grows 1 per ms up to originBurst frames' worth.
 void MeshNode::refillTokens(uint32_t nowMs) {
@@ -123,9 +199,21 @@ int MeshNode::pickNext(uint32_t nowMs) const {
   for (size_t i = 0; i < queueLen_; i++) {
     const TxItem& it = queue_[i];
     if (!atOrAfter(nowMs, it.notBeforeMs)) continue;
-    if (!it.relay && budgetMs_ < cfg_.originIntervalMs) continue;
-    if (best < 0 || static_cast<int32_t>(it.notBeforeMs - queue_[best].notBeforeMs) < 0 ||
-        (it.notBeforeMs == queue_[best].notBeforeMs && it.seq < queue_[best].seq)) {
+    const bool image = isImageType(it.type);
+    // Images have their own budget (taken when queued) and pacing instead of
+    // the origin guard: one full-frame slot after each image frame.
+    if (image && imagePaced_ && !atOrAfter(nowMs, imageNotBeforeMs_)) continue;
+    if (!it.relay && !image && budgetMs_ < cfg_.originIntervalMs) continue;
+    if (best < 0) {
+      best = static_cast<int>(i);
+      continue;
+    }
+    const TxItem& b = queue_[best];
+    const uint8_t pi = static_cast<uint8_t>(priorityOf(it.type));
+    const uint8_t pb = static_cast<uint8_t>(priorityOf(b.type));
+    if (pi > pb ||
+        (pi == pb && (static_cast<int32_t>(it.notBeforeMs - b.notBeforeMs) < 0 ||
+                      (it.notBeforeMs == b.notBeforeMs && it.seq < b.seq)))) {
       best = static_cast<int>(i);
     }
   }
@@ -134,6 +222,7 @@ int MeshNode::pickNext(uint32_t nowMs) const {
 
 void MeshNode::tick(uint32_t nowMs) {
   refillTokens(nowMs);
+  maybeSendStatus(nowMs);
   const int next = pickNext(nowMs);
   if (next < 0) {
     accessPending_ = false;
@@ -163,11 +252,18 @@ void MeshNode::tick(uint32_t nowMs) {
     if (item.fromPhone) txDone(item.msgId, TxStatus::RadioError);
     return;
   }
+  const bool image = isImageType(item.type);
   if (item.relay) {
     stats_.relayed++;
   } else {
     stats_.originated++;
-    budgetMs_ -= cfg_.originIntervalMs;
+    if (!image) budgetMs_ -= cfg_.originIntervalMs;
+  }
+  if (image) {
+    // Leave one full-frame slot (airtime + UART hand-off) for text.
+    const RadioProfile& p = radio_.profile();
+    imagePaced_ = true;
+    imageNotBeforeMs_ = nowMs + p.airtimeMs(p.maxFrame) + p.handoffMs(p.maxFrame);
   }
   if (item.fromPhone) txDone(item.msgId, TxStatus::Sent);
   if (observer_ != nullptr) {
@@ -238,6 +334,15 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
     TxItem item{};
     item.n = static_cast<uint8_t>(encodeFrame(out, item.bytes, sizeof(item.bytes)));
     if (item.n == 0) return;
+    item.type = f.type;
+    if (isImageType(f.type)) {
+      // Queue room first, so a frame we can't queue doesn't use up budget.
+      if (imageQueued() >= cfg_.imageQueueCap) {
+        stats_.imageQueueDrops++;
+        return;
+      }
+      if (!takeImageBudget(f.src, f.type, nowMs)) return;
+    }
     item.relay = true;
     item.fromPhone = false;
     item.msgId = f.msgId;
@@ -297,6 +402,14 @@ bool MeshNode::originate(uint8_t type, uint16_t dst, uint32_t msgId, const uint8
   TxItem item{};
   item.n = static_cast<uint8_t>(encodeFrame(f, item.bytes, sizeof(item.bytes)));
   if (item.n == 0) return false;
+  item.type = type;
+  if (isImageType(type)) {
+    if (imageQueued() >= cfg_.imageQueueCap) {
+      stats_.imageQueueDrops++;
+      return false;
+    }
+    if (!takeImageBudget(f.src, type, nowMs)) return false;
+  }
   item.relay = false;
   item.fromPhone = false;
   item.msgId = msgId;
@@ -362,6 +475,26 @@ size_t MeshNode::imageQueued() const {
   return n;
 }
 
+// Pushes STATUS when the queue changed, at most every statusMinIntervalMs, so
+// the app can hold image frames back while the board is busy (backpressure).
+void MeshNode::maybeSendStatus(uint32_t nowMs) {
+  if (phone_ == nullptr || !phone_->connected()) {
+    statusSent_ = false;
+    return;
+  }
+  const uint8_t depth = static_cast<uint8_t>(queueLen_);
+  const uint8_t images = static_cast<uint8_t>(imageQueued());
+  if (statusSent_ && depth == statusDepth_ && images == statusImages_) return;
+  if (statusSent_ && !atOrAfter(nowMs, statusAtMs_ + cfg_.statusMinIntervalMs)) return;
+  // Nothing image-related to report: don't chatter while only text flows.
+  if (!statusSent_ && images == 0) return;
+  sendStatus();
+  statusSent_ = true;
+  statusDepth_ = depth;
+  statusImages_ = images;
+  statusAtMs_ = nowMs;
+}
+
 void MeshNode::sendStatus() {
   const RadioProfile& p = radio_.profile();
   BleMsg m;
@@ -388,9 +521,16 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
         return;
       }
       const uint32_t fullBefore = stats_.queueFull;
+      const uint32_t imgQueueBefore = stats_.imageQueueDrops;
+      const uint32_t budgetBefore = stats_.imageBudgetDrops;
       if (!originate(m.type, m.dst, m.msgId, m.data, m.dataLen, nowMs, ttl)) {
-        txDone(m.msgId,
-               stats_.queueFull != fullBefore ? TxStatus::QueueFull : TxStatus::Invalid);
+        TxStatus st = TxStatus::Invalid;
+        if (stats_.imageBudgetDrops != budgetBefore) {
+          st = TxStatus::RateLimited;
+        } else if (stats_.queueFull != fullBefore || stats_.imageQueueDrops != imgQueueBefore) {
+          st = TxStatus::QueueFull;
+        }
+        txDone(m.msgId, st);
         return;
       }
       queue_[queueLen_ - 1].fromPhone = true;  // originate() appended it
