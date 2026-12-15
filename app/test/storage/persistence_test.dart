@@ -7,6 +7,7 @@ import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/notify/notification_sink.dart';
+import 'package:lorachat/protocol/image_payloads.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/database_key.dart';
@@ -321,6 +322,8 @@ void main() {
       await repo.close();
       final db = await databaseFactoryFfi.openDatabase(path);
       await db.execute('ALTER TABLE messages DROP COLUMN location');
+      await db.execute('ALTER TABLE messages DROP COLUMN image_offer');
+      await db.execute('ALTER TABLE messages DROP COLUMN image_bytes');
       await db.setVersion(3);
       await db.close();
 
@@ -386,6 +389,106 @@ void main() {
       final live = msgs[1].location!;
       expect(live.liveUntil, at.add(const Duration(hours: 1)));
       expect(live.ended, isTrue);
+      await repo.close();
+      await dir.delete(recursive: true);
+    },
+  );
+
+  test(
+    'SQLite: thumbnails survive a restart, and v4 databases upgrade (v5)',
+    () async {
+      sqfliteFfiInit();
+      final dir = await Directory.systemTemp.createTemp('lorachat_db5');
+      final path = '${dir.path}/lorachat.db';
+      var repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      await repo.close();
+      final db = await databaseFactoryFfi.openDatabase(path);
+      await db.execute('ALTER TABLE messages DROP COLUMN image_offer');
+      await db.execute('ALTER TABLE messages DROP COLUMN image_bytes');
+      await db.setVersion(4);
+      await db.close();
+
+      repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      final store = ChatStore(
+        me: const LocalUser(userId: 1, nickname: 'You'),
+        repo: repo,
+      );
+      final ada = Peer(
+        userId: 9,
+        nickname: 'Ada',
+        nodeId: 0x2E11,
+        publicKey: Uint8List(32),
+        lastSeen: DateTime(2026),
+      );
+      store.upsertPeer(ada);
+      final conv = store.ensureDirect(ada).id;
+      final at = DateTime.fromMillisecondsSinceEpoch(1762560000000);
+      SharedImage image(int size, {Uint8List? bytes}) {
+        final offer = ImageOfferInner(
+          sender: 9,
+          sentAt: 1762560000,
+          imgId: 0x1234,
+          keySalt: Uint8List(8),
+          size: size,
+          hash8: Uint8List(8),
+          width: 64,
+          height: 48,
+          chunk0: Uint8List(size < 123 ? size : 123),
+        );
+        return SharedImage(
+          offer: offer.encode(),
+          width: 64,
+          height: 48,
+          size: size,
+          chunks: offer.chunks,
+          bytes: bytes,
+        );
+      }
+
+      ChatMessage m(int id, SharedImage img, {required bool outgoing}) =>
+          ChatMessage(
+            msgId: id,
+            text: SharedImage.previewText,
+            outgoing: outgoing,
+            at: at,
+            senderUserId: outgoing ? 1 : 9,
+            senderName: outgoing ? 'You' : 'Ada',
+            status: DeliveryStatus.delivered,
+            image: img,
+          );
+      // Theirs, still loading (progress isn't saved); yours, complete.
+      final loading = image(700)
+        ..state = ImageState.loading
+        ..received = 3;
+      store.addMessage(conv, m(7, loading, outgoing: false));
+      store.addMessage(
+        conv,
+        m(8, image(300, bytes: Uint8List(300)..[0] = 0x52), outgoing: true),
+      );
+      await store.flush();
+      await repo.close();
+
+      repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      final msgs = (await repo.load()).conversations.single.messages;
+      final theirs = msgs.firstWhere((x) => x.msgId == 7).image!;
+      expect(theirs.state, ImageState.offered); // tap to load again
+      expect([theirs.size, theirs.chunks, theirs.received], [700, 5, 1]);
+      expect(theirs.bytes, isNull);
+      expect(ImageOfferInner.decode(theirs.offer).imgId, 0x1234);
+      final mine = msgs.firstWhere((x) => x.msgId == 8).image!;
+      expect(mine.state, ImageState.complete);
+      expect(mine.bytes!.length, 300);
+      expect(mine.bytes![0], 0x52);
+      expect([mine.width, mine.height], [64, 48]);
       await repo.close();
       await dir.delete(recursive: true);
     },

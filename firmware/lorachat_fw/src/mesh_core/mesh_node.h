@@ -65,6 +65,13 @@ struct MeshConfig {
   uint8_t imageBudgetFrames = 12;         // per source node ...
   uint32_t imageBudgetWindowMs = 120000;  // ... per 2 minutes (IMG_REQ costs 1/4)
   uint32_t statusMinIntervalMs = 250;     // STATUS pushes to the phone, at most
+  // Channel-busy gate: while the channel this node hears was busy more than
+  // this share of the last ~20 s (per mille), it neither relays nor accepts
+  // IMG_* frames: images only use spare airtime (0 = gate off).
+  uint16_t imageBusyPermille = 300;
+  // Relays of IMG_* frames are cancelled after hearing this many copies
+  // (text uses suppressAfter).
+  uint8_t imageSuppressAfter = 1;
   const char* fwVersion = "";
 };
 
@@ -82,6 +89,7 @@ struct MeshStats {
   uint32_t radioErrors = 0;
   uint32_t imageBudgetDrops = 0;  // IMG_* frames over their source's budget
   uint32_t imageQueueDrops = 0;   // IMG_* frames refused or evicted: queue limits
+  uint32_t imageBusyDrops = 0;    // IMG_* frames refused: channel too busy
 };
 
 // Send order when several frames are due (PROTOCOL.md §6.2): higher first.
@@ -127,6 +135,8 @@ class MeshNode {
   size_t queueDepth() const { return queueLen_; }
   // How many IMG_* frames are waiting (PROTOCOL.md §6.2).
   size_t imageQueued() const;
+  // Share of the last ~20 s the channel was busy (heard + sent), per mille.
+  uint16_t channelBusyPermille(uint32_t nowMs);
   const MeshStats& stats() const { return stats_; }
   uint32_t randomMsgId();
   // Time a frame of n bytes holds the channel (from the radio's profile).
@@ -172,6 +182,8 @@ class MeshNode {
 
   static uint16_t payloadCrc(const Frame& f);
   bool takeImageBudget(uint16_t src, uint8_t type, uint32_t nowMs);
+  bool imageAllowed(uint16_t src, uint8_t type, uint32_t nowMs);
+  void addAirtime(uint32_t nowMs, uint32_t ms);
   void maybeSendStatus(uint32_t nowMs);
   bool seen(const DedupeKey& k) const;
   void remember(const DedupeKey& k);
@@ -210,6 +222,13 @@ class MeshNode {
   uint32_t accessRxMark_ = 0;   // lastRxMs_ when the backoff started
 
   ImageBudget imageBudgets_[kImageBudgetCap];
+  // Channel-busy estimate: airtime in 4 buckets of 5 s.
+  static constexpr size_t kBusyBuckets = 4;
+  static constexpr uint32_t kBusyBucketMs = 5000;
+  uint32_t busy_[kBusyBuckets] = {};
+  uint32_t busyBucketAt_ = 0;
+  size_t busyIdx_ = 0;
+  bool busyInit_ = false;
   uint32_t imageNotBeforeMs_ = 0;  // pacing: next IMG_* frame not before this
   bool imagePaced_ = false;
   bool statusSent_ = false;

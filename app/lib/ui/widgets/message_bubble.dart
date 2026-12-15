@@ -10,6 +10,7 @@ import '../../theme/app_sizes.dart';
 import '../format.dart';
 import 'delivery_status_indicator.dart';
 import 'location_bubble.dart';
+import 'thumbnail_bubble.dart';
 import 'message_extras.dart';
 
 /// One chat bubble. Outgoing bubbles reflect [DeliveryStatus] (UI_GUIDELINES.md §1):
@@ -27,6 +28,7 @@ class MessageBubble extends StatefulWidget {
     this.showSender = false,
     this.animateIn = false,
     this.onRetry,
+    this.onLoadImage,
     this.hasQuote = false,
     this.quoted,
     this.myUserId = 0,
@@ -41,6 +43,9 @@ class MessageBubble extends StatefulWidget {
   /// Incoming messages that arrive while the thread is open slide up + fade in.
   final bool animateIn;
   final VoidCallback? onRetry;
+
+  /// Thumbnails: tap to load / try again.
+  final VoidCallback? onLoadImage;
 
   /// True for replies: [quoted] is the original, or null if it isn't on this phone.
   final bool hasQuote;
@@ -170,7 +175,9 @@ class _MessageBubbleState extends State<MessageBubble>
             ),
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted, onOutgoing: false),
-          if (m.location != null)
+          if (m.image != null)
+            ThumbnailBubbleContent(message: m, onLoad: widget.onLoadImage)
+          else if (m.location != null)
             LocationBubbleContent(message: m)
           else
             Text(
@@ -214,7 +221,9 @@ class _MessageBubbleState extends State<MessageBubble>
         children: [
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted, onOutgoing: true),
-          if (m.location != null)
+          if (m.image != null)
+            ThumbnailBubbleContent(message: m)
+          else if (m.location != null)
             LocationBubbleContent(message: m)
           else
             Text(

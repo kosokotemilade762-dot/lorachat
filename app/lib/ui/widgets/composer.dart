@@ -33,11 +33,15 @@ class Composer extends StatefulWidget {
     this.replyingTo,
     this.onCancelReply,
     this.onLocation,
+    this.onAttach,
   });
   final bool enabled;
 
   /// The pin button: share your location in this chat (Phase 6c).
   final VoidCallback? onLocation;
+
+  /// The thumbnail button (DMs only, DECISIONS #67).
+  final VoidCallback? onAttach;
 
   /// The message being replied to; shows a "Replying to" bar above the field.
   final ChatMessage? replyingTo;
@@ -177,6 +181,22 @@ class _ComposerState extends State<Composer> {
             ),
             icon: Icon(
               AppIcons.location,
+              size: AppSizes.icon,
+              color: widget.enabled
+                  ? AppColors.textPrimary
+                  : AppColors.textSecondary,
+            ),
+          ),
+        if (widget.onAttach != null)
+          IconButton(
+            tooltip: 'Send a thumbnail',
+            onPressed: widget.enabled ? widget.onAttach : null,
+            constraints: const BoxConstraints.tightFor(
+              width: AppSizes.minTapTarget,
+              height: AppSizes.minTapTarget + 4,
+            ),
+            icon: Icon(
+              AppIcons.image,
               size: AppSizes.icon,
               color: widget.enabled
                   ? AppColors.textPrimary

@@ -96,9 +96,12 @@ bool E220::setAirRate(uint8_t code) {
   while (static_cast<int32_t>(millis() - busyUntil_) < 0) delay(1);
   waitAux(3000);
   profile_ = mesh::e220Profile(code);
+  const uint16_t tenths = mesh::airRateTenthsKbps(code);
   if (!writeConfig(nullptr)) {
     profile_ = old;  // put the old rate back so we still hear the mesh
     configOk_ = writeConfig(nullptr);
+    Serial.printf("[E220] could not switch to %u.%u kbps; old rate kept\n", tenths / 10,
+                  tenths % 10);
     return false;
   }
   configOk_ = true;
@@ -106,6 +109,8 @@ bool E220::setAirRate(uint8_t code) {
   prefs.begin(kPrefsNs, false);
   prefs.putUChar(kPrefsRate, code);
   prefs.end();
+  // Also printed when the app changes the rate over Bluetooth.
+  Serial.printf("[E220] air rate now %u.%u kbps (saved)\n", tenths / 10, tenths % 10);
   return true;
 }
 

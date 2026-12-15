@@ -1,6 +1,9 @@
 package io.github.kosokotemilade762.lorachat
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -27,6 +30,10 @@ class MainActivity : FlutterActivity() {
             .setStreamHandler(HeadingStreamHandler(applicationContext))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/thumbnail")
             .setMethodCallHandler { call, result ->
+                if (call.method == "pickImage") {
+                    pickImage(result)
+                    return@setMethodCallHandler
+                }
                 if (call.method != "encodeWebp") {
                     result.notImplemented()
                     return@setMethodCallHandler
@@ -55,6 +62,72 @@ class MainActivity : FlutterActivity() {
 
     private val thumbnailWorker = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var pickResult: MethodChannel.Result? = null
+
+    /**
+     * Lets the user choose one photo with Android's own picker and returns its
+     * bytes (null if they cancel). Android 13+ has the system photo picker,
+     * which needs no storage permission; older phones get the document picker.
+     */
+    private fun pickImage(result: MethodChannel.Result) {
+        pickResult?.success(null) // a picker that never came back
+        pickResult = result
+        val intent = if (Build.VERSION.SDK_INT >= 33) {
+            Intent(MediaStore.ACTION_PICK_IMAGES)
+        } else {
+            Intent(Intent.ACTION_GET_CONTENT)
+                .setType("image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        try {
+            startActivityForResult(intent, PICK_IMAGE)
+        } catch (e: Exception) {
+            pickResult = null
+            result.error("no_picker", "no photo picker on this phone", null)
+        }
+    }
+
+    @Deprecated("FlutterActivity still routes results through this")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_IMAGE) return
+        val result = pickResult ?: return
+        pickResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(null)
+            return
+        }
+        thumbnailWorker.execute {
+            val bytes = try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    // Big enough for any phone photo; refuse anything silly.
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_PICK_BYTES) return@use null
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+            } catch (e: Exception) {
+                null
+            }
+            mainHandler.post {
+                if (bytes == null) result.error("read_failed", "could not read that photo", null)
+                else result.success(bytes)
+            }
+        }
+    }
+
+    companion object {
+        private const val PICK_IMAGE = 4207
+        private const val MAX_PICK_BYTES = 40 * 1024 * 1024
+    }
 }
 
 /**

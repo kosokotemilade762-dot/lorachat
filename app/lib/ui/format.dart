@@ -1,5 +1,6 @@
 // Pure formatting helpers (no widgets) so they're easy to unit-test.
 
+import '../protocol/ble_message.dart';
 import '../theme/app_motion.dart';
 
 /// LoRa RSSI (dBm) -> 0..4 bars. 0 when nothing heard for [staleAfter].
@@ -52,3 +53,22 @@ String formatTimeLeft(Duration d) {
   if (m < 60) return '$m min left';
   return m % 60 == 0 ? '${m ~/ 60} h left' : '${m ~/ 60} h ${m % 60} min left';
 }
+
+/// "820 B", "1.2 KB".
+String formatBytes(int n) =>
+    n < 1000 ? '$n B' : '${(n / 1000).toStringAsFixed(1)} KB';
+
+/// LoRa air rate for a SET_RADIO / STATUS code: "9.6 kbps" (PROTOCOL §6.1).
+String airRateLabel(int code) {
+  final bps = AirRate.bps(code);
+  // Non-breaking space: "9.6 kbps" never wraps between number and unit.
+  return bps == null ? 'unknown rate' : '${bps / 1000}\u00A0kbps';
+}
+
+/// "~4 s", "~1 min 10 s" (rounded up; for estimates).
+String formatAbout(Duration d) {
+  final s = (d.inMilliseconds / 1000).ceil();
+  if (s < 60) return '~$s s';
+  return s % 60 == 0 ? '~${s ~/ 60} min' : '~${s ~/ 60} min ${s % 60} s';
+}
+

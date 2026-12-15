@@ -49,6 +49,16 @@ jobs:
           # Same layout as the Phase 3 hardware test: 3 boards in a line.
           ./build/sim/lorachat_sim --nodes 3 --topology line --minutes 10 \
             --room-every 60 --dm-every 120 --min-room 0.75 --min-dm-ack 0.90
+          # Thumbnails (DECISIONS #67): 20 nodes, one 900-byte thumbnail every
+          # ~2 minutes across the mesh, plus the usual text. At 9.6 kbps text
+          # delivery may drop at most 5 points and p95 latency rise at most one
+          # DM retry step (8 s) compared with the same run without images.
+          for seed in 1 2; do
+            ./build/sim/lorachat_sim --rate 9.6 --img-every 2400 --compare \
+              --minutes 20 --seed $seed --max-text-drop 0.05 --max-latency-rise 8
+          done
+          # 2.4 kbps: reported, not gated (images are slow and costly there).
+          ./build/sim/lorachat_sim --rate 2.4 --img-every 2400 --compare --minutes 20
 
   app:
     runs-on: ubuntu-24.04

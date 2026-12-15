@@ -4,8 +4,11 @@ import 'dart:typed_data';
 
 import '../crypto/mesh_crypto.dart';
 import '../geo/geo.dart';
+import '../media/image_chunks.dart';
 import '../protocol/frame.dart';
+import '../protocol/image_payloads.dart';
 import '../protocol/payloads.dart';
+import 'demo_image.dart';
 
 /// A simulated person (their phone + board) somewhere in the venue, with a
 /// real X25519 identity so the app's real encryption is exercised end to end.
@@ -62,7 +65,13 @@ class _DemoRoom {
 /// Simulated remote phones for demo mode. They play the *other* ends of
 /// conversations with their own keys; the demo board itself never reads payloads.
 class DemoWorld {
-  DemoWorld._(this.peers, this._rooms, this._rng, this.ackLossRate);
+  DemoWorld._(
+    this.peers,
+    this._rooms,
+    this._rng,
+    this.ackLossRate,
+    this.imageLossRate,
+  );
 
   /// Demo password room, so joining with a password can be tried without hardware.
   static const crewRoom = '#crew';
@@ -70,9 +79,12 @@ class DemoWorld {
 
   /// [ackLossRate]: chance that the ACK for a DM's first transmission is
   /// "lost on the air", so the app's retry (PLAN.md §7.2) can be seen working.
+  /// [imageLossRate]: chance that each thumbnail chunk a demo person sends
+  /// you is lost the first time, so re-requests (PROTOCOL.md §3.8.5) show.
   static Future<DemoWorld> create({
     Random? random,
     double ackLossRate = 0.25,
+    double imageLossRate = 0.2,
   }) async {
     final peers = [
       await DemoPeer.create('Ada', 0x2E11),
@@ -91,10 +103,17 @@ class DemoWorld {
         'Mia',
       ]),
     ];
-    return DemoWorld._(peers, rooms, random ?? Random(), ackLossRate);
+    return DemoWorld._(
+      peers,
+      rooms,
+      random ?? Random(),
+      ackLossRate,
+      imageLossRate,
+    );
   }
 
   final double ackLossRate;
+  final double imageLossRate;
 
   /// Where the venue is. The app moves it to your real position once GPS
   /// has a fix, so the demo people are around you and the compass can be
@@ -285,6 +304,12 @@ class DemoWorld {
         return const [];
       case FrameType.dm:
         return _reactToDm(sent);
+      case FrameType.imgOffer:
+        return _reactToImageOffer(sent);
+      case FrameType.imgChunk:
+        return _reactToImageChunk(sent);
+      case FrameType.imgReq:
+        return _reactToImageRequest(sent);
       case FrameType.roomMsg:
         final payload = RoomMsgPayload.decode(sent.payload);
         final room = _rooms.where((r) => r.tag == payload.roomTag).firstOrNull;
@@ -435,6 +460,260 @@ class DemoWorld {
     return reactions;
   }
 
+  // ---------------------------------------------------------------- thumbnails
+
+  /// Thumbnails you're sending to demo people ("node:imgId").
+  final Map<String, _DemoIncoming> _imagesIn = {};
+
+  /// Thumbnails demo people offered you (by img_id).
+  final Map<int, _DemoOutgoing> _imagesOut = {};
+
+  /// DM key between [peer] and the phone on [phoneNode] (null if that phone
+  /// hasn't announced itself).
+  Future<(Uint8List, int)?> _keyWithPhone(DemoPeer peer, int phoneNode) async {
+    final phone = _phones[phoneNode];
+    if (phone == null) return null;
+    final (phoneUser, phonePub) = phone;
+    final key = await MeshCrypto.dmKey(
+      peer.privateKey,
+      phonePub,
+      peer.userId,
+      phoneUser,
+    );
+    return (key, phoneUser);
+  }
+
+  /// You sent an in-range person a thumbnail: they ACK the offer and ask for
+  /// every chunk at once, like the app does when someone taps "load".
+  Future<List<DemoReaction>> _reactToImageOffer(Frame sent) async {
+    final peer = peerOnNode(sent.dst);
+    if (peer == null || !peer.inRange) return const [];
+    final k = await _keyWithPhone(peer, sent.src);
+    if (k == null) return const [];
+    final (key, phoneUser) = k;
+    final ImgOfferPayload p;
+    final ImageOfferInner offer;
+    try {
+      p = ImgOfferPayload.decode(sent.payload);
+      if (p.toUser != peer.userId) return const [];
+      final plain = await MeshCrypto.open(
+        key,
+        p.nonce,
+        p.ciphertext,
+        sent.associatedData(),
+      );
+      if (plain == null) return const [];
+      offer = ImageOfferInner.decode(plain);
+    } on PayloadFormatException {
+      return const [];
+    }
+    if (offer.sender != phoneUser) return const [];
+    final out = <DemoReaction>[
+      (
+        delay: Duration(milliseconds: 1200 + _rng.nextInt(1000)),
+        frame: Frame(
+          type: FrameType.dmAck,
+          ttl: _rng.nextInt(3),
+          src: peer.nodeId,
+          dst: sent.src,
+          msgId: randomMsgId(),
+          payload: DmAckPayload(
+            toUser: phoneUser,
+            ackedMsgId: sent.msgId,
+            mac: await MeshCrypto.ackMac(key, sent.msgId),
+          ).encode(),
+        ),
+      ),
+    ];
+    final id = '${peer.nodeId}:${offer.imgId}';
+    if (_imagesIn.containsKey(id)) return out; // a retried offer
+    final img = _DemoIncoming(
+      peer: peer,
+      phoneNode: sent.src,
+      phoneUser: phoneUser,
+      dmKey: key,
+      imageKey: await MeshCrypto.imageKey(key, offer.keySalt),
+      offer: offer,
+    );
+    _imagesIn[id] = img;
+    if (img.assembly.isComplete) return out;
+    out.add((
+      delay: Duration(milliseconds: 2500 + _rng.nextInt(1500)),
+      frame: await _imageRequest(img, img.assembly.missing),
+    ));
+    return out;
+  }
+
+  Future<Frame> _imageRequest(_DemoIncoming img, List<int> want) async {
+    final bitmap = imageBitmap(want, img.assembly.chunks);
+    return Frame(
+      type: FrameType.imgReq,
+      ttl: _rng.nextInt(3),
+      src: img.peer.nodeId,
+      dst: img.phoneNode,
+      msgId: randomMsgId(),
+      payload: ImgReqPayload(
+        toUser: img.phoneUser,
+        imgId: img.offer.imgId,
+        bitmap: bitmap,
+        mac: await MeshCrypto.imageReqMac(img.dmKey, img.offer.imgId, bitmap),
+      ).encode(),
+    );
+  }
+
+  /// A chunk of your thumbnail reached them. Once it's whole they say
+  /// "done" and sometimes reply.
+  Future<List<DemoReaction>> _reactToImageChunk(Frame sent) async {
+    final peer = peerOnNode(sent.dst);
+    if (peer == null) return const [];
+    final ImgChunkPayload c;
+    try {
+      c = ImgChunkPayload.decode(sent.payload);
+    } on PayloadFormatException {
+      return const [];
+    }
+    final img = _imagesIn['${peer.nodeId}:${c.imgId}'];
+    if (img == null || img.done || c.idx >= img.assembly.chunks) {
+      return const [];
+    }
+    final data = await MeshCrypto.openImageChunk(
+      img.imageKey,
+      c.imgId,
+      c.idx,
+      c.ciphertext,
+    );
+    if (data == null || !img.assembly.add(c.idx, data)) return const [];
+    if (!img.assembly.isComplete) return const [];
+    img.done = true;
+    final out = <DemoReaction>[
+      (
+        delay: Duration(milliseconds: 1500 + _rng.nextInt(1000)),
+        frame: await _imageRequest(img, const []), // "done"
+      ),
+    ];
+    if (_rng.nextDouble() < 0.7) {
+      const replies = ['cute!', 'nice pic', 'ha, love it', 'where is that?'];
+      out.add((
+        delay: Duration(milliseconds: 5000 + _rng.nextInt(3000)),
+        frame: await _dmFrame(
+          peer,
+          img.phoneNode,
+          img.dmKey,
+          img.phoneUser,
+          _inner(peer, replies[_rng.nextInt(replies.length)]),
+        ),
+      ));
+    }
+    return out;
+  }
+
+  /// A thumbnail offer from [peer] to the phone on [phoneNode] (demo control
+  /// "Ada sends a thumbnail"), or null if that phone hasn't announced itself.
+  Future<Frame?> imageToPhone(DemoPeer peer, int phoneNode) async {
+    final k = await _keyWithPhone(peer, phoneNode);
+    if (k == null) return null;
+    final (key, phoneUser) = k;
+    final keySalt = Uint8List.fromList(
+      List.generate(imageKeySaltLength, (_) => _rng.nextInt(256)),
+    );
+    final imageKey = await MeshCrypto.imageKey(key, keySalt);
+    var imgId = _rng.nextInt(0x10000);
+    while (_imagesOut.containsKey(imgId)) {
+      imgId = (imgId + 1) & 0xFFFF;
+    }
+    final parts = splitImage(demoThumbnail);
+    final sealed = <Uint8List?>[null];
+    for (var i = 1; i < parts.length; i++) {
+      sealed.add(await MeshCrypto.sealImageChunk(imageKey, imgId, i, parts[i]));
+    }
+    _imagesOut[imgId] = _DemoOutgoing(
+      peer: peer,
+      phoneNode: phoneNode,
+      phoneUser: phoneUser,
+      dmKey: key,
+      sealed: sealed,
+    );
+    final inner = ImageOfferInner(
+      sender: peer.userId,
+      sentAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      imgId: imgId,
+      keySalt: keySalt,
+      size: demoThumbnail.length,
+      hash8: imageHash8(demoThumbnail),
+      width: demoThumbnailWidth,
+      height: demoThumbnailHeight,
+      chunk0: parts[0],
+    ).encode();
+    final nonce = _nonce();
+    final shell = Frame(
+      type: FrameType.imgOffer,
+      ttl: _rng.nextInt(3),
+      src: peer.nodeId,
+      dst: phoneNode,
+      msgId: randomMsgId(),
+      payload: Uint8List(4 + nonceLength + inner.length + macTagLength),
+    );
+    final ct = await MeshCrypto.seal(key, nonce, inner, shell.associatedData());
+    return _withPayload(
+      shell,
+      ImgOfferPayload(toUser: phoneUser, nonce: nonce, ciphertext: ct).encode(),
+    );
+  }
+
+  /// You tapped one of their thumbnails: they send the chunks you asked for,
+  /// a little over a second apart. Some get "lost" the first time.
+  Future<List<DemoReaction>> _reactToImageRequest(Frame sent) async {
+    final ImgReqPayload req;
+    try {
+      req = ImgReqPayload.decode(sent.payload);
+    } on PayloadFormatException {
+      return const [];
+    }
+    final img = _imagesOut[req.imgId];
+    if (img == null || img.peer.nodeId != sent.dst) return const [];
+    if (req.toUser != img.peer.userId) return const [];
+    if (req.bitmap.length != imageBitmapLength(img.sealed.length)) {
+      return const [];
+    }
+    final mac = await MeshCrypto.imageReqMac(img.dmKey, req.imgId, req.bitmap);
+    if (!_sameBytes(mac, req.mac)) return const [];
+    if (req.isDone) {
+      _imagesOut.remove(req.imgId);
+      return const [];
+    }
+    final out = <DemoReaction>[];
+    var t = 800;
+    for (final idx in imageBitmapIndexes(req.bitmap, img.sealed.length)) {
+      t += 900 + _rng.nextInt(600);
+      final firstTime = img.sentOnce.add(idx);
+      if (firstTime && _rng.nextDouble() < imageLossRate) continue; // lost
+      out.add((
+        delay: Duration(milliseconds: t),
+        frame: Frame(
+          type: FrameType.imgChunk,
+          ttl: _rng.nextInt(3),
+          src: img.peer.nodeId,
+          dst: img.phoneNode,
+          msgId: randomMsgId(),
+          payload: ImgChunkPayload(
+            imgId: req.imgId,
+            idx: idx,
+            ciphertext: img.sealed[idx]!,
+          ).encode(),
+        ),
+      ));
+    }
+    return out;
+  }
+
+  static bool _sameBytes(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   /// Chance that someone reacts to / quotes a message of yours.
   static const reactRate = 0.35;
   static const quoteRate = 0.4;
@@ -533,4 +812,45 @@ class DemoWorld {
     msgId: f.msgId,
     payload: payload,
   );
+}
+
+/// A thumbnail the phone is sending to a demo person.
+class _DemoIncoming {
+  _DemoIncoming({
+    required this.peer,
+    required this.phoneNode,
+    required this.phoneUser,
+    required this.dmKey,
+    required this.imageKey,
+    required this.offer,
+  }) : assembly = ImageAssembly(
+         size: offer.size,
+         hash8: offer.hash8,
+         chunk0: offer.chunk0,
+       );
+  final DemoPeer peer;
+  final int phoneNode;
+  final int phoneUser;
+  final Uint8List dmKey;
+  final Uint8List imageKey;
+  final ImageOfferInner offer;
+  final ImageAssembly assembly;
+  bool done = false;
+}
+
+/// A thumbnail a demo person offered the phone.
+class _DemoOutgoing {
+  _DemoOutgoing({
+    required this.peer,
+    required this.phoneNode,
+    required this.phoneUser,
+    required this.dmKey,
+    required this.sealed,
+  });
+  final DemoPeer peer;
+  final int phoneNode;
+  final int phoneUser;
+  final Uint8List dmKey;
+  final List<Uint8List?> sealed;
+  final Set<int> sentOnce = {};
 }

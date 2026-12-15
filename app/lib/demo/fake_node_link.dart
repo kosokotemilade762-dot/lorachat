@@ -74,6 +74,23 @@ class FakeNodeLink extends NodeLink {
   int _batteryMv = fullBatteryMv;
   int _defaultTtl = 3;
   int _loraRssi = -82;
+  int _airRate = AirRate.kbps2_4;
+
+  /// Like the firmware's STATUS (PROTOCOL.md §4): an E220 with nothing queued.
+  void _sendStatus() {
+    // E220 airtime of a 200-byte frame per rate (PROTOCOL.md §6.1).
+    const airtime = [696, 363, 196, 113];
+    _toPhone(
+      BleStatus(
+        queueDepth: 0,
+        imgQueued: 0,
+        radio: RadioKind.e220,
+        airRate: _airRate,
+        maxFrame: maxFrame,
+        airtimeMs: airtime[_airRate],
+      ),
+    );
+  }
 
   @override
   bool get isDemo => true;
@@ -171,6 +188,17 @@ class FakeNodeLink extends NodeLink {
     _worldTimers.add(Timer(delay, () => _hear(f)));
   }
 
+  /// Ada sends you a thumbnail after [delay] (tap it to load it).
+  Future<void> simulateImageLater({
+    Duration delay = const Duration(seconds: 4),
+  }) async {
+    if (state != LinkState.connected) return;
+    final ada = world.peers.firstWhere((p) => p.nickname == 'Ada');
+    final f = await world.imageToPhone(ada, _nodeId);
+    if (f == null) return;
+    _worldTimers.add(Timer(delay, () => _hear(f)));
+  }
+
   /// Mia sends an SOS in #mesh, repeated until [simulateSosSafe].
   Future<void> simulateSos() async {
     if (state != LinkState.connected) return;
@@ -248,6 +276,11 @@ class FakeNodeLink extends NodeLink {
         _sendInfo();
       case BleSend s:
         _transmit(s);
+      case BleGetStatus():
+        _sendStatus();
+      case BleSetRadio r:
+        if (r.airRate <= maxAirRateCode) _airRate = r.airRate;
+        _sendStatus();
       default:
         break; // node -> phone kinds are never written by the phone
     }

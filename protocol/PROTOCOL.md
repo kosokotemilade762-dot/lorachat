@@ -609,9 +609,21 @@ Boards look only at the frame `type` (never the payload):
   2 minutes (an `IMG_REQ` counts as a quarter). Frames over the budget are dropped; the phone
   gets `TX_DONE` `RATE_LIMITED` for its own. 12 frames cover a 900-byte thumbnail (6 frames)
   plus a few resends; the 3 KB tier will need a bigger budget.
+- **Spare airtime only:** each board keeps a rough count of how busy the channel was over the
+  last ~20 s (frames it heard plus frames it sent, in 4 buckets of 5 s). While that is above
+  **30 %**, it neither sends nor relays `IMG_CHUNK` or `IMG_REQ` frames (its own get `TX_DONE`
+  `RATE_LIMITED`; the phone tries again a few seconds later). `IMG_OFFER` is never held back:
+  it is one DM-sized, ACKed frame, and it lets the other person see that a thumbnail is waiting.
+- **Relays give way sooner:** a relay of an `IMG_*` frame is cancelled as soon as one other copy
+  is heard (text frames need 2 copies, `suppressAfter`).
 - At most 4 `IMG_*` frames in the 16-frame queue. When the queue is full, `IMG_*` frames are
   dropped first (the phone gets `TX_DONE` `QUEUE_FULL` for its own, and sends it again).
 - Image frames are never kept for store-and-forward.
+
+These values come from the 20-node simulator (`tools/sim`, DECISIONS #69). With one 900-byte
+thumbnail every ~2 minutes across the mesh at 9.6 kbps, text delivery stays within about 2
+points of the same run without images. At 2.4 kbps it drops about 3–5 points and fewer than
+half the thumbnails complete within 2 minutes.
 
 ### 6.3 Regulatory note (US 915 MHz, FCC Part 15) — not legal advice
 

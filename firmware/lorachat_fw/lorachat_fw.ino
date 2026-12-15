@@ -170,15 +170,17 @@ void printInfo() {
 
 void printStats() {
   const mesh::MeshStats& s = node->stats();
+  const unsigned busy = node->channelBusyPermille(millis());
   Serial.printf(
       "heard %lu (bad %lu, duplicate %lu) | delivered %lu | relayed %lu of %lu queued, %lu "
       "suppressed | sent own %lu | dropped %lu, refused %lu | radio errors %lu | uart overflows %lu"
-      " | images: over budget %lu, no room %lu\n",
+      " | images: over budget %lu, no room %lu, channel busy %lu (busy now %u.%u%%)\n",
       (unsigned long)s.rxFrames, (unsigned long)s.rxBad, (unsigned long)s.rxDuplicate,
       (unsigned long)s.delivered, (unsigned long)s.relayed, (unsigned long)s.relayQueued,
       (unsigned long)s.suppressed, (unsigned long)s.originated, (unsigned long)s.queueDrops,
       (unsigned long)s.queueFull, (unsigned long)s.radioErrors, (unsigned long)radio.overflows(),
-      (unsigned long)s.imageBudgetDrops, (unsigned long)s.imageQueueDrops);
+      (unsigned long)s.imageBudgetDrops, (unsigned long)s.imageQueueDrops,
+      (unsigned long)s.imageBusyDrops, busy / 10, busy % 10);
 }
 
 void printBle() {

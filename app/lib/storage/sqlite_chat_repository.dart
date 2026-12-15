@@ -6,6 +6,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 import 'package:sqflite_sqlcipher/sqlite_api.dart';
 
 import '../chat/models.dart';
+import '../protocol/image_payloads.dart';
 import 'chat_repository.dart';
 
 /// SQLite chat history on the phone. On the phone the whole file is encrypted
@@ -15,7 +16,7 @@ class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._db);
   final Database _db;
 
-  static const _version = 4;
+  static const _version = 5;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -134,6 +135,7 @@ class SqliteChatRepository implements ChatRepository {
         text TEXT NOT NULL, outgoing INTEGER NOT NULL, at_ms INTEGER NOT NULL,
         sender_name TEXT NOT NULL, status TEXT NOT NULL, rssi INTEGER,
         reply_to INTEGER, reactions TEXT, location TEXT,
+        image_offer BLOB, image_bytes BLOB,
         PRIMARY KEY(conversation_id, sender_user_id, msg_id))''');
     await db.execute(
       'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
@@ -164,6 +166,12 @@ class SqliteChatRepository implements ChatRepository {
     if (from < 4) {
       // v4 (Phase 6c): shared locations and SOS, as JSON.
       await db.execute('ALTER TABLE messages ADD COLUMN location TEXT');
+    }
+    if (from < 5) {
+      // v5: thumbnails in DMs (DECISIONS #67): the offer plaintext, and the
+      // image once it's complete.
+      await db.execute('ALTER TABLE messages ADD COLUMN image_offer BLOB');
+      await db.execute('ALTER TABLE messages ADD COLUMN image_bytes BLOB');
     }
   }
 
@@ -245,7 +253,27 @@ class SqliteChatRepository implements ChatRepository {
     replyTo: r['reply_to'] as int?,
     reactions: _decodeReactions(r['reactions'] as String?),
     location: _decodeLocation(r['location'] as String?),
+    image: _decodeImage(r['image_offer'], r['image_bytes']),
   );
+
+  /// A thumbnail from its stored offer (null when missing or unreadable).
+  /// Without the bytes it comes back as "tap to load".
+  static SharedImage? _decodeImage(Object? offer, Object? bytes) {
+    if (offer is! List<int>) return null;
+    try {
+      final inner = ImageOfferInner.decode(Uint8List.fromList(offer));
+      return SharedImage(
+        offer: Uint8List.fromList(offer),
+        width: inner.width,
+        height: inner.height,
+        size: inner.size,
+        chunks: inner.chunks,
+        bytes: bytes is List<int> ? Uint8List.fromList(bytes) : null,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   static SharedLocation? _decodeLocation(String? s) {
     if (s == null || s.isEmpty) return null;
@@ -294,6 +322,10 @@ class SqliteChatRepository implements ChatRepository {
         'location': m.location == null
             ? null
             : jsonEncode(m.location!.toJson()),
+        'image_offer': m.image?.offer,
+        'image_bytes': m.image?.state == ImageState.complete
+            ? m.image!.bytes
+            : null,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override

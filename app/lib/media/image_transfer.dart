@@ -172,6 +172,7 @@ class ImageTransfers {
   final List<_QueuedChunk> _queue = [];
   final Map<int, _QueuedChunk> _inFlight = {}; // frame msg_id -> chunk
   Timer? _retryPump;
+  DateTime? _pauseUntil; // after QUEUE_FULL / RATE_LIMITED
   Timer? _sweep;
 
   /// Last STATUS from the board (null until one arrives).
@@ -284,6 +285,9 @@ class ImageTransfers {
   }
 
   void _pump() {
+    final pause = _pauseUntil;
+    if (pause != null && now().isBefore(pause)) return;
+    _pauseUntil = null;
     while (_inFlight.length < maxInFlight && _queue.isNotEmpty) {
       // The board already holds image frames: let it drain first.
       if ((status?.imgQueued ?? 0) >= maxInFlight && _inFlight.isNotEmpty) {
@@ -322,13 +326,12 @@ class ImageTransfers {
       // Board busy with other traffic (or our image budget is used up for
       // now, PROTOCOL.md §6.2): try this chunk again shortly.
       _queue.insert(0, q);
+      final wait = t.status == TxStatus.rateLimited
+          ? const Duration(seconds: 5)
+          : const Duration(seconds: 1);
+      _pauseUntil = now().add(wait);
       _retryPump?.cancel();
-      _retryPump = Timer(
-        t.status == TxStatus.rateLimited
-            ? const Duration(seconds: 5)
-            : const Duration(seconds: 1),
-        _pump,
-      );
+      _retryPump = Timer(wait, _pump);
       return true;
     }
     if (t.status == TxStatus.sent) {

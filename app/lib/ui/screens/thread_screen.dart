@@ -7,12 +7,14 @@ import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../link/node_link.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../conversation_labels.dart';
 import '../routes.dart';
 import '../widgets/composer.dart';
 import 'share_location_sheet.dart';
+import 'thumbnail_sheet.dart';
 import '../widgets/key_change_banner.dart';
 import '../widgets/verified_badge.dart';
 import 'contact_screen.dart';
@@ -227,6 +229,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                   m.location!.kind == LocationKind.pin
                               ? () => service.retry(conv.id, m.msgId)
                               : null,
+                          onLoadImage: m.image == null
+                              ? null
+                              : () => _loadImage(conv.id, m.msgId),
                           hasQuote: m.replyTo != null,
                           quoted: m.replyTo == null
                               ? null
@@ -247,6 +252,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
               replyingTo: _replyTo,
               onCancelReply: () => setState(() => _replyTo = null),
               onLocation: () => showShareLocationSheet(context, conv.id),
+              onAttach: isRoom
+                  ? null
+                  : () => showThumbnailSheet(context, conv.id),
               onSend: (t) async {
                 final error = await service.sendText(
                   conv.id,
@@ -265,6 +273,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _loadImage(String convId, int msgId) async {
+    AppHaptics.selection();
+    final error = await context.read<ChatService>().loadImage(convId, msgId);
+    if (error != null && mounted) _toast(context, error);
   }
 
   static void _toast(BuildContext context, String message) =>

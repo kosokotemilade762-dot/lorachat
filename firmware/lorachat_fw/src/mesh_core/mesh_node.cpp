@@ -135,6 +135,48 @@ void MeshNode::removeAt(size_t i) {
   queueLen_--;
 }
 
+// ------------------------------------------------------------------ channel busy
+
+void MeshNode::addAirtime(uint32_t nowMs, uint32_t ms) {
+  channelBusyPermille(nowMs);  // rotate buckets to now
+  busy_[busyIdx_] += ms;
+}
+
+uint16_t MeshNode::channelBusyPermille(uint32_t nowMs) {
+  if (!busyInit_) {
+    busyInit_ = true;
+    busyBucketAt_ = nowMs;
+  }
+  // Move to the bucket for nowMs, clearing the ones we skip.
+  size_t steps = 0;
+  while (static_cast<int32_t>(nowMs - (busyBucketAt_ + kBusyBucketMs)) >= 0 &&
+         steps < kBusyBuckets) {
+    busyBucketAt_ += kBusyBucketMs;
+    busyIdx_ = (busyIdx_ + 1) % kBusyBuckets;
+    busy_[busyIdx_] = 0;
+    steps++;
+  }
+  if (steps == kBusyBuckets) busyBucketAt_ = nowMs;  // long silence: start over
+  uint32_t sum = 0;
+  for (uint32_t b : busy_) sum += b;
+  const uint32_t window = kBusyBucketMs * (kBusyBuckets - 1) + (nowMs - busyBucketAt_);
+  const uint32_t pm = window == 0 ? 0 : sum * 1000 / window;
+  return static_cast<uint16_t>(pm > 1000 ? 1000 : pm);
+}
+
+// Image frames go only into spare airtime (channel-busy gate), then the
+// per-source budget applies. Counts the reason when refused.
+bool MeshNode::imageAllowed(uint16_t src, uint8_t type, uint32_t nowMs) {
+  // The offer (one DM-sized, ACKed frame) is never gated, so people still see
+  // "thumbnail available" and can load it when the channel is quieter.
+  if (type != static_cast<uint8_t>(FrameType::ImgOffer) && cfg_.imageBusyPermille != 0 &&
+      channelBusyPermille(nowMs) > cfg_.imageBusyPermille) {
+    stats_.imageBusyDrops++;
+    return false;
+  }
+  return takeImageBudget(src, type, nowMs);
+}
+
 // Per-source image budget (PROTOCOL.md §6.2), at the origin and at every relay:
 // about imageBudgetFrames IMG_* frames per imageBudgetWindowMs; an IMG_REQ costs a
 // quarter. Same bucket idea as the origin guard below. False = over budget.
@@ -252,6 +294,7 @@ void MeshNode::tick(uint32_t nowMs) {
     if (item.fromPhone) txDone(item.msgId, TxStatus::RadioError);
     return;
   }
+  addAirtime(nowMs, radio_.airtimeMs(item.n));
   const bool image = isImageType(item.type);
   if (item.relay) {
     stats_.relayed++;
@@ -279,6 +322,7 @@ void MeshNode::tick(uint32_t nowMs) {
 void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_t nowMs) {
   heardAnything_ = true;
   lastRxMs_ = nowMs;
+  addAirtime(nowMs, radio_.airtimeMs(n));
   Frame f;
   if (decodeFrame(data, n, f) != FrameError::Ok) {
     stats_.rxBad++;
@@ -294,7 +338,9 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
       TxItem& it = queue_[i];
       if (it.relay && it.src == key.src && it.msgId == key.msgId &&
           it.payloadCrc == key.payloadCrc) {
-        if (++it.heardCopies >= cfg_.suppressAfter) {
+        const uint8_t limit =
+            isImageType(it.type) ? cfg_.imageSuppressAfter : cfg_.suppressAfter;
+        if (++it.heardCopies >= limit) {
           removeAt(i);
           stats_.suppressed++;
         }
@@ -341,7 +387,7 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
         stats_.imageQueueDrops++;
         return;
       }
-      if (!takeImageBudget(f.src, f.type, nowMs)) return;
+      if (!imageAllowed(f.src, f.type, nowMs)) return;
     }
     item.relay = true;
     item.fromPhone = false;
@@ -408,7 +454,7 @@ bool MeshNode::originate(uint8_t type, uint16_t dst, uint32_t msgId, const uint8
       stats_.imageQueueDrops++;
       return false;
     }
-    if (!takeImageBudget(f.src, type, nowMs)) return false;
+    if (!imageAllowed(f.src, type, nowMs)) return false;
   }
   item.relay = false;
   item.fromPhone = false;
@@ -523,9 +569,10 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
       const uint32_t fullBefore = stats_.queueFull;
       const uint32_t imgQueueBefore = stats_.imageQueueDrops;
       const uint32_t budgetBefore = stats_.imageBudgetDrops;
+      const uint32_t busyBefore = stats_.imageBusyDrops;
       if (!originate(m.type, m.dst, m.msgId, m.data, m.dataLen, nowMs, ttl)) {
         TxStatus st = TxStatus::Invalid;
-        if (stats_.imageBudgetDrops != budgetBefore) {
+        if (stats_.imageBudgetDrops != budgetBefore || stats_.imageBusyDrops != busyBefore) {
           st = TxStatus::RateLimited;
         } else if (stats_.queueFull != fullBefore || stats_.imageQueueDrops != imgQueueBefore) {
           st = TxStatus::QueueFull;

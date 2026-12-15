@@ -17,6 +17,10 @@ Also built on 2026-12-06 at the owner's request, tested in the same session (PHA
 tests 11–16): listen-before-talk on (#53), encrypted database (SQLCipher, #65), and the
 location privacy + weak-signal changes (#66).
 
+**Thumbnail images in DMs + selectable air rate: built 2026-12-15 on branch
+`photo-thumbnails`, waiting for the owner's test** (`docs/PHASE_IMAGES.md`, 2 E220 boards +
+2 Android phones; `docs/BENCH_IMAGES.md` for the per-rate bench). DECISIONS #67–#70.
+
 Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
 2. Phase 3 (software done; the 3-board relay test in `docs/PHASE3.md` is still worth running).
@@ -103,10 +107,13 @@ Apple account is needed.
 ## Repo layout
 
 ```
-docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, PHASE4.md, UI_GUIDELINES.md
+docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, PHASE4.md, UI_GUIDELINES.md,
+                           PHASE_IMAGES.md + BENCH_IMAGES.md (thumbnails, air rates)
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
-firmware/lorachat_fw/      main sketch + E220 driver + NimBLE phone link + serial console (Arduino-specific)
-  src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic), codecs; radio + clock injected
+firmware/lorachat_fw/      main sketch + radio_e220 driver (radio_rak3172 stub, not wired in) + NimBLE phone link
+                           + serial console incl. `rate` and `bench` (Arduino-specific)
+  src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic, image scheduling), codecs,
+                           radio.h (Radio interface + RadioProfile airtime); radio + clock injected
 firmware/phase0_test/      standalone hardware bring-up sketch
 firmware/tests/            CMake + doctest host tests for mesh_core
 tools/sim/                 20-node simulator built on mesh_core (`--help`; delivery/latency/airtime)
@@ -122,6 +129,7 @@ app/                       Flutter app
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLCipher SQLite / memory), DatabaseKey
   lib/notify/              MessageNotifier (local notifications + inline reply)
+  lib/media/               thumbnails: ImageShrinker (WebP via Android channel), chunks, ImageTransfers
   lib/ui/                  screens + widgets (Map, Find, SOS screens are Phase 6c) (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, test.yml

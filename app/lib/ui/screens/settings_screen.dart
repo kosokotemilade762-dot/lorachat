@@ -17,7 +17,7 @@ import '../routes.dart';
 import 'gallery_screen.dart';
 import 'my_code_screen.dart';
 
-const appVersion = '0.4.1';
+const appVersion = '0.5.0';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -170,6 +170,14 @@ class SettingsScreen extends StatelessWidget {
             subtitle:
                 'Lock the phone or open another chat to see the notification, '
                 'then reply from it',
+          ),
+          action(
+            AppIcons.image,
+            'Simulate: Ada sends you a thumbnail',
+            connected ? demo.simulateImageLater : null,
+            subtitle:
+                'Open your chat with Ada and tap it to load (some chunks get '
+                'lost on purpose, so you see it ask again)',
           ),
           action(
             AppIcons.bluetoothOff,

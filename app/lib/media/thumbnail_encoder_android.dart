@@ -33,6 +33,13 @@ class AndroidThumbnailEncoder implements ThumbnailEncoder {
   }
 }
 
+/// Lets the user choose a photo with Android's own picker (no storage
+/// permission needed). Returns the file's bytes, or null if they cancelled.
+/// Throws [PlatformException] if the photo couldn't be read, and
+/// [MissingPluginException] where there's no picker (tests, other platforms).
+Future<Uint8List?> pickPhotoAndroid() =>
+    AndroidThumbnailEncoder._channel.invokeMethod<Uint8List>('pickImage');
+
 /// The encoder for this platform, or null where thumbnails can't be made yet.
 ThumbnailEncoder? platformThumbnailEncoder() =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android

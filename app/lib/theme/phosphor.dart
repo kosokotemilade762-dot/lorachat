@@ -61,6 +61,8 @@ abstract final class PhosphorLight {
   static const compass = IconData(0xe1c8, fontFamily: _family);
   static const siren = IconData(0xe9b8, fontFamily: _family);
   static const downloadSimple = IconData(0xe20c, fontFamily: _family);
+  static const image = IconData(0xe2ca, fontFamily: _family);
+  static const imageBroken = IconData(0xe7a8, fontFamily: _family);
   static const trash = IconData(0xe4a6, fontFamily: _family);
   static const gpsFix = IconData(0xedd6, fontFamily: _family);
   static const stopCircle = IconData(0xe46e, fontFamily: _family);

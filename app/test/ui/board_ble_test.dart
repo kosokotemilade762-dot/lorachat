@@ -76,7 +76,15 @@ void main() {
     await settle(tester);
 
     // Radio test: ping, and every demo board in range answers.
+    // Below the air-rate card: scroll the board page until it's built.
+    await tester.scrollUntilVisible(
+      find.textContaining('Radio test'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(find.textContaining('Radio test'));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await settle(tester);
     await tester.tap(find.textContaining('Radio test'));
     await settle(tester);
     await tester.tap(find.text('Ping all boards in range'));

@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import '../crypto/key_ring.dart';
 import '../crypto/mesh_crypto.dart';
 import '../crypto/verify_code.dart';
 import '../geo/geo.dart';
+import 'package:flutter/foundation.dart';
+
 import '../link/node_link.dart';
+import '../media/image_shrink.dart';
+import '../media/image_transfer.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/frame.dart';
+import '../protocol/image_payloads.dart';
 import '../protocol/payloads.dart';
 import 'chat_store.dart';
 import 'models.dart';
@@ -28,9 +32,13 @@ class _Pending {
     required this.ttl,
     this.peerUserId,
     this.repeat = false,
+    this.imageOffer = false,
   });
   final String conversationId;
   final bool isDm;
+
+  /// An IMG_OFFER: sent, ACKed and retried exactly like a DM (PROTOCOL §3.8.2).
+  final bool imageOffer;
   final int? peerUserId;
 
   /// msg_id of the bubble this frame belongs to. Usually the frame's own
@@ -70,9 +78,26 @@ class ChatService {
     this.announceJitter = const Duration(minutes: 2),
     Random? random,
   }) : _rng = random ?? Random.secure() {
+    images = ImageTransfers(
+      cipher: cipher,
+      send: link.send,
+      myUserId: () => store.me.userId,
+      now: link.now,
+      random: _rng,
+      ttl: ttl,
+    )
+      ..onIncomingChanged = _onIncomingImage
+      ..onOutgoingChanged = _onOutgoingImage;
     _sub = link.messages.listen(_onMessage);
     link.addListener(_onLinkChanged);
   }
+
+  /// Thumbnail transfers (PROTOCOL.md §3.8).
+  late final ImageTransfers images;
+
+  /// The board's last STATUS (air rate, airtime, queue); null until one
+  /// arrives, and with firmware that doesn't send STATUS.
+  final ValueNotifier<BleStatus?> boardStatus = ValueNotifier(null);
 
   static const meshRoomId = 'room:${MeshCrypto.meshRoomName}';
   static String roomId(String normalizedName) => 'room:$normalizedName';
@@ -280,6 +305,111 @@ class ChatService {
     ).encode();
     await _queue(_rng.nextInt(0xFFFFFFFF) + 1, conv!, peer, nodeId!, inner);
     return null;
+  }
+
+  // ---------------------------------------------------------------- images
+
+  /// Sends a thumbnail in a DM (PROTOCOL.md §3.8): the offer goes now, like a
+  /// DM; the rest is sent when the other phone asks for it. Returns null on
+  /// success or a user-facing reason.
+  Future<String?> sendImage(String conversationId, Thumbnail thumb) async {
+    if (thumb.size < 1 || thumb.size > maxImageBytes) {
+      return 'Thumbnail is too big';
+    }
+    final (conv, peer, nodeId, error) = _ready(conversationId);
+    if (error != null) return error;
+    if (peer == null) return 'Thumbnails can only be sent in direct messages';
+    final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
+    final now = link.now();
+    final offer = await images.newOffer(
+      thumb: thumb,
+      peerUserId: peer.userId,
+      peerNodeId: peer.nodeId,
+      offerMsgId: msgId,
+      sentAt: now.millisecondsSinceEpoch ~/ 1000,
+    );
+    if (offer == null) return 'No key for this contact yet';
+    final inner = offer.encode();
+    store.addMessage(
+      conversationId,
+      ChatMessage(
+        msgId: msgId,
+        text: SharedImage.previewText,
+        outgoing: true,
+        at: now,
+        senderUserId: store.me.userId,
+        senderName: store.me.nickname,
+        image: SharedImage(
+          offer: inner,
+          width: thumb.width,
+          height: thumb.height,
+          size: thumb.size,
+          chunks: offer.chunks,
+          bytes: thumb.bytes,
+        ),
+      ),
+    );
+    await _queue(msgId, conv!, peer, nodeId!, inner, imageOffer: true);
+    return null;
+  }
+
+  /// The user tapped a thumbnail placeholder (or "try again"). Returns null
+  /// or a user-facing reason.
+  Future<String?> loadImage(String conversationId, int msgId) async {
+    final conv = store.conversation(conversationId);
+    final m = store.findMessage(conversationId, msgId);
+    final img = m?.image;
+    if (conv == null || m == null || img == null || m.outgoing) {
+      return 'Thumbnail not found';
+    }
+    if (img.state == ImageState.complete) return null;
+    if (link.state != LinkState.connected) return 'Connect a board to load';
+    final peer = store.peer(conv.peerUserId ?? -1);
+    if (peer == null) return 'Unknown contact';
+    if (images.incoming(peer.userId, msgId) == null) {
+      // After a restart: the offer comes back from the database.
+      final ImageOfferInner offer;
+      try {
+        offer = ImageOfferInner.decode(img.offer);
+      } on PayloadFormatException {
+        return "Thumbnail can't be loaded";
+      }
+      await images.restoreIncoming(
+        peerUserId: peer.userId,
+        peerNodeId: peer.nodeId,
+        offerMsgId: msgId,
+        offer: offer,
+      );
+    }
+    await images.load(peer.userId, msgId);
+    return null;
+  }
+
+  /// Changes the board's air rate (PROTOCOL.md §6.1). The board answers with
+  /// STATUS ([boardStatus]).
+  Future<void> setAirRate(int code) => link.send(BleSetRadio(code));
+
+  void _onIncomingImage(IncomingImage img) {
+    final state = switch (img.state) {
+      IncomingImageState.offered => ImageState.offered,
+      IncomingImageState.loading => ImageState.loading,
+      IncomingImageState.complete => ImageState.complete,
+      IncomingImageState.incomplete => ImageState.incomplete,
+      IncomingImageState.failed => ImageState.failed,
+    };
+    final done = img.isDone || state == ImageState.incomplete;
+    store.updateImage('dm:${img.peerUserId}', img.offerMsgId, (i) {
+      i
+        ..state = state
+        ..received = img.received
+        ..bytes = img.bytes ?? i.bytes;
+    }, save: done);
+  }
+
+  void _onOutgoingImage(OutgoingImage o) {
+    store.updateImage('dm:${o.peerUserId}', o.offerMsgId, (i) {
+      i.chunksSent = o.chunksSent;
+    });
   }
 
   // ---------------------------------------------------------------- location
@@ -548,6 +678,7 @@ class ChatService {
     int? bubbleId,
     int? ttl,
     bool repeat = false,
+    bool imageOffer = false,
   }) async {
     final pending = _Pending(
       conversationId: conv.id,
@@ -557,6 +688,7 @@ class ChatService {
       bubbleId: bubbleId ?? msgId,
       ttl: ttl ?? this.ttl,
       repeat: repeat && peer == null,
+      imageOffer: imageOffer && peer != null,
     );
     _pending[msgId] = pending;
     if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
@@ -575,7 +707,9 @@ class ChatService {
       final Peer? peer = p.isDm ? store.peer(p.peerUserId!) : null;
       if (p.isDm && peer == null) throw StateError('peer gone');
       final nonce = _randomBytes(nonceLength);
-      final type = p.isDm ? FrameType.dm : FrameType.roomMsg;
+      final type = p.imageOffer
+          ? FrameType.imgOffer
+          : (p.isDm ? FrameType.dm : FrameType.roomMsg);
       final dst = p.isDm ? peer!.nodeId : broadcastId;
       final payloadLen =
           (p.isDm ? 4 : 2) + nonceLength + p.inner.length + macTagLength;
@@ -589,7 +723,13 @@ class ChatService {
       ).associatedData();
       final keyId = p.isDm ? 'dm:${peer!.userId}' : conv.id;
       final ct = await cipher.seal(keyId, p.inner, nonce: nonce, ad: ad);
-      final payload = p.isDm
+      final payload = p.imageOffer
+          ? ImgOfferPayload(
+              toUser: peer!.userId,
+              nonce: nonce,
+              ciphertext: ct,
+            ).encode()
+          : p.isDm
           ? DmPayload(
               toUser: peer!.userId,
               nonce: nonce,
@@ -639,6 +779,17 @@ class ChatService {
   Future<String?> retry(String conversationId, int msgId) async {
     final found = store.findOutgoing(msgId);
     if (found == null || found.$2.status != DeliveryStatus.failed) return null;
+    final img = found.$2.image;
+    if (img != null) {
+      final bytes = img.bytes;
+      if (bytes == null) return null;
+      final error = await sendImage(
+        conversationId,
+        Thumbnail(bytes: bytes, width: img.width, height: img.height),
+      );
+      if (error == null) store.removeMessage(conversationId, msgId);
+      return error;
+    }
     final loc = found.$2.location;
     if (loc != null) {
       // Only pins are retried; live shares and SOS keep sending on their own.
@@ -676,10 +827,13 @@ class ChatService {
     _lastState = s;
     if (s == LinkState.connected) {
       link.send(const BleGetPeers());
+      link.send(const BleGetStatus()); // older firmware just ignores it
       announceNow();
       _scheduleAnnounce();
     } else if (wasConnected) {
       _announceTimer?.cancel();
+      images.onLinkLost();
+      boardStatus.value = null;
       // Anything the board hadn't transmitted yet is lost with the link.
       // DMs waiting for an ACK keep waiting; a retry that's due while the link
       // is down fails instead (see _onAckWaitOver).
@@ -694,7 +848,10 @@ class ChatService {
   Future<void> _onMessage(BleMessage m) async {
     switch (m) {
       case BleTxDone t:
-        _onTxDone(t);
+        if (!images.onTxDone(t)) _onTxDone(t);
+      case BleStatus s:
+        boardStatus.value = s;
+        images.onStatus(s);
       case BleRecv r:
         await _onFrame(r.frame, r.rssi, ageS: 0, isPeerReplay: false);
       case BlePeer p:
@@ -764,9 +921,12 @@ class ChatService {
     } on FrameFormatException {
       return;
     }
-    // DMs skip this check: a retry reuses the msg_id, and we must ACK it
-    // again in case our first ACK was lost (_onDm has its own dedupe).
-    if (!isPeerReplay && f.type != FrameType.dm) {
+    // DMs and image offers skip this check: a retry reuses the msg_id, and
+    // we must ACK it again in case our first ACK was lost (_onDm has its own
+    // dedupe).
+    if (!isPeerReplay &&
+        f.type != FrameType.dm &&
+        f.type != FrameType.imgOffer) {
       final key =
           f.src * 0x100000000 +
           f.msgId; // not `<< 32`: web ints are 32-bit for shifts
@@ -783,6 +943,16 @@ class ChatService {
           await _onDm(f, rssi);
         case FrameType.dmAck:
           await _onDmAck(f);
+        case FrameType.imgOffer:
+          if (!isPeerReplay) await _onImgOffer(f, rssi);
+        case FrameType.imgChunk:
+          if (!isPeerReplay && f.dst == link.nodeInfo?.nodeId) {
+            await images.onChunk(f);
+          }
+        case FrameType.imgReq:
+          if (!isPeerReplay && f.dst == link.nodeInfo?.nodeId) {
+            await images.onRequest(f);
+          }
         default:
           break; // PING and unknown types: nothing to show
       }
@@ -924,6 +1094,62 @@ class ChatService {
     }
   }
 
+  /// IMG_OFFER: decrypted like a DM, ACKed like a DM (PROTOCOL.md §3.8.2).
+  Future<void> _onImgOffer(Frame f, int rssi) async {
+    final p = ImgOfferPayload.decode(f.payload);
+    if (p.toUser != store.me.userId) return;
+    final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
+    if (!_seenDmCopies.add(copy)) return;
+    if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
+    for (final peer in store.peers.where((x) => x.nodeId == f.src)) {
+      final plain = await cipher.open(
+        'dm:${peer.userId}',
+        p.ciphertext,
+        nonce: p.nonce,
+        ad: f.associatedData(),
+      );
+      if (plain == null) continue;
+      final offer = ImageOfferInner.decode(plain);
+      if (offer.sender != peer.userId) continue;
+      final conv = store.ensureDirect(peer);
+      final already = conv.messages.any(
+        (m) => !m.outgoing && m.msgId == f.msgId,
+      );
+      if (!already) {
+        final img = await images.onOffer(
+          peerUserId: peer.userId,
+          peerNodeId: f.src,
+          offerMsgId: f.msgId,
+          offer: offer,
+        );
+        if (img == null) return;
+        store.addMessage(
+          conv.id,
+          ChatMessage(
+            msgId: f.msgId,
+            text: SharedImage.previewText,
+            outgoing: false,
+            at: link.now(),
+            senderUserId: peer.userId,
+            senderName: peer.nickname,
+            status: DeliveryStatus.delivered,
+            rssi: rssi,
+            image: SharedImage(
+              offer: plain,
+              width: offer.width,
+              height: offer.height,
+              size: offer.size,
+              chunks: offer.chunks,
+              bytes: img.bytes, // tiny images arrive whole in the offer
+            ),
+          ),
+        );
+      }
+      await _sendAck(peer, f);
+      return;
+    }
+  }
+
   Future<void> _sendAck(Peer peer, Frame dmFrame) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
     if (mac == null) return;
@@ -1033,6 +1259,8 @@ class ChatService {
 
   void dispose() {
     _announceTimer?.cancel();
+    images.dispose();
+    boardStatus.dispose();
     _sub.cancel();
     link.removeListener(_onLinkChanged);
     for (final p in _pending.values) {

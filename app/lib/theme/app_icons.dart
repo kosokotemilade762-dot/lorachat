@@ -42,6 +42,10 @@ abstract final class AppIcons {
   static IconData get notification => PhosphorLight.bell;
   static IconData get hide => PhosphorLight.eyeSlash;
 
+  // Thumbnails (DECISIONS #67)
+  static IconData get image => PhosphorLight.image;
+  static IconData get imageIncomplete => PhosphorLight.imageBroken;
+
   // Contacts / verification
   static IconData get qrCode => PhosphorLight.qrCode;
   static IconData get scan => PhosphorLight.scan;

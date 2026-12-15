@@ -2,6 +2,7 @@
 // priority, pacing, per-source budget, queue limits, STATUS backpressure.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -315,4 +316,80 @@ TEST_CASE("store-and-forward never keeps image frames") {
   CHECK_FALSE(storeAndForwardAllowed(kOffer));
   CHECK_FALSE(storeAndForwardAllowed(kChunk));
   CHECK_FALSE(storeAndForwardAllowed(kReq));
+}
+
+// ---------------------------------------------------------------- channel busy
+
+namespace {
+// Fills the channel: hears [n] full-size room frames (TTL 0, so nothing is
+// relayed), one every [gapMs].
+void fillChannel(Rig& r, int n, uint32_t gapMs, uint32_t firstId = 0x7000) {
+  for (int i = 0; i < n; i++) {
+    r.hear(frameBytes(kRoom, 0x0BBB, kBroadcastId, firstId + i, 0, 187));
+    r.run(gapMs);
+  }
+}
+}  // namespace
+
+TEST_CASE("channel busy: share of the last ~20 s spent hearing or sending") {
+  Rig r;
+  CHECK(r.node.channelBusyPermille(r.now) == 0);
+  // 200-byte frames take 196 ms at 9.6 kbps: one per second is ~20 % busy.
+  fillChannel(r, 20, 1000);
+  const uint16_t busy = r.node.channelBusyPermille(r.now);
+  CHECK(busy >= 170);
+  CHECK(busy <= 230);
+  // Quiet for longer than the window: back to idle.
+  r.run(25000);
+  CHECK(r.node.channelBusyPermille(r.now) == 0);
+}
+
+TEST_CASE("channel busy: chunks and requests wait, offers and text still go") {
+  MeshConfig c = Rig::config();
+  c.imageBusyPermille = 100;
+  Rig r(c);
+  fillChannel(r, 20, 1000);
+  REQUIRE(r.node.channelBusyPermille(r.now) > 100);
+
+  r.fromPhone(kChunk, 0x2E11, 0xC1, 60);
+  CHECK(r.lastStatusFor(0xC1) == TxStatus::RateLimited);
+  r.fromPhone(kReq, 0x2E11, 0xC2, 15);
+  CHECK(r.lastStatusFor(0xC2) == TxStatus::RateLimited);
+  CHECK(r.node.stats().imageBusyDrops == 2);
+
+  // The offer (DM-sized, ACKed) and text aren't gated.
+  r.fromPhone(kOffer, 0x2E11, 0xC3, 120);
+  r.fromPhone(kDm, 0x2E11, 0xC4, 60);
+  r.run(3000);
+  CHECK(r.lastStatusFor(0xC3) == TxStatus::Sent);
+  CHECK(r.lastStatusFor(0xC4) == TxStatus::Sent);
+
+  // A relayed chunk is dropped too.
+  const size_t before = r.radio.sent.size();
+  r.hear(frameBytes(kChunk, 0x0CCC, 0x0DDD, 0xC5, 3, 60));
+  r.run(3000);
+  CHECK(r.radio.sent.size() == before);
+  CHECK(r.node.stats().imageBusyDrops == 3);
+
+  // Once the channel is quiet again, chunks go.
+  r.run(25000);
+  r.fromPhone(kChunk, 0x2E11, 0xC6, 60);
+  r.run(3000);
+  CHECK(r.lastStatusFor(0xC6) == TxStatus::Sent);
+}
+
+TEST_CASE("image relays are cancelled after one other copy; text needs more") {
+  Rig r;
+  REQUIRE(r.cfg.imageSuppressAfter == 1);
+  REQUIRE(r.cfg.suppressAfter >= 2);
+  // A chunk to relay, then another relay's copy before our delay is over.
+  r.hear(frameBytes(kChunk, 0x0CCC, 0x0DDD, 0xD1, 3, 60));
+  r.hear(frameBytes(kChunk, 0x0CCC, 0x0DDD, 0xD1, 2, 60));
+  // A room message with one extra copy is still relayed.
+  r.hear(frameBytes(kRoom, 0x0CCC, kBroadcastId, 0xD2, 3, 60));
+  r.hear(frameBytes(kRoom, 0x0CCC, kBroadcastId, 0xD2, 2, 60));
+  r.run(5000);
+  const auto t = r.radio.types();
+  CHECK(std::count(t.begin(), t.end(), kChunk) == 0);
+  CHECK(std::count(t.begin(), t.end(), kRoom) == 1);
 }

@@ -347,6 +347,23 @@ class ChatStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Updates a thumbnail bubble in place (loading progress, finished image).
+  /// Only changes worth keeping (the finished image, the end state) are
+  /// written to the database; progress is shown but not saved.
+  void updateImage(
+    String conversationId,
+    int msgId,
+    void Function(SharedImage i) change, {
+    bool save = false,
+  }) {
+    final m = findMessage(conversationId, msgId);
+    final i = m?.image;
+    if (m == null || i == null) return;
+    change(i);
+    if (save) _persist(() => repo.upsertMessage(conversationId, m));
+    notifyListeners();
+  }
+
   /// Everyone's latest known position (newest update per person, from any
   /// conversation), excluding you. Positionless SOS are left out.
   List<PersonLocation> get peopleLocations {
