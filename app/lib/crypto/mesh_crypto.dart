@@ -185,8 +185,7 @@ abstract final class MeshCrypto {
     int imgId,
     int idx,
     List<int> data,
-  ) =>
-      seal(imageKey, imageChunkNonce(idx), data, imageChunkAd(imgId, idx));
+  ) => seal(imageKey, imageChunkNonce(idx), data, imageChunkAd(imgId, idx));
 
   /// Null if the tag doesn't verify.
   static Future<Uint8List?> openImageChunk(
@@ -194,8 +193,7 @@ abstract final class MeshCrypto {
     int imgId,
     int idx,
     List<int> sealed,
-  ) =>
-      open(imageKey, imageChunkNonce(idx), sealed, imageChunkAd(imgId, idx));
+  ) => open(imageKey, imageChunkNonce(idx), sealed, imageChunkAd(imgId, idx));
 
   /// IMG_REQ mac: first 8 bytes of HMAC-SHA256(dm_key, "req" ‖ img_id ‖ bitmap).
   static Future<Uint8List> imageReqMac(

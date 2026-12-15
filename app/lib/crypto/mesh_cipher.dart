@@ -70,4 +70,20 @@ class MeshCipher implements PayloadCipher {
     }
     return MeshCrypto.ackMac(k, ackedMsgId);
   }
+
+  @override
+  Future<Uint8List?> imageKey(String keyId, Uint8List keySalt) async {
+    final k = await _key(keyId);
+    return k == null ? null : MeshCrypto.imageKey(k, keySalt);
+  }
+
+  @override
+  Future<Uint8List?> imageReqMac(
+    String keyId,
+    int imgId,
+    Uint8List bitmap,
+  ) async {
+    final k = await _key(keyId);
+    return k == null ? null : MeshCrypto.imageReqMac(k, imgId, bitmap);
+  }
 }

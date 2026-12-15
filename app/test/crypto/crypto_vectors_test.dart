@@ -220,12 +220,7 @@ void main() {
         );
         expect(hex(data!), ch['data_hex']);
         parts.addAll(data);
-        final again = await MeshCrypto.sealImageChunk(
-          k,
-          p.imgId,
-          p.idx,
-          data,
-        );
+        final again = await MeshCrypto.sealImageChunk(k, p.imgId, p.idx, data);
         expect(hex(again), ch['ciphertext_hex']);
         // Wrong index or image id fails the tag check.
         expect(

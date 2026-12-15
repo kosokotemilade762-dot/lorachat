@@ -1,6 +1,12 @@
 package io.github.kosokotemilade762.lorachat
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -9,12 +15,88 @@ import android.hardware.SensorManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/heading")
             .setStreamHandler(HeadingStreamHandler(applicationContext))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/thumbnail")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "encodeWebp") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val source = call.argument<ByteArray>("source")
+                val maxSide = call.argument<Int>("maxSide") ?: 64
+                val quality = call.argument<Int>("quality") ?: 60
+                if (source == null) {
+                    result.error("bad_args", "no source", null)
+                    return@setMethodCallHandler
+                }
+                // Decoding a big photo takes a moment: do it off the UI thread.
+                thumbnailWorker.execute {
+                    val out = try {
+                        Thumbnails.encodeWebp(source, maxSide, quality)
+                    } catch (e: Exception) {
+                        null
+                    }
+                    mainHandler.post {
+                        if (out == null) result.error("encode_failed", "could not make a thumbnail", null)
+                        else result.success(out)
+                    }
+                }
+            }
+    }
+
+    private val thumbnailWorker = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+}
+
+/**
+ * Thumbnails for DM images (DECISIONS #67/#68): decode any photo Android can
+ * read, scale it so the longest side is maxSide pixels, and encode lossy WebP.
+ */
+object Thumbnails {
+    fun encodeWebp(source: ByteArray, maxSide: Int, quality: Int): ByteArray? {
+        val full = decode(source, maxSide) ?: return null
+        val scale = maxSide.toFloat() / maxOf(full.width, full.height)
+        val w = maxOf(1, Math.round(full.width * minOf(1f, scale)))
+        val h = maxOf(1, Math.round(full.height * minOf(1f, scale)))
+        val small = Bitmap.createScaledBitmap(full, w, h, true)
+        val out = ByteArrayOutputStream()
+        @Suppress("DEPRECATION")
+        val format = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY
+                     else Bitmap.CompressFormat.WEBP  // lossy below quality 100
+        if (!small.compress(format, quality.coerceIn(1, 99), out)) return null
+        return out.toByteArray()
+    }
+
+    // Decodes at a reduced size straight away (a 12 MP photo would need ~48 MB).
+    // ImageDecoder (Android 9+) also applies the photo's EXIF rotation.
+    private fun decode(source: ByteArray, maxSide: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val src = ImageDecoder.createSource(ByteBuffer.wrap(source))
+            return ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                val big = maxOf(info.size.width, info.size.height)
+                var sample = 1
+                while (big / (sample * 2) >= maxSide * 2) sample *= 2
+                decoder.setTargetSampleSize(sample)
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
+        val big = maxOf(bounds.outWidth, bounds.outHeight)
+        if (big <= 0) return null
+        var sample = 1
+        while (big / (sample * 2) >= maxSide * 2) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(source, 0, source.size, opts)
     }
 }
 
