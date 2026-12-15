@@ -17,7 +17,23 @@ enum class FrameType : uint8_t {
   Dm = 3,
   DmAck = 4,
   Ping = 5,
+  // Images (PROTOCOL.md §3.8). Boards never read these payloads; they only
+  // schedule them at the lowest priority (PROTOCOL.md §6.2).
+  ImgOffer = 6,
+  ImgChunk = 7,
+  ImgReq = 8,
 };
+
+// True for IMG_OFFER, IMG_CHUNK and IMG_REQ.
+inline bool isImageType(uint8_t type) {
+  return type >= static_cast<uint8_t>(FrameType::ImgOffer) &&
+         type <= static_cast<uint8_t>(FrameType::ImgReq);
+}
+
+// Image limits (PROTOCOL.md §3.8.1). The app enforces them; the firmware uses
+// them to size budgets.
+constexpr size_t kMaxImageBytes = 3072;
+constexpr uint8_t kMaxImageChunks = 19;
 
 enum class FrameError : uint8_t {
   Ok = 0,

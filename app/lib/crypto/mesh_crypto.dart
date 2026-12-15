@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart';
 
 import '../chat/user_id.dart';
+import '../protocol/image_payloads.dart';
 
 /// Crypto primitives for LoRaChat. Spec: protocol/PROTOCOL.md §5.
 /// Uses the Dart implementations from package:cryptography explicitly so results
@@ -164,6 +165,51 @@ abstract final class MeshCrypto {
     } on SecretBoxAuthenticationError {
       return null;
     }
+  }
+
+  // ---- Images (§3.8, §5.9) ----
+
+  /// Per-image key: HKDF-SHA256(dm_key, salt = key_salt, info = "lorachat-img-v1").
+  static Future<Uint8List> imageKey(List<int> dmKey, List<int> keySalt) async {
+    final k = await _hkdf.deriveKey(
+      secretKey: SecretKey(dmKey),
+      nonce: keySalt,
+      info: utf8.encode('lorachat-img-v1'),
+    );
+    return Uint8List.fromList(await k.extractBytes());
+  }
+
+  /// Encrypts chunk [idx] (1…18) of image [imgId] with the image key.
+  static Future<Uint8List> sealImageChunk(
+    List<int> imageKey,
+    int imgId,
+    int idx,
+    List<int> data,
+  ) =>
+      seal(imageKey, imageChunkNonce(idx), data, imageChunkAd(imgId, idx));
+
+  /// Null if the tag doesn't verify.
+  static Future<Uint8List?> openImageChunk(
+    List<int> imageKey,
+    int imgId,
+    int idx,
+    List<int> sealed,
+  ) =>
+      open(imageKey, imageChunkNonce(idx), sealed, imageChunkAd(imgId, idx));
+
+  /// IMG_REQ mac: first 8 bytes of HMAC-SHA256(dm_key, "req" ‖ img_id ‖ bitmap).
+  static Future<Uint8List> imageReqMac(
+    List<int> dmKey,
+    int imgId,
+    List<int> bitmap,
+  ) async {
+    final mac = await _hmac.calculateMac([
+      ...utf8.encode('req'),
+      (imgId >> 8) & 0xFF,
+      imgId & 0xFF,
+      ...bitmap,
+    ], secretKey: SecretKey(dmKey));
+    return Uint8List.fromList(mac.bytes.sublist(0, 8));
   }
 
   // ---- DM_ACK (§5.5) ----

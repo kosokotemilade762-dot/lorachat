@@ -16,6 +16,10 @@ abstract final class FrameType {
   static const int dm = 3;
   static const int dmAck = 4;
   static const int ping = 5;
+  // Images (PROTOCOL.md §3.8); see image_payloads.dart.
+  static const int imgOffer = 6;
+  static const int imgChunk = 7;
+  static const int imgReq = 8;
 }
 
 /// Names match the `error` strings in protocol/vectors.json.

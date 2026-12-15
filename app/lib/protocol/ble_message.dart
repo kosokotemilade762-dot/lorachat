@@ -26,6 +26,31 @@ class BleFormatException implements Exception {
   String toString() => 'BleFormatException(${error.code})';
 }
 
+/// SET_RADIO / STATUS air-rate codes (PROTOCOL.md §6.1).
+abstract final class AirRate {
+  static const int kbps2_4 = 0;
+  static const int kbps4_8 = 1;
+  static const int kbps9_6 = 2;
+  static const int kbps19_2 = 3;
+
+  /// Bits per second for a code, or null if the code is unknown.
+  static int? bps(int code) => switch (code) {
+    kbps2_4 => 2400,
+    kbps4_8 => 4800,
+    kbps9_6 => 9600,
+    kbps19_2 => 19200,
+    _ => null,
+  };
+}
+
+const int maxAirRateCode = AirRate.kbps19_2;
+
+/// STATUS `radio` values.
+abstract final class RadioKind {
+  static const int e220 = 1;
+  static const int rak3172 = 2;
+}
+
 abstract final class TxStatus {
   static const int sent = 0;
   static const int queueFull = 1;
@@ -72,6 +97,23 @@ sealed class BleMessage {
         len(n == 1);
         field(b[0] >= 1 && b[0] <= maxTtl);
         return BleSetTtl(b[0]);
+      case BleSetRadio.kindId:
+        len(n == 1);
+        field(b[0] <= maxAirRateCode);
+        return BleSetRadio(b[0]);
+      case BleGetStatus.kindId:
+        len(n == 0);
+        return const BleGetStatus();
+      case BleStatus.kindId:
+        len(n == 7);
+        return BleStatus(
+          queueDepth: b[0],
+          imgQueued: b[1],
+          radio: b[2],
+          airRate: b[3],
+          maxFrame: b[4],
+          airtimeMs: readU16(b, 5),
+        );
       case BleRecv.kindId:
         len(n >= 1 + frameOverhead && n <= 1 + maxFrame);
         return BleRecv(
@@ -181,7 +223,66 @@ class BleSetTtl extends BleMessage {
   }
 }
 
+/// Switch the board's air rate (all boards in a mesh must match). The node answers STATUS.
+class BleSetRadio extends BleMessage {
+  const BleSetRadio(this.airRate);
+  static const int kindId = 0x05;
+  final int airRate; // see AirRate
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(airRate, 0, maxAirRateCode, 'airRate');
+    out.addByte(airRate);
+  }
+}
+
+class BleGetStatus extends BleMessage {
+  const BleGetStatus();
+  static const int kindId = 0x06;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {}
+}
+
 // ---------------------------------------------------------------- node -> phone
+
+/// How busy the board is and how fast its radio is (PROTOCOL.md §4.2).
+class BleStatus extends BleMessage {
+  const BleStatus({
+    required this.queueDepth,
+    required this.imgQueued,
+    required this.radio,
+    required this.airRate,
+    required this.maxFrame,
+    required this.airtimeMs,
+  });
+  static const int kindId = 0x85;
+  final int queueDepth; // frames waiting to be sent
+  final int imgQueued; // how many of them are IMG_* frames
+  final int radio; // see RadioKind; others reserved
+  final int airRate; // see AirRate; others mean "unknown"
+  final int maxFrame; // largest frame in bytes
+  final int airtimeMs; // airtime of one maxFrame frame
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    for (final (v, n) in [
+      (queueDepth, 'queueDepth'),
+      (imgQueued, 'imgQueued'),
+      (radio, 'radio'),
+      (airRate, 'airRate'),
+      (maxFrame, 'maxFrame'),
+    ]) {
+      _check(v, 0, 255, n);
+    }
+    _check(airtimeMs, 0, 0xFFFF, 'airtimeMs');
+    out.add([queueDepth, imgQueued, radio, airRate, maxFrame]);
+    writeU16(out, airtimeMs);
+  }
+}
 
 class BleRecv extends BleMessage {
   const BleRecv({required this.rssi, required this.frame});

@@ -69,6 +69,26 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       out.kind = BleKind::SetTtl;
       out.ttl = b[0];
       return BleError::Ok;
+    case 0x05:  // SET_RADIO
+      if (bn != 1) return BleError::BadLength;
+      if (b[0] > kMaxAirRateCode) return BleError::BadField;
+      out.kind = BleKind::SetRadio;
+      out.airRate = b[0];
+      return BleError::Ok;
+    case 0x06:  // GET_STATUS
+      if (bn != 0) return BleError::BadLength;
+      out.kind = BleKind::GetStatus;
+      return BleError::Ok;
+    case 0x85:  // STATUS
+      if (bn != 7) return BleError::BadLength;
+      out.kind = BleKind::Status;
+      out.queueDepth = b[0];
+      out.imgQueued = b[1];
+      out.radio = b[2];
+      out.airRate = b[3];
+      out.maxFrame = b[4];
+      out.airtimeMs = rd16(b + 5);
+      return BleError::Ok;
     case 0x81:  // RECV
       if (bn < 1 + kFrameOverhead || bn > 1 + kMaxFrame) return BleError::BadLength;
       out.kind = BleKind::Recv;
@@ -132,6 +152,23 @@ size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap) {
       if (m.ttl < 1 || m.ttl > kMaxTtl) return 0;
       b[0] = m.ttl;
       n = 2;
+      break;
+    case BleKind::SetRadio:
+      if (m.airRate > kMaxAirRateCode) return 0;
+      b[0] = m.airRate;
+      n = 2;
+      break;
+    case BleKind::GetStatus:
+      n = 1;
+      break;
+    case BleKind::Status:
+      b[0] = m.queueDepth;
+      b[1] = m.imgQueued;
+      b[2] = m.radio;
+      b[3] = m.airRate;
+      b[4] = m.maxFrame;
+      wr16(b + 5, m.airtimeMs);
+      n = 8;
       break;
     case BleKind::Recv:
       if (m.dataLen < kFrameOverhead || m.dataLen > kMaxFrame) return 0;

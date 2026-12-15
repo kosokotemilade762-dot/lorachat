@@ -19,7 +19,15 @@ FRAME_OVERHEAD = 13
 MAX_FRAME = 200
 MAX_PAYLOAD = MAX_FRAME - FRAME_OVERHEAD  # 187
 BROADCAST = 0xFFFF
-TYPES = {"ANNOUNCE": 1, "ROOM_MSG": 2, "DM": 3, "DM_ACK": 4, "PING": 5}
+TYPES = {"ANNOUNCE": 1, "ROOM_MSG": 2, "DM": 3, "DM_ACK": 4, "PING": 5,
+         "IMG_OFFER": 6, "IMG_CHUNK": 7, "IMG_REQ": 8}
+
+# Images (PROTOCOL.md §3.8)
+IMG_MAX_BYTES = 3072
+IMG_CHUNK0 = 123      # bytes of the image inside the offer
+IMG_CHUNK = 168       # bytes per IMG_CHUNK frame
+IMG_MAX_IDX = 18
+MIME_WEBP = 1
 
 
 def det_bytes(label: str, n: int) -> bytes:
@@ -97,6 +105,55 @@ def dm_ack(to_user: int, acked: int, mac: bytes) -> bytes:
     return to_user.to_bytes(4, "big") + acked.to_bytes(4, "big") + mac
 
 
+def img_chunk_count(size: int) -> int:
+    return 1 + (max(0, size - IMG_CHUNK0) + IMG_CHUNK - 1) // IMG_CHUNK
+
+
+def img_split(image: bytes) -> list:
+    """Chunk 0 (for the offer), then 168-byte pieces."""
+    parts = [image[:IMG_CHUNK0]]
+    rest = image[IMG_CHUNK0:]
+    while rest:
+        parts.append(rest[:IMG_CHUNK])
+        rest = rest[IMG_CHUNK:]
+    assert len(parts) == img_chunk_count(len(image))
+    return parts
+
+
+def hash8(image: bytes) -> bytes:
+    return hashlib.sha256(image).digest()[:8]
+
+
+def img_offer_inner(sender, sent_at, img_id, key_salt, image: bytes, w, h, mime=MIME_WEBP) -> bytes:
+    assert 1 <= len(image) <= IMG_MAX_BYTES and len(key_salt) == 8
+    return (sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + img_id.to_bytes(2, "big")
+            + key_salt + len(image).to_bytes(2, "big") + bytes([img_chunk_count(len(image))])
+            + hash8(image) + bytes([mime, w, h]) + image[:IMG_CHUNK0])
+
+
+def img_offer(to_user: int, nonce: bytes, ct: bytes) -> bytes:
+    assert len(nonce) == 12 and len(ct) >= 16 + 33
+    return to_user.to_bytes(4, "big") + nonce + ct
+
+
+def img_chunk(img_id: int, idx: int, ct: bytes) -> bytes:
+    assert 1 <= idx <= IMG_MAX_IDX and len(ct) >= 17
+    return img_id.to_bytes(2, "big") + bytes([idx]) + ct
+
+
+def img_req(to_user: int, img_id: int, bitmap: bytes, mac: bytes) -> bytes:
+    assert 1 <= len(bitmap) <= 3 and len(mac) == 8
+    return to_user.to_bytes(4, "big") + img_id.to_bytes(2, "big") + bitmap + mac
+
+
+def bitmap_of(missing, chunks: int) -> bytes:
+    out = bytearray((chunks + 7) // 8)
+    for i in missing:
+        assert 1 <= i < chunks
+        out[i // 8] |= 0x80 >> (i % 8)
+    return bytes(out)
+
+
 def inner(sender: int, sent_at: int, text: str) -> bytes:
     t = text.encode("utf-8")
     assert len(t) <= 140
@@ -138,6 +195,16 @@ def inner_reaction(sender: int, sent_at: int, ref: int, reaction: int) -> bytes:
     assert 0 <= reaction <= 6
     return (sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + bytes([KIND_REACTION])
             + ref.to_bytes(4, "big") + bytes([reaction]))
+
+
+def img_inner_vector(name, sender, sent_at, img_id, key_salt, image, w, h):
+    return {"name": name, "frame_type": "IMG_INNER",
+            "hex": img_offer_inner(sender, sent_at, img_id, key_salt, image, w, h).hex(),
+            "fields": {"sender": sender, "sent_at": sent_at, "img_id": img_id,
+                       "key_salt_hex": key_salt.hex(), "size": len(image),
+                       "chunks": img_chunk_count(len(image)), "hash8_hex": hash8(image).hex(),
+                       "mime": MIME_WEBP, "width": w, "height": h,
+                       "chunk0_hex": image[:IMG_CHUNK0].hex()}}
 
 
 def payload_vectors():
@@ -218,8 +285,73 @@ def payload_vectors():
          "hex": inner_sos(uid_b, 2, 0, 0, 3, 0, "z" * 100).hex(),
          "fields": {"sender": uid_b, "sent_at": 2, "text": "z" * 100,
                     "sos": {"lat_e7": 0, "lon_e7": 0, "accuracy": 3, "state": 0}}},
+        {"name": "img offer", "frame_type": "IMG_OFFER",
+         "hex": img_offer(uid_b, nonce, det_bytes("offer-ct", 49)).hex(),
+         "fields": {"to_user": uid_b, "nonce_hex": nonce.hex(),
+                    "ciphertext_hex": det_bytes("offer-ct", 49).hex()}},
+        {"name": "img offer max (187 bytes)", "frame_type": "IMG_OFFER",
+         "hex": img_offer(uid_a, nonce, det_bytes("offer-ct", 171)).hex(),
+         "fields": {"to_user": uid_a, "nonce_hex": nonce.hex(),
+                    "ciphertext_hex": det_bytes("offer-ct", 171).hex()}},
+        {"name": "img chunk 1, one data byte", "frame_type": "IMG_CHUNK",
+         "hex": img_chunk(0xA55A, 1, det_bytes("chunk-ct", 17)).hex(),
+         "fields": {"img_id": 0xA55A, "idx": 1, "ciphertext_hex": det_bytes("chunk-ct", 17).hex()}},
+        {"name": "img chunk 18, full", "frame_type": "IMG_CHUNK",
+         "hex": img_chunk(0x0001, 18, det_bytes("chunk-ct", 184)).hex(),
+         "fields": {"img_id": 1, "idx": 18, "ciphertext_hex": det_bytes("chunk-ct", 184).hex()}},
+        {"name": "img req one bitmap byte", "frame_type": "IMG_REQ",
+         "hex": img_req(uid_a, 0xA55A, bitmap_of([1, 2, 5], 6), mac).hex(),
+         "fields": {"to_user": uid_a, "img_id": 0xA55A, "bitmap_hex": bitmap_of([1, 2, 5], 6).hex(),
+                    "mac_hex": mac.hex()}},
+        {"name": "img req done (all zero), 3 bitmap bytes", "frame_type": "IMG_REQ",
+         "hex": img_req(uid_b, 0xFFFF, bytes(3), mac).hex(),
+         "fields": {"to_user": uid_b, "img_id": 0xFFFF, "bitmap_hex": "000000", "mac_hex": mac.hex()}},
+        img_inner_vector("img offer inner, 300-byte image (3 chunks)", uid_a, 1762560000, 0x1234,
+                         det_bytes("key-salt", 8), det_bytes("image-300", 300), 64, 48),
+        img_inner_vector("img offer inner, 1-byte image (1 chunk)", uid_b, 0, 0x0000,
+                         bytes(8), b"\x52", 1, 1),
+        img_inner_vector("img offer inner, 123-byte image (1 chunk)", uid_b, 1, 0xFFFF,
+                         det_bytes("key-salt-2", 8), det_bytes("image-123", 123), 255, 255),
+        img_inner_vector("img offer inner, 3072-byte image (19 chunks)", uid_a, 2, 0x0102,
+                         det_bytes("key-salt-3", 8), det_bytes("image-3072", 3072), 64, 64),
     ]
+    good_inner = img_offer_inner(uid_a, 1, 7, bytes(8), det_bytes("image-300", 300), 64, 64)
+
+    def inner_with(**changes):
+        b = bytearray(good_inner)
+        for off, val in changes.values():
+            b[off:off + len(val)] = val
+        return bytes(b)
+
     invalid = [
+        {"name": "img offer 64 bytes", "frame_type": "IMG_OFFER",
+         "hex": img_offer(1, nonce, det_bytes("offer-ct", 49)).hex()[:-2]},
+        {"name": "img chunk 19 bytes", "frame_type": "IMG_CHUNK",
+         "hex": img_chunk(1, 1, det_bytes("chunk-ct", 17)).hex()[:-2]},
+        {"name": "img chunk idx 0", "frame_type": "IMG_CHUNK",
+         "hex": ("0001" + "00" + det_bytes("chunk-ct", 17).hex())},
+        {"name": "img chunk idx 19", "frame_type": "IMG_CHUNK",
+         "hex": ("0001" + "13" + det_bytes("chunk-ct", 17).hex())},
+        {"name": "img req 14 bytes", "frame_type": "IMG_REQ", "hex": bytes(14).hex()},
+        {"name": "img req 18 bytes", "frame_type": "IMG_REQ", "hex": bytes(18).hex()},
+        {"name": "img inner 32 bytes (no chunk 0)", "frame_type": "IMG_INNER",
+         "hex": good_inner[:32].hex()},
+        {"name": "img inner size 0", "frame_type": "IMG_INNER",
+         "hex": inner_with(s=(18, b"\x00\x00")).hex()},
+        {"name": "img inner size 3073", "frame_type": "IMG_INNER",
+         "hex": inner_with(s=(18, (3073).to_bytes(2, "big")), c=(20, bytes([19]))).hex()},
+        {"name": "img inner wrong chunk count", "frame_type": "IMG_INNER",
+         "hex": inner_with(c=(20, b"\x04")).hex()},
+        {"name": "img inner chunk 0 too short", "frame_type": "IMG_INNER",
+         "hex": good_inner[:-1].hex()},
+        {"name": "img inner chunk 0 too long", "frame_type": "IMG_INNER",
+         "hex": (good_inner + b"\x00").hex()},
+        {"name": "img inner mime 2", "frame_type": "IMG_INNER",
+         "hex": inner_with(m=(29, b"\x02")).hex()},
+        {"name": "img inner width 0", "frame_type": "IMG_INNER",
+         "hex": inner_with(w=(30, b"\x00")).hex()},
+        {"name": "img inner height 0", "frame_type": "IMG_INNER",
+         "hex": inner_with(h=(31, b"\x00")).hex()},
         {"name": "announce no nickname", "frame_type": "ANNOUNCE", "hex": PUBKEY_A.hex()},
         {"name": "announce nickname 17 bytes", "frame_type": "ANNOUNCE",
          "hex": (PUBKEY_A + b"a" * 17).hex()},
@@ -382,6 +514,15 @@ def ble_vectors():
                   b"1.0.0-rc.1+abcde",
                   {"kind": "NODE_INFO", "node_id": 1, "proto_ver": 1, "default_ttl": 3,
                    "queue_depth": 0, "battery_mv": 0, "fw_version": "1.0.0-rc.1+abcde"}),
+        ble_valid("SET_RADIO 2.4 kbps", b"\x05\x00", {"kind": "SET_RADIO", "air_rate": 0}),
+        ble_valid("SET_RADIO 19.2 kbps", b"\x05\x03", {"kind": "SET_RADIO", "air_rate": 3}),
+        ble_valid("GET_STATUS", b"\x06", {"kind": "GET_STATUS"}),
+        ble_valid("STATUS e220 9.6 kbps", b"\x85" + bytes([5, 2, 1, 2, 200]) + (197).to_bytes(2, "big"),
+                  {"kind": "STATUS", "queue_depth": 5, "img_queued": 2, "radio": 1, "air_rate": 2,
+                   "max_frame": 200, "airtime_ms": 197}),
+        ble_valid("STATUS unknown radio and rate", b"\x85" + bytes([0, 0, 9, 0xFF, 200]) + (65535).to_bytes(2, "big"),
+                  {"kind": "STATUS", "queue_depth": 0, "img_queued": 0, "radio": 9, "air_rate": 255,
+                   "max_frame": 200, "airtime_ms": 65535}),
         ble_valid("PEER announce", b"\x84" + i8(-71) + (125).to_bytes(2, "big") + ann_frame,
                   {"kind": "PEER", "rssi": -71, "age_s": 125, "frame_hex": ann_frame.hex()}),
     ]
@@ -393,7 +534,14 @@ def ble_vectors():
         bad("empty", b"", "EMPTY"),
         bad("kind 0x00", b"\x00", "UNKNOWN_KIND"),
         bad("kind 0x7F", b"\x7f", "UNKNOWN_KIND"),
-        bad("kind 0x85", b"\x85\x00", "UNKNOWN_KIND"),
+        bad("kind 0x07", b"\x07", "UNKNOWN_KIND"),
+        bad("kind 0x86", b"\x86\x00", "UNKNOWN_KIND"),
+        bad("SET_RADIO empty", b"\x05", "BAD_LENGTH"),
+        bad("SET_RADIO two bytes", b"\x05\x00\x00", "BAD_LENGTH"),
+        bad("SET_RADIO rate 4", b"\x05\x04", "BAD_FIELD"),
+        bad("GET_STATUS with body", b"\x06\x00", "BAD_LENGTH"),
+        bad("STATUS 6 bytes", b"\x85" + bytes(6), "BAD_LENGTH"),
+        bad("STATUS 8 bytes", b"\x85" + bytes(8), "BAD_LENGTH"),
         bad("SEND body 7 bytes", bytes([0x01, 2, 0xFF, 0xFF, 3, 0, 0, 0]), "BAD_LENGTH"),
         bad("SEND payload 188 bytes", bytes([0x01, 2, 0xFF, 0xFF, 3, 0, 0, 0, 1]) + bytes(188),
             "BAD_LENGTH"),
@@ -488,6 +636,56 @@ def sealed_frame(type_, ttl, src, dst, msg_id, key, nonce, inner_pt, prefix: byt
     return frame(type_, ttl, src, dst, msg_id, prefix + nonce + ct), ct
 
 
+def img_key(k_dm: bytes, key_salt: bytes) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=key_salt,
+                info=b"lorachat-img-v1").derive(k_dm)
+
+
+def req_mac(k_dm: bytes, img_id: int, bitmap: bytes) -> bytes:
+    import hmac
+    return hmac.new(k_dm, b"req" + img_id.to_bytes(2, "big") + bitmap, hashlib.sha256).digest()[:8]
+
+
+def image_vectors(k_ab, uid_a, uid_b):
+    """Alice (node 0x2E11) sends Bob (node 0x5A0C) a 300-byte image: offer + 2 chunks."""
+    image = det_bytes("image-300", 300)
+    img_id, key_salt = 0x1234, det_bytes("img-key-salt", 8)
+    w, h = 64, 48
+    offer_nonce = det_bytes("img-offer-nonce", 12)
+    offer_inner = img_offer_inner(uid_a, 1762560200, img_id, key_salt, image, w, h)
+    offer_frame, offer_ct = sealed_frame(TYPES["IMG_OFFER"], 3, 0x2E11, 0x5A0C, 0x55667788, k_ab,
+                                         offer_nonce, offer_inner, uid_b.to_bytes(4, "big"))
+    k_img = img_key(k_ab, key_salt)
+    chunks = []
+    for idx, data in enumerate(img_split(image)):
+        if idx == 0:
+            continue
+        chunk_nonce = bytes(11) + bytes([idx])
+        ad = bytes([(1 << 4) | TYPES["IMG_CHUNK"]]) + img_id.to_bytes(2, "big") + bytes([idx])
+        ct = aead_seal(k_img, chunk_nonce, data, ad)
+        msg_id = 0x0C000000 + idx
+        fr = frame(TYPES["IMG_CHUNK"], 3, 0x2E11, 0x5A0C, msg_id, img_chunk(img_id, idx, ct))
+        chunks.append({"idx": idx, "data_hex": data.hex(), "nonce_hex": chunk_nonce.hex(),
+                       "ad_hex": ad.hex(), "ciphertext_hex": ct.hex(), "frame_hex": fr.hex()})
+    n = img_chunk_count(len(image))
+    reqs = []
+    for missing in ([1, 2], [2], []):
+        bm = bitmap_of(missing, n)
+        mac = req_mac(k_ab, img_id, bm)
+        fr = frame(TYPES["IMG_REQ"], 3, 0x5A0C, 0x2E11, 0x0D000000 + len(missing),
+                   img_req(uid_a, img_id, bm, mac))
+        reqs.append({"missing": missing, "bitmap_hex": bm.hex(), "mac_hex": mac.hex(),
+                     "frame_hex": fr.hex()})
+    return {"from": "alice", "to": "bob", "image_hex": image.hex(), "hash8_hex": hash8(image).hex(),
+            "img_id": img_id, "key_salt_hex": key_salt.hex(), "width": w, "height": h,
+            "chunks": n, "img_key_hex": k_img.hex(),
+            "offer": {"nonce_hex": offer_nonce.hex(), "inner_hex": offer_inner.hex(),
+                      "ciphertext_hex": offer_ct.hex(), "frame_hex": offer_frame.hex()},
+            "chunk_frames": chunks, "requests": reqs}
+
+
 def crypto_vectors():
     rooms = []
     for raw_name, password in [("#mesh", ""), ("Crew", "backstage"),
@@ -536,6 +734,7 @@ def crypto_vectors():
                        "inner_hex": dm_inner.hex(), "ciphertext_hex": dm_ct.hex(),
                        "frame_hex": dm_frame.hex()},
         "dm_ack": {"acked_msg_id": 0x11223344, "mac_hex": ack_mac(k_ab, 0x11223344).hex()},
+        "image": image_vectors(k_ab, uid_a, uid_b),
     }
 
 

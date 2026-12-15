@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/crc16.dart';
 import 'package:lorachat/protocol/frame.dart';
+import 'package:lorachat/protocol/image_payloads.dart';
 import 'package:lorachat/protocol/payloads.dart';
 
 Uint8List unhex(String s) => Uint8List.fromList([
@@ -104,6 +105,16 @@ void main() {
             batteryMv: m['battery_mv'],
             fwVersion: m['fw_version'],
           ),
+          'SET_RADIO' => BleSetRadio(m['air_rate']),
+          'GET_STATUS' => const BleGetStatus(),
+          'STATUS' => BleStatus(
+            queueDepth: m['queue_depth'],
+            imgQueued: m['img_queued'],
+            radio: m['radio'],
+            airRate: m['air_rate'],
+            maxFrame: m['max_frame'],
+            airtimeMs: m['airtime_ms'],
+          ),
           'PEER' => BlePeer(
             rssi: m['rssi'],
             ageS: m['age_s'],
@@ -118,8 +129,29 @@ void main() {
               [s.type, s.dst, s.ttl, s.msgId, hex(s.payload)],
               [m['type'], m['dst'], m['ttl'], m['msg_id'], m['payload_hex']],
             );
-          case BleGetInfo() || BleGetPeers():
+          case BleGetInfo() || BleGetPeers() || BleGetStatus():
             break;
+          case BleSetRadio r:
+            expect(r.airRate, m['air_rate']);
+          case BleStatus s:
+            expect(
+              [
+                s.queueDepth,
+                s.imgQueued,
+                s.radio,
+                s.airRate,
+                s.maxFrame,
+                s.airtimeMs,
+              ],
+              [
+                m['queue_depth'],
+                m['img_queued'],
+                m['radio'],
+                m['air_rate'],
+                m['max_frame'],
+                m['airtime_ms'],
+              ],
+            );
           case BleSetTtl s:
             expect(s.ttl, m['ttl']);
           case BleRecv r:
@@ -223,6 +255,81 @@ void main() {
               ackedMsgId: f['acked_msg_id'],
               mac: unhex(f['mac_hex']),
             ).encode();
+          case 'IMG_OFFER':
+            final p = ImgOfferPayload.decode(raw);
+            expect(
+              [p.toUser, hex(p.nonce), hex(p.ciphertext)],
+              [f['to_user'], f['nonce_hex'], f['ciphertext_hex']],
+            );
+            reencoded = ImgOfferPayload(
+              toUser: f['to_user'],
+              nonce: unhex(f['nonce_hex']),
+              ciphertext: unhex(f['ciphertext_hex']),
+            ).encode();
+          case 'IMG_CHUNK':
+            final p = ImgChunkPayload.decode(raw);
+            expect(
+              [p.imgId, p.idx, hex(p.ciphertext)],
+              [f['img_id'], f['idx'], f['ciphertext_hex']],
+            );
+            reencoded = ImgChunkPayload(
+              imgId: f['img_id'],
+              idx: f['idx'],
+              ciphertext: unhex(f['ciphertext_hex']),
+            ).encode();
+          case 'IMG_REQ':
+            final p = ImgReqPayload.decode(raw);
+            expect(
+              [p.toUser, p.imgId, hex(p.bitmap), hex(p.mac)],
+              [f['to_user'], f['img_id'], f['bitmap_hex'], f['mac_hex']],
+            );
+            reencoded = ImgReqPayload(
+              toUser: f['to_user'],
+              imgId: f['img_id'],
+              bitmap: unhex(f['bitmap_hex']),
+              mac: unhex(f['mac_hex']),
+            ).encode();
+          case 'IMG_INNER':
+            final p = ImageOfferInner.decode(raw);
+            expect(
+              [
+                p.sender,
+                p.sentAt,
+                p.imgId,
+                hex(p.keySalt),
+                p.size,
+                p.chunks,
+                hex(p.hash8),
+                p.mime,
+                p.width,
+                p.height,
+                hex(p.chunk0),
+              ],
+              [
+                f['sender'],
+                f['sent_at'],
+                f['img_id'],
+                f['key_salt_hex'],
+                f['size'],
+                f['chunks'],
+                f['hash8_hex'],
+                f['mime'],
+                f['width'],
+                f['height'],
+                f['chunk0_hex'],
+              ],
+            );
+            reencoded = ImageOfferInner(
+              sender: f['sender'],
+              sentAt: f['sent_at'],
+              imgId: f['img_id'],
+              keySalt: unhex(f['key_salt_hex']),
+              size: f['size'],
+              hash8: unhex(f['hash8_hex']),
+              width: f['width'],
+              height: f['height'],
+              chunk0: unhex(f['chunk0_hex']),
+            ).encode();
           case 'PING':
             expect(PingPayload.decode(raw).replyTo, f['reply_to']);
             reencoded = PingPayload(replyTo: f['reply_to']).encode();
@@ -325,6 +432,10 @@ void main() {
           'DM_ACK' => DmAckPayload.decode,
           'PING' => PingPayload.decode,
           'INNER' => InnerPlaintext.decode,
+          'IMG_OFFER' => ImgOfferPayload.decode,
+          'IMG_CHUNK' => ImgChunkPayload.decode,
+          'IMG_REQ' => ImgReqPayload.decode,
+          'IMG_INNER' => ImageOfferInner.decode,
           _ => throw StateError('unknown frame_type ${v['frame_type']}'),
         };
         expect(() => decode(raw), throwsA(isA<PayloadFormatException>()));

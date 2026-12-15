@@ -53,6 +53,9 @@ const char* kindName(mesh::BleKind k) {
     case mesh::BleKind::TxDone: return "TX_DONE";
     case mesh::BleKind::NodeInfo: return "NODE_INFO";
     case mesh::BleKind::Peer: return "PEER";
+    case mesh::BleKind::SetRadio: return "SET_RADIO";
+    case mesh::BleKind::GetStatus: return "GET_STATUS";
+    case mesh::BleKind::Status: return "STATUS";
   }
   return "?";
 }
@@ -61,7 +64,9 @@ mesh::BleKind kindFromName(const std::string& n) {
   const mesh::BleKind all[] = {mesh::BleKind::Send,   mesh::BleKind::GetInfo,
                                mesh::BleKind::GetPeers, mesh::BleKind::SetTtl,
                                mesh::BleKind::Recv,   mesh::BleKind::TxDone,
-                               mesh::BleKind::NodeInfo, mesh::BleKind::Peer};
+                               mesh::BleKind::NodeInfo, mesh::BleKind::Peer,
+                               mesh::BleKind::SetRadio, mesh::BleKind::GetStatus,
+                               mesh::BleKind::Status};
   for (auto k : all) {
     if (n == kindName(k)) return k;
   }
@@ -168,6 +173,22 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
       CHECK(msg.status == m["status"].get<int>());
       built.msgId = m["msg_id"];
       built.status = m["status"];
+    } else if (kind == "SET_RADIO") {
+      CHECK(msg.airRate == m["air_rate"].get<int>());
+      built.airRate = m["air_rate"];
+    } else if (kind == "STATUS") {
+      CHECK(msg.queueDepth == m["queue_depth"].get<int>());
+      CHECK(msg.imgQueued == m["img_queued"].get<int>());
+      CHECK(msg.radio == m["radio"].get<int>());
+      CHECK(msg.airRate == m["air_rate"].get<int>());
+      CHECK(msg.maxFrame == m["max_frame"].get<int>());
+      CHECK(msg.airtimeMs == m["airtime_ms"].get<int>());
+      built.queueDepth = m["queue_depth"];
+      built.imgQueued = m["img_queued"];
+      built.radio = m["radio"];
+      built.airRate = m["air_rate"];
+      built.maxFrame = m["max_frame"];
+      built.airtimeMs = m["airtime_ms"];
     } else if (kind == "NODE_INFO") {
       CHECK(msg.nodeId == m["node_id"].get<int>());
       CHECK(msg.protoVer == m["proto_ver"].get<int>());
@@ -197,4 +218,22 @@ TEST_CASE("vectors: invalid BLE messages report the expected error") {
     CHECK(std::string(mesh::bleErrorName(mesh::decodeBle(raw.data(), raw.size(), msg))) ==
           v["error"].get<std::string>());
   }
+}
+
+// Images (PROTOCOL.md §3.8): boards never parse image payloads, but they must
+// see the reference image frames as valid frames of the right (image) type.
+TEST_CASE("vectors: image frames decode with image types") {
+  const auto& img = vectors()["crypto"]["image"];
+  std::vector<std::pair<std::string, int>> frames = {{img["offer"]["frame_hex"], 6}};
+  for (const auto& c : img["chunk_frames"]) frames.push_back({c["frame_hex"], 7});
+  for (const auto& r : img["requests"]) frames.push_back({r["frame_hex"], 8});
+  for (const auto& [hx, type] : frames) {
+    CAPTURE(hx);
+    auto raw = unhex(hx);
+    mesh::Frame f;
+    REQUIRE(mesh::decodeFrame(raw.data(), raw.size(), f) == mesh::FrameError::Ok);
+    CHECK(f.type == type);
+    CHECK(mesh::isImageType(f.type));
+  }
+  for (int t : {0, 1, 2, 3, 4, 5, 9, 15}) CHECK_FALSE(mesh::isImageType(static_cast<uint8_t>(t)));
 }

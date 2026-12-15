@@ -74,7 +74,10 @@ The encoder refuses `len` > 187, `ttl` > 7, `type` > 15, and `flags` > 15.
 | 3 | `DM` | recipient's node | §3.3 |
 | 4 | `DM_ACK` | original sender's node | §3.4 |
 | 5 | `PING` | any | §3.5 |
-| 6–14 | reserved | | |
+| 6 | `IMG_OFFER` | recipient's node | §3.8.2 (DECISIONS #67) |
+| 7 | `IMG_CHUNK` | recipient's node | §3.8.3 |
+| 8 | `IMG_REQ` | the image sender's node | §3.8.4 |
+| 9–14 | reserved | | |
 | 15 | `DEBUG` | `0xFFFF` | Plain ASCII text from a node's serial console (Phase 3 radio tests, DECISIONS #51). Not encrypted. Apps ignore it. |
 
 ---
@@ -246,6 +249,124 @@ Byte 1 (ttl/flags) is left out, because relays change it. `len` is known before 
 - ROOM_MSG: 2 + 12 + plaintext length + 16;
 - DM: 4 + 12 + plaintext length + 16.
 
+### 3.8 Images (thumbnails, DMs only; DECISIONS #67)
+
+A thumbnail is a small image file (first release: a ~64×64 lossy WebP, at most **900 bytes**)
+sent to one contact. It travels as one `IMG_OFFER` plus up to 18 `IMG_CHUNK` frames, and the
+receiver pulls missing pieces with `IMG_REQ`. Boards relay these frames like any other, but at
+the lowest priority (firmware rules: §6). Rooms can't carry images yet.
+
+#### 3.8.1 Splitting an image into chunks
+
+| Term | Value |
+|---|---|
+| `size` | image length in bytes, 1 … **3072** (hard maximum, `kMaxImageBytes`) |
+| chunk 0 | the first min(`size`, **123**) bytes; it travels inside the `IMG_OFFER` |
+| chunk *i* (1 … `chunks` − 1) | the next **168** bytes each (the last one may be shorter) |
+| `chunks` | 1 + ⌈max(0, `size` − 123) / 168⌉, so 1 … **19** |
+| `hash8` | the first 8 bytes of SHA-256(the whole image) |
+
+Examples: a 900-byte thumbnail is 6 chunks (1 offer + 5 chunk frames). A 3072-byte image is 19.
+
+**Image key.** Each image has its own key:
+`img_key` = HKDF-SHA256(IKM = `dm_key` (§5.3), salt = `key_salt` (8 random bytes from the offer),
+info = `"lorachat-img-v1"`, 32 bytes). Because every image gets a fresh random key, the chunk
+nonces below can be simple counters without ever repeating under the same key.
+
+#### 3.8.2 IMG_OFFER (type 6)
+
+Payload, built like a DM (§3.3), with AD as in §3.7 and key `dm_key`:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `to_user` (recipient's `user_id`) |
+| 4 | 12 | `nonce` (random) |
+| 16 | ≥ 49 | `ciphertext ‖ tag` of the offer plaintext below |
+
+Offer plaintext (**32 + chunk 0** bytes):
+
+| Offset | Size | Field | Notes |
+|---|---|---|---|
+| 0 | 4 | sender `user_id` | |
+| 4 | 4 | `sent_at` | Unix seconds |
+| 8 | 2 | `img_id` | random, chosen by the sender; names the image in chunks and requests |
+| 10 | 8 | `key_salt` | random; input to `img_key` |
+| 18 | 2 | `size` | 1 … 3072 |
+| 20 | 1 | `chunks` | must equal the formula in §3.8.1 |
+| 21 | 8 | `hash8` | |
+| 29 | 1 | `mime` | 1 = WebP. Others reserved (invalid). |
+| 30 | 1 | `width` | pixels, 1 … 255 |
+| 31 | 1 | `height` | pixels, 1 … 255 |
+| 32 | 1 … 123 | chunk 0 | exactly min(`size`, 123) bytes |
+
+Invalid if: the payload is shorter than 65 bytes (4 + 12 + 16 + 33); the plaintext is shorter
+than 33 bytes; `size` is 0 or > 3072; `chunks` doesn't match `size`; chunk 0 has the wrong
+length; `mime` ≠ 1; `width` or `height` is 0.
+
+The offer is a DM in every other way: the receiver answers with an ordinary `DM_ACK` (§3.4) for
+the offer's `msg_id`, and the sender retries it like a DM (§5.8: same `msg_id`, fresh nonce;
+the plaintext, including `img_id` and `key_salt`, stays the same).
+
+Size check: the largest offer is 4 + 12 + (32 + 123) + 16 = 187 bytes, a full frame.
+
+#### 3.8.3 IMG_CHUNK (type 7)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `img_id` |
+| 2 | 1 | `idx`, 1 … 18 (chunk 0 is in the offer) |
+| 3 | ≥ 17 | `ciphertext ‖ tag` of chunk `idx` (1 … 168 data bytes) |
+
+- Encryption: ChaCha20-Poly1305 with key `img_key`, nonce = 11 zero bytes ‖ `idx`, and
+  AD = frame byte 0 (ver/type) ‖ `img_id` (2) ‖ `idx` (1), 4 bytes.
+- The frame's `msg_id`, `src`, `dst` and `len` are **not** in the AD. That way the sender can
+  encrypt each chunk once, keep it, and resend the identical bytes later under a new random
+  `msg_id` (each resend is a new frame for relays and dedupe).
+- Invalid if the payload is shorter than 20 bytes, or `idx` is 0 or > 18.
+- Receivers match a chunk to an offer from the same peer with the same `img_id`. If more than
+  one matches, the tag check decides.
+
+#### 3.8.4 IMG_REQ (type 8)
+
+Sent by the receiver to the image sender's node.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `to_user` (the image sender's `user_id`) |
+| 4 | 2 | `img_id` |
+| 6 | 1 … 3 | `bitmap`: ⌈`chunks` / 8⌉ bytes |
+| len − 8 | 8 | `mac` = the first 8 bytes of HMAC-SHA256(`dm_key`, `"req"` ‖ `img_id` ‖ `bitmap`) |
+
+- Bit for chunk *i* = byte *i* / 8, mask `0x80 >> (i % 8)` (most significant bit first).
+  A set bit means "please send chunk *i*". The bit for chunk 0 and bits past `chunks` are sent as
+  0 and ignored.
+- An **all-zero bitmap means "done"**: the receiver has the whole image (or gave up), and the
+  sender can drop it from its cache.
+- Invalid if the payload isn't 15 … 17 bytes. A request whose bitmap length doesn't match the
+  image's `chunks`, or whose `mac` is wrong, is ignored.
+- The MAC stops strangers from making a sender transmit chunks. A replayed request only
+  resends chunks the real receiver already asked for, and only while the image is cached.
+
+#### 3.8.5 Transfer rules (app)
+
+Sender:
+1. Shrinks the image once (§ app `lib/media/`) and keeps the final bytes; retries never
+   re-encode.
+2. Sends the `IMG_OFFER` like a DM and keeps the encrypted chunks for **10 minutes** after the
+   last request (or until a "done" request).
+3. Answers each valid `IMG_REQ` by sending the requested chunks, lowest `idx` first, each as a
+   new frame with a random `msg_id`, while watching the board's queue (§4 `STATUS`) so it never
+   fills the queue with image frames.
+
+Receiver:
+1. Shows a placeholder with "Tap to load" when the offer arrives (and ACKs the offer).
+2. On tap, sends `IMG_REQ` with a bit set for every missing chunk.
+3. If no new chunk arrives for a while (about the airtime of the missing chunks plus 8 s),
+   sends a new `IMG_REQ` for the chunks still missing.
+4. Gives up **2 minutes** after the tap and shows "incomplete" (the user can tap again).
+5. When every chunk is in, checks `hash8`. On a match it shows the image; on a mismatch it
+   throws the chunks away and shows "failed". Either way it sends one "done" request.
+
 ---
 
 ## 4. BLE messages (phone ↔ node)
@@ -289,6 +410,8 @@ Kinds `0x01–0x7F` go phone → node; kinds `0x81–0xFF` go node → phone.
 | `0x02` | `GET_INFO` | empty → the node replies with `NODE_INFO` |
 | `0x03` | `GET_PEERS` | empty → the node replies with one `PEER` per cached announce |
 | `0x04` | `SET_TTL` | `ttl` (1), range 1–7 |
+| `0x05` | `SET_RADIO` | `air_rate` (1): 0 = 2.4, 1 = 4.8, 2 = 9.6, 3 = 19.2 kbps. The node switches its radio, saves the choice, and answers with `STATUS`. |
+| `0x06` | `GET_STATUS` | empty → the node replies with `STATUS` |
 
 For `SEND`, the node builds the frame with `ver` = 1, `flags` = 0, and `src` = its own ID.
 It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
@@ -301,6 +424,7 @@ It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
 | `0x82` | `TX_DONE` | `msg_id` (4), `status` (1) |
 | `0x83` | `NODE_INFO` | `node_id` (2), `proto_ver` (1), `default_ttl` (1), `queue_depth` (1), `battery_mv` (2; 0 = unknown), `fw_version` (0–16 bytes ASCII, the rest) |
 | `0x84` | `PEER` | `rssi` (1, signed dBm), `age_s` (2, seconds since heard, saturates at 65535), announce frame (13–200 bytes) |
+| `0x85` | `STATUS` | `queue_depth` (1), `img_queued` (1), `radio` (1), `air_rate` (1), `max_frame` (1), `airtime_ms` (2) |
 
 `TX_DONE.status` values:
 - 0 = `SENT` (transmitted over LoRa)
@@ -308,6 +432,18 @@ It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
 - 2 = `INVALID` (the SEND couldn't be framed)
 - 3 = `RADIO_ERROR`
 - others reserved
+
+`STATUS` (DECISIONS #67) tells the app how busy the board is and how fast its radio is:
+- `queue_depth`: frames waiting to be sent (all kinds); `img_queued`: how many of them are
+  `IMG_*` frames. The app sends image frames only while `img_queued` is low (backpressure).
+- `radio`: 1 = E220-900T22D, 2 = RAK3172; others reserved.
+- `air_rate`: the code from `SET_RADIO`; other values mean "unknown" (shown as such).
+- `max_frame`: the largest frame the radio sends (200 for both radios today).
+- `airtime_ms`: how long one `max_frame` frame holds the channel at the current rate. The app
+  uses it for the "~N packets, ~X s" estimate.
+
+The node sends `STATUS` after `GET_STATUS` and `SET_RADIO`, and when its queue changes (at most
+a few times per second). Older apps ignore it (unknown kind).
 
 `RECV` is sent for frames addressed to this node or to broadcast. It carries the frame exactly
 as received, so the app re-validates it with the frame decoder.
@@ -319,7 +455,7 @@ as received, so the app re-validates it with the frame decoder.
 | zero bytes | `EMPTY` |
 | kind not in the tables above | `UNKNOWN_KIND` |
 | body too short, too long, or not the fixed size | `BAD_LENGTH` |
-| field out of range: `SEND` type > 15 or ttl > 7; `SET_TTL` ttl outside 1–7; `fw_version` not printable ASCII (0x20–0x7E) | `BAD_FIELD` |
+| field out of range: `SEND` type > 15 or ttl > 7; `SET_TTL` ttl outside 1–7; `SET_RADIO` air_rate > 3; `fw_version` not printable ASCII (0x20–0x7E) | `BAD_FIELD` |
 
 Size rules per kind (body = message without the kind byte):
 
@@ -329,10 +465,13 @@ Size rules per kind (body = message without the kind byte):
 | `GET_INFO` | exactly 0 |
 | `GET_PEERS` | exactly 0 |
 | `SET_TTL` | exactly 1 |
+| `SET_RADIO` | exactly 1 |
+| `GET_STATUS` | exactly 0 |
 | `RECV` | 14 to 201 |
 | `TX_DONE` | exactly 5 |
 | `NODE_INFO` | 7 to 23 |
 | `PEER` | 16 to 203 |
+| `STATUS` | exactly 7 |
 
 The frame inside `RECV` and `PEER` is checked only for length here. Use the frame decoder for
 the rest.
@@ -424,3 +563,75 @@ Defined in PLAN.md §7.2; timing in DECISIONS #37.
 - It has a fresh random nonce, so its ciphertext differs from the first copy.
 - Receivers show a DM once per `(src, msg_id)`. They send a DM_ACK for each copy with a nonce
   they haven't seen yet.
+
+### 5.9 Image keys and request MACs
+
+Defined in §3.8: `img_key` (HKDF-SHA256 from `dm_key` and the offer's `key_salt`), chunk
+encryption (ChaCha20-Poly1305, counter nonce, 4-byte AD) and the `IMG_REQ` MAC
+(HMAC-SHA256, truncated to 8 bytes). Vectors: `vectors.json` → `crypto.image`.
+
+---
+
+## 6. Radio, airtime and scheduling (DECISIONS #67)
+
+### 6.1 Air rates
+
+All boards in one mesh must use the **same air rate**; boards at different rates can't hear
+each other. The default is **2.4 kbps** (the slowest and longest-range E220 setting). The app's
+board screen can switch a board to 4.8, 9.6 or 19.2 kbps (`SET_RADIO`) for image tests; each
+doubling costs roughly 3 dB of sensitivity, so range shrinks.
+
+| `air_rate` | E220 REG0 | Air rate | Estimated airtime, 200-byte frame |
+|---|---|---|---|
+| 0 | `0x62` | 2.4 kbps | ~700 ms |
+| 1 | `0x63` | 4.8 kbps | ~360 ms |
+| 2 | `0x64` | 9.6 kbps | ~200 ms |
+| 3 | `0x65` | 19.2 kbps | ~115 ms |
+
+The estimates are 30 ms + bits ÷ rate. Ebyte doesn't publish the LoRa spreading factor and
+bandwidth behind each setting, so the firmware's numbers are estimates until the bench test
+(`docs/BENCH_IMAGES.md`) measures the real airtime. Also, the UART between the C3 and the E220
+runs at 9600 baud (~1 ms per byte), so handing a 200-byte frame to the module takes ~210 ms on
+top of the airtime. At 19.2 kbps the UART, not the radio, is the slower step.
+
+### 6.2 Firmware scheduling of image frames
+
+Boards look only at the frame `type` (never the payload):
+- **Priority** when several frames are due: `DM_ACK` > `DM` > `ROOM_MSG` > everything else
+  (`ANNOUNCE`, `PING`, `DEBUG`, unknown) > `IMG_*`.
+- **Pacing:** after sending an `IMG_*` frame, a board waits at least one full-frame airtime
+  before its next `IMG_*` frame, so text always gets a slot in between.
+- **Budget per source node** (at the origin and at every relay): about 12 `IMG_*` frames per
+  2 minutes. Frames over the budget are dropped.
+- At most 4 `IMG_*` frames in the 16-frame queue. When the queue is full, `IMG_*` frames are
+  dropped first.
+- Image frames are never kept for store-and-forward.
+
+### 6.3 Regulatory note (US 915 MHz, FCC Part 15) — not legal advice
+
+The owner asked whether the packet sizes and air rates fit the FCC 400 ms dwell-time limit.
+
+- The **400 ms dwell limit** (47 CFR §15.247(a)(1)(i)) belongs to **frequency-hopping**
+  systems: in 902–928 MHz a hopper must use 25–50+ channels and stay at most 0.4 s on any one
+  within 10–20 s.
+- A **digitally modulated** system (§15.247(a)(2)) has no dwell limit, but needs a 6 dB
+  bandwidth of at least **500 kHz**.
+- **Hybrid** systems (§15.247(f)) combine the two and must meet the hopping dwell rule.
+
+LoRaChat transmits on **one fixed channel** (915.125 MHz) and does not hop. So the 400 ms rule
+doesn't apply to it directly, and the legal question is whether the E220's LoRa signal is 500 kHz
+wide at each air rate. Ebyte doesn't say. If it is narrower, a non-hopping 22 dBm transmitter
+doesn't fit §15.247 at all, and §15.249 allows far less power.
+
+For reference, if the frames had to meet the 0.4 s figure anyway:
+
+| Air rate | 200-byte frame | Under 0.4 s? |
+|---|---|---|
+| 2.4 kbps | ~0.70 s | **no** (frames up to ~110 bytes would be) |
+| 4.8 kbps | ~0.36 s | yes, narrowly |
+| 9.6 kbps | ~0.20 s | yes |
+| 19.2 kbps | ~0.12 s | yes |
+
+The owner should check the E220's FCC grant (if it has one) and how it was tested before
+using it at 22 dBm in the US. This affects text as much as images, because every frame type
+can be 200 bytes. Sources: 47 CFR §15.247 (eCFR), Semtech AN1200.26 "LoRa and FCC Part 15.247".

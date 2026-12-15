@@ -326,6 +326,55 @@
         }
       },
       {
+        "name": "SET_RADIO 2.4 kbps",
+        "hex": "0500",
+        "msg": {
+          "kind": "SET_RADIO",
+          "air_rate": 0
+        }
+      },
+      {
+        "name": "SET_RADIO 19.2 kbps",
+        "hex": "0503",
+        "msg": {
+          "kind": "SET_RADIO",
+          "air_rate": 3
+        }
+      },
+      {
+        "name": "GET_STATUS",
+        "hex": "06",
+        "msg": {
+          "kind": "GET_STATUS"
+        }
+      },
+      {
+        "name": "STATUS e220 9.6 kbps",
+        "hex": "8505020102c800c5",
+        "msg": {
+          "kind": "STATUS",
+          "queue_depth": 5,
+          "img_queued": 2,
+          "radio": 1,
+          "air_rate": 2,
+          "max_frame": 200,
+          "airtime_ms": 197
+        }
+      },
+      {
+        "name": "STATUS unknown radio and rate",
+        "hex": "85000009ffc8ffff",
+        "msg": {
+          "kind": "STATUS",
+          "queue_depth": 0,
+          "img_queued": 0,
+          "radio": 9,
+          "air_rate": 255,
+          "max_frame": 200,
+          "airtime_ms": 65535
+        }
+      },
+      {
         "name": "PEER announce",
         "hex": "84b9007d11201a2bffffa1b2c3d4259655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c65995616c696365febf",
         "msg": {
@@ -353,9 +402,44 @@
         "error": "UNKNOWN_KIND"
       },
       {
-        "name": "kind 0x85",
-        "hex": "8500",
+        "name": "kind 0x07",
+        "hex": "07",
         "error": "UNKNOWN_KIND"
+      },
+      {
+        "name": "kind 0x86",
+        "hex": "8600",
+        "error": "UNKNOWN_KIND"
+      },
+      {
+        "name": "SET_RADIO empty",
+        "hex": "05",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_RADIO two bytes",
+        "hex": "050000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_RADIO rate 4",
+        "hex": "0504",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "GET_STATUS with body",
+        "hex": "0600",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "STATUS 6 bytes",
+        "hex": "85000000000000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "STATUS 8 bytes",
+        "hex": "850000000000000000",
+        "error": "BAD_LENGTH"
       },
       {
         "name": "SEND body 7 bytes",
@@ -704,9 +788,233 @@
             "state": 0
           }
         }
+      },
+      {
+        "name": "img offer",
+        "frame_type": "IMG_OFFER",
+        "hex": "4b0eea0d06ab9fa0d19628874f1e10c7cb57d1bfe298f3ea95cd7db6a46629afe8dce01ce11cdca9b0db610b87d6e82fec784fea4c0b41cc47b194088dcc5ec988",
+        "fields": {
+          "to_user": 1259268621,
+          "nonce_hex": "06ab9fa0d19628874f1e10c7",
+          "ciphertext_hex": "cb57d1bfe298f3ea95cd7db6a46629afe8dce01ce11cdca9b0db610b87d6e82fec784fea4c0b41cc47b194088dcc5ec988"
+        }
+      },
+      {
+        "name": "img offer max (187 bytes)",
+        "frame_type": "IMG_OFFER",
+        "hex": "86bcbc5606ab9fa0d19628874f1e10c7cb57d1bfe298f3ea95cd7db6a46629afe8dce01ce11cdca9b0db610b87d6e82fec784fea4c0b41cc47b194088dcc5ec98861d1ac12a11d5a6648bd9d4ffe5131a999e2dca2be5a332044163e49871e91c34056734090ae71949ad844fd546ffe4745a294668bc6cbfaa2c1628c904214e3d30e61405e50d93d3a51fa8cb366b8839eedd76360ce7bff358384a132e8599c05033f4736a1c72e2c63aa8353e216d5fda2ba6d3363a62293b6",
+        "fields": {
+          "to_user": 2260515926,
+          "nonce_hex": "06ab9fa0d19628874f1e10c7",
+          "ciphertext_hex": "cb57d1bfe298f3ea95cd7db6a46629afe8dce01ce11cdca9b0db610b87d6e82fec784fea4c0b41cc47b194088dcc5ec98861d1ac12a11d5a6648bd9d4ffe5131a999e2dca2be5a332044163e49871e91c34056734090ae71949ad844fd546ffe4745a294668bc6cbfaa2c1628c904214e3d30e61405e50d93d3a51fa8cb366b8839eedd76360ce7bff358384a132e8599c05033f4736a1c72e2c63aa8353e216d5fda2ba6d3363a62293b6"
+        }
+      },
+      {
+        "name": "img chunk 1, one data byte",
+        "frame_type": "IMG_CHUNK",
+        "hex": "a55a014ea7e8209fa3a775c58240b7aa532a3b24",
+        "fields": {
+          "img_id": 42330,
+          "idx": 1,
+          "ciphertext_hex": "4ea7e8209fa3a775c58240b7aa532a3b24"
+        }
+      },
+      {
+        "name": "img chunk 18, full",
+        "frame_type": "IMG_CHUNK",
+        "hex": "0001124ea7e8209fa3a775c58240b7aa532a3b24ee3dcc36a34917dd360f006d23d60d5da0afe66d47140fa569a6ff66bb761db71d86b001eb1da8f5a05acfee97e44dc265b7303eb9ea0e60ffc6110d5abc3f4b24d46399f482cc016b0742f1246ecb420a9778c8810b722aad9728b8e2bae593b7fca1c9289cb3ac1e9caf63466f0b16ce1b4dcdd57b4aecf542eb6ba5e3f0e4c51e197bfab77bd8469d747dd69d091b19b360695996fa978049b3bc991598eb4edba0ff4cfa24",
+        "fields": {
+          "img_id": 1,
+          "idx": 18,
+          "ciphertext_hex": "4ea7e8209fa3a775c58240b7aa532a3b24ee3dcc36a34917dd360f006d23d60d5da0afe66d47140fa569a6ff66bb761db71d86b001eb1da8f5a05acfee97e44dc265b7303eb9ea0e60ffc6110d5abc3f4b24d46399f482cc016b0742f1246ecb420a9778c8810b722aad9728b8e2bae593b7fca1c9289cb3ac1e9caf63466f0b16ce1b4dcdd57b4aecf542eb6ba5e3f0e4c51e197bfab77bd8469d747dd69d091b19b360695996fa978049b3bc991598eb4edba0ff4cfa24"
+        }
+      },
+      {
+        "name": "img req one bitmap byte",
+        "frame_type": "IMG_REQ",
+        "hex": "86bcbc56a55a6459f4fa42c41bcbda",
+        "fields": {
+          "to_user": 2260515926,
+          "img_id": 42330,
+          "bitmap_hex": "64",
+          "mac_hex": "59f4fa42c41bcbda"
+        }
+      },
+      {
+        "name": "img req done (all zero), 3 bitmap bytes",
+        "frame_type": "IMG_REQ",
+        "hex": "4b0eea0dffff00000059f4fa42c41bcbda",
+        "fields": {
+          "to_user": 1259268621,
+          "img_id": 65535,
+          "bitmap_hex": "000000",
+          "mac_hex": "59f4fa42c41bcbda"
+        }
+      },
+      {
+        "name": "img offer inner, 300-byte image (3 chunks)",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc56690e880012346ab67d6c919dea43012c033f9439d442badebd014030e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1762560000,
+          "img_id": 4660,
+          "key_salt_hex": "6ab67d6c919dea43",
+          "size": 300,
+          "chunks": 3,
+          "hash8_hex": "3f9439d442badebd",
+          "mime": 1,
+          "width": 64,
+          "height": 48,
+          "chunk0_hex": "e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d"
+        }
+      },
+      {
+        "name": "img offer inner, 1-byte image (1 chunk)",
+        "frame_type": "IMG_INNER",
+        "hex": "4b0eea0d00000000000000000000000000000001018c2574892063f99501010152",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 0,
+          "img_id": 0,
+          "key_salt_hex": "0000000000000000",
+          "size": 1,
+          "chunks": 1,
+          "hash8_hex": "8c2574892063f995",
+          "mime": 1,
+          "width": 1,
+          "height": 1,
+          "chunk0_hex": "52"
+        }
+      },
+      {
+        "name": "img offer inner, 123-byte image (1 chunk)",
+        "frame_type": "IMG_INNER",
+        "hex": "4b0eea0d00000001ffff4e117cd2740ec12b007b0141f69e94fcfc8be301ffff9f541f3d7d45aa8c8eb85cbac0fa95c788f6189ea9987cbfedde4ab2130f11bd3e72762877ce6c9304b1a7a1e3650e0a0f078920a7195b9996b1e2d1e4e4592f1a64d60f55ea2ad7a9d5a8a639b788e53044f02df1fa30ba59359ded791e55cad3284731a1763d3bb6ad14ae9829cd34ae9ceff40340c20fa1277f",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 1,
+          "img_id": 65535,
+          "key_salt_hex": "4e117cd2740ec12b",
+          "size": 123,
+          "chunks": 1,
+          "hash8_hex": "41f69e94fcfc8be3",
+          "mime": 1,
+          "width": 255,
+          "height": 255,
+          "chunk0_hex": "9f541f3d7d45aa8c8eb85cbac0fa95c788f6189ea9987cbfedde4ab2130f11bd3e72762877ce6c9304b1a7a1e3650e0a0f078920a7195b9996b1e2d1e4e4592f1a64d60f55ea2ad7a9d5a8a639b788e53044f02df1fa30ba59359ded791e55cad3284731a1763d3bb6ad14ae9829cd34ae9ceff40340c20fa1277f"
+        }
+      },
+      {
+        "name": "img offer inner, 3072-byte image (19 chunks)",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc56000000020102c004b913516bf70e0c0013f67bd3eaf91a77eb014040b8f0874a44144de5e2f11f9d37c3ea0ce033687e8a8415eb6c201c04405402696fff0641594f7006912a5b270ad617f5e5b48a533267f27c7c729025d4f26692c0c41dd5df1a9b3b70e2640ec159ef021c535144fc318a529b430b040cb368af7a209d3718d8926b6b6551c6d4475a57d5edf9c249e17f5c2ffb65",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 2,
+          "img_id": 258,
+          "key_salt_hex": "c004b913516bf70e",
+          "size": 3072,
+          "chunks": 19,
+          "hash8_hex": "f67bd3eaf91a77eb",
+          "mime": 1,
+          "width": 64,
+          "height": 64,
+          "chunk0_hex": "b8f0874a44144de5e2f11f9d37c3ea0ce033687e8a8415eb6c201c04405402696fff0641594f7006912a5b270ad617f5e5b48a533267f27c7c729025d4f26692c0c41dd5df1a9b3b70e2640ec159ef021c535144fc318a529b430b040cb368af7a209d3718d8926b6b6551c6d4475a57d5edf9c249e17f5c2ffb65"
+        }
       }
     ],
     "invalid": [
+      {
+        "name": "img offer 64 bytes",
+        "frame_type": "IMG_OFFER",
+        "hex": "0000000106ab9fa0d19628874f1e10c7cb57d1bfe298f3ea95cd7db6a46629afe8dce01ce11cdca9b0db610b87d6e82fec784fea4c0b41cc47b194088dcc5ec9",
+        "error": "INVALID"
+      },
+      {
+        "name": "img chunk 19 bytes",
+        "frame_type": "IMG_CHUNK",
+        "hex": "0001014ea7e8209fa3a775c58240b7aa532a3b",
+        "error": "INVALID"
+      },
+      {
+        "name": "img chunk idx 0",
+        "frame_type": "IMG_CHUNK",
+        "hex": "0001004ea7e8209fa3a775c58240b7aa532a3b24",
+        "error": "INVALID"
+      },
+      {
+        "name": "img chunk idx 19",
+        "frame_type": "IMG_CHUNK",
+        "hex": "0001134ea7e8209fa3a775c58240b7aa532a3b24",
+        "error": "INVALID"
+      },
+      {
+        "name": "img req 14 bytes",
+        "frame_type": "IMG_REQ",
+        "hex": "0000000000000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "img req 18 bytes",
+        "frame_type": "IMG_REQ",
+        "hex": "000000000000000000000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner 32 bytes (no chunk 0)",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc560000000100070000000000000000012c033f9439d442badebd014040",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner size 0",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc5600000001000700000000000000000000033f9439d442badebd014040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner size 3073",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc5600000001000700000000000000000c01133f9439d442badebd014040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner wrong chunk count",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc560000000100070000000000000000012c043f9439d442badebd014040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner chunk 0 too short",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc560000000100070000000000000000012c033f9439d442badebd014040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner chunk 0 too long",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc560000000100070000000000000000012c033f9439d442badebd014040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d00",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner mime 2",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc560000000100070000000000000000012c033f9439d442badebd024040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner width 0",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc560000000100070000000000000000012c033f9439d442badebd010040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "error": "INVALID"
+      },
+      {
+        "name": "img inner height 0",
+        "frame_type": "IMG_INNER",
+        "hex": "86bcbc560000000100070000000000000000012c033f9439d442badebd014000e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "error": "INVALID"
+      },
       {
         "name": "announce no nickname",
         "frame_type": "ANNOUNCE",
@@ -972,6 +1280,67 @@
     "dm_ack": {
       "acked_msg_id": 287454020,
       "mac_hex": "0b9cd96e9e07655f"
+    },
+    "image": {
+      "from": "alice",
+      "to": "bob",
+      "image_hex": "e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d7393caf6e6e5e95c9492e4d6d200355bd6ae75bd28ae5aea15218e67b5cd551f5e9c9896cd3f0039c601171b61be20134fccbe5213645501ee33d4a8368713df55086f641ff544e41c144e3ffdaf695dbf930b24df0fc7d002f3b838c9f61930f6adf4e0ddd43a066e1ffd133d3172cbfab9775cf52c34598e0d13b12386b8deef57df2c96c11dfffb687253cb798c1baa03184884d9beb4a76d64d96fc2ab3f594157fdfcc7532f5d706cee92136d8ce8",
+      "hash8_hex": "3f9439d442badebd",
+      "img_id": 4660,
+      "key_salt_hex": "52407bb726c0e65e",
+      "width": 64,
+      "height": 48,
+      "chunks": 3,
+      "img_key_hex": "54a12585111c952b6968cb081841838f47354882b37355cef74d8104cb887305",
+      "offer": {
+        "nonce_hex": "3521719aa800c621d5abec22",
+        "inner_hex": "e7978a01690e88c8123452407bb726c0e65e012c033f9439d442badebd014030e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "ciphertext_hex": "79b91804246944823a5de0c8791614d31543f32c353a1ff4ef6e0a2efeffa535a9453023b2a786fec4fad1390bf91f6130fda014e14c41b45362d1869022a9e3230303aa450118f005e63c8790fd9bcb2b778251041a0cdaf3a5131effa6f2da920d36c064d824b2a1e33c76f7e7ef446ad3f51dd7355eb848ae33470bad3099765f4224865d223c9243720a271d33fe1a0969623eba59e6f9b8db9a59d051b18662933d7effbe8be3cf37",
+        "frame_hex": "16302e115a0c55667788bb1520763d3521719aa800c621d5abec2279b91804246944823a5de0c8791614d31543f32c353a1ff4ef6e0a2efeffa535a9453023b2a786fec4fad1390bf91f6130fda014e14c41b45362d1869022a9e3230303aa450118f005e63c8790fd9bcb2b778251041a0cdaf3a5131effa6f2da920d36c064d824b2a1e33c76f7e7ef446ad3f51dd7355eb848ae33470bad3099765f4224865d223c9243720a271d33fe1a0969623eba59e6f9b8db9a59d051b18662933d7effbe8be3cf373332"
+      },
+      "chunk_frames": [
+        {
+          "idx": 1,
+          "data_hex": "7393caf6e6e5e95c9492e4d6d200355bd6ae75bd28ae5aea15218e67b5cd551f5e9c9896cd3f0039c601171b61be20134fccbe5213645501ee33d4a8368713df55086f641ff544e41c144e3ffdaf695dbf930b24df0fc7d002f3b838c9f61930f6adf4e0ddd43a066e1ffd133d3172cbfab9775cf52c34598e0d13b12386b8deef57df2c96c11dfffb687253cb798c1baa03184884d9beb4a76d64d96fc2ab3f594157fdfcc7532f",
+          "nonce_hex": "000000000000000000000001",
+          "ad_hex": "17123401",
+          "ciphertext_hex": "2152e4852f3a3ef814fc9e666c59ef9b29cfa78ddc8ed7859c75dd9e7273c3ee0a175faff11a8b720c5560919d2dd133504d668279ba2f1c4d1932aba37d2e8c5ccb44f3b6e38384637ea3db2e3140c8bcede6358ba9fc9f1254a294f4bef88a0e8275a40a135d2ff5827d56b12d232bb2e5b8ca7443b7cbe2b506d5f1887e3fac349a6b3dc9c318353d0b0c26110e1b177971693138d8a9179f87d9119e63765c6b414126c25433674c1cf7e4e57fb9b6aac6cffb3fd876",
+          "frame_hex": "17302e115a0c0c000001bb1234012152e4852f3a3ef814fc9e666c59ef9b29cfa78ddc8ed7859c75dd9e7273c3ee0a175faff11a8b720c5560919d2dd133504d668279ba2f1c4d1932aba37d2e8c5ccb44f3b6e38384637ea3db2e3140c8bcede6358ba9fc9f1254a294f4bef88a0e8275a40a135d2ff5827d56b12d232bb2e5b8ca7443b7cbe2b506d5f1887e3fac349a6b3dc9c318353d0b0c26110e1b177971693138d8a9179f87d9119e63765c6b414126c25433674c1cf7e4e57fb9b6aac6cffb3fd8761036"
+        },
+        {
+          "idx": 2,
+          "data_hex": "5d706cee92136d8ce8",
+          "nonce_hex": "000000000000000000000002",
+          "ad_hex": "17123402",
+          "ciphertext_hex": "342701e15ead0a2541b07b0f1e297921a476c1f3b0f3a09d6a",
+          "frame_hex": "17302e115a0c0c0000021c123402342701e15ead0a2541b07b0f1e297921a476c1f3b0f3a09d6a8ba1"
+        }
+      ],
+      "requests": [
+        {
+          "missing": [
+            1,
+            2
+          ],
+          "bitmap_hex": "60",
+          "mac_hex": "df584c19a4a2f098",
+          "frame_hex": "18305a0c2e110d0000020fe7978a01123460df584c19a4a2f098af86"
+        },
+        {
+          "missing": [
+            2
+          ],
+          "bitmap_hex": "20",
+          "mac_hex": "d7c90cdc6571d7af",
+          "frame_hex": "18305a0c2e110d0000010fe7978a01123420d7c90cdc6571d7afa1ae"
+        },
+        {
+          "missing": [],
+          "bitmap_hex": "00",
+          "mac_hex": "c3d33fa8f58c0766",
+          "frame_hex": "18305a0c2e110d0000000fe7978a01123400c3d33fa8f58c0766af6e"
+        }
+      ]
     }
   }
 }

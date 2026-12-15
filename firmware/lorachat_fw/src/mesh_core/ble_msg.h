@@ -17,12 +17,18 @@ enum class BleKind : uint8_t {
   GetInfo = 0x02,
   GetPeers = 0x03,
   SetTtl = 0x04,
+  SetRadio = 0x05,   // air rate code (PROTOCOL.md §6.1)
+  GetStatus = 0x06,
   // node -> phone
   Recv = 0x81,
   TxDone = 0x82,
   NodeInfo = 0x83,
   Peer = 0x84,
+  Status = 0x85,     // queue + radio state, for backpressure and airtime estimates
 };
+
+// SET_RADIO / STATUS air rate codes (PROTOCOL.md §6.1).
+constexpr uint8_t kMaxAirRateCode = 3;  // 0 = 2.4, 1 = 4.8, 2 = 9.6, 3 = 19.2 kbps
 
 enum class TxStatus : uint8_t { Sent = 0, QueueFull = 1, Invalid = 2, RadioError = 3 };
 
@@ -43,7 +49,12 @@ struct BleMsg {
   uint16_t nodeId = 0;       // NodeInfo
   uint8_t protoVer = 0;      // NodeInfo
   uint8_t defaultTtl = 0;    // NodeInfo
-  uint8_t queueDepth = 0;    // NodeInfo
+  uint8_t queueDepth = 0;    // NodeInfo, Status
+  uint8_t imgQueued = 0;     // Status: IMG_* frames in the queue
+  uint8_t radio = 0;         // Status: 1 = E220, 2 = RAK3172
+  uint8_t airRate = 0;       // SetRadio, Status (code, see kMaxAirRateCode)
+  uint8_t maxFrame = 0;      // Status
+  uint16_t airtimeMs = 0;    // Status: airtime of one maxFrame frame
   uint16_t batteryMv = 0;    // NodeInfo (0 = unknown)
   char fwVersion[kMaxFwVersion + 1] = {};  // NodeInfo, NUL-terminated
   // Send: payload (0-187). Recv/Peer: whole frame bytes (13-200).

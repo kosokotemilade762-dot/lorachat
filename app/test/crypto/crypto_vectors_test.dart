@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/protocol/frame.dart';
+import 'package:lorachat/protocol/image_payloads.dart';
 import 'package:lorachat/protocol/payloads.dart';
 
 Uint8List unhex(String s) => Uint8List.fromList([
@@ -169,5 +170,89 @@ void main() {
       c['dm_ack']['acked_msg_id'],
     );
     expect(hex(mac), c['dm_ack']['mac_hex']);
+  });
+
+  group('images (PROTOCOL.md §3.8)', () {
+    final img = c['image'] as Map<String, dynamic>;
+    final dmKey = unhex(c['dm']['dm_key_hex']);
+    final image = unhex(img['image_hex']);
+
+    test('bob opens the offer and reads the metadata', () async {
+      final frame = Frame.decode(unhex(img['offer']['frame_hex']));
+      expect(frame.type, FrameType.imgOffer);
+      final p = ImgOfferPayload.decode(frame.payload);
+      expect(p.toUser, ids['bob']!['user_id']);
+      final plain = await MeshCrypto.open(
+        dmKey,
+        p.nonce,
+        p.ciphertext,
+        frame.associatedData(),
+      );
+      expect(hex(plain!), img['offer']['inner_hex']);
+      final o = ImageOfferInner.decode(plain);
+      expect(o.sender, ids['alice']!['user_id']);
+      expect(o.imgId, img['img_id']);
+      expect(hex(o.keySalt), img['key_salt_hex']);
+      expect(o.size, image.length);
+      expect(o.chunks, img['chunks']);
+      expect(hex(o.hash8), img['hash8_hex']);
+      expect(hex(MeshCrypto.sha256(image).sublist(0, 8)), img['hash8_hex']);
+      expect([o.width, o.height], [img['width'], img['height']]);
+      expect(o.chunk0, image.sublist(0, imageChunk0Bytes));
+    });
+
+    test('image key, chunk decrypt and re-encrypt byte-exact', () async {
+      final k = await MeshCrypto.imageKey(dmKey, unhex(img['key_salt_hex']));
+      expect(hex(k), img['img_key_hex']);
+      final parts = <int>[...image.sublist(0, imageChunk0Bytes)];
+      for (final ch in img['chunk_frames'] as List) {
+        final frame = Frame.decode(unhex(ch['frame_hex']));
+        expect(frame.type, FrameType.imgChunk);
+        final p = ImgChunkPayload.decode(frame.payload);
+        expect(p.idx, ch['idx']);
+        expect(hex(imageChunkNonce(p.idx)), ch['nonce_hex']);
+        expect(hex(imageChunkAd(p.imgId, p.idx)), ch['ad_hex']);
+        final data = await MeshCrypto.openImageChunk(
+          k,
+          p.imgId,
+          p.idx,
+          p.ciphertext,
+        );
+        expect(hex(data!), ch['data_hex']);
+        parts.addAll(data);
+        final again = await MeshCrypto.sealImageChunk(
+          k,
+          p.imgId,
+          p.idx,
+          data,
+        );
+        expect(hex(again), ch['ciphertext_hex']);
+        // Wrong index or image id fails the tag check.
+        expect(
+          await MeshCrypto.openImageChunk(k, p.imgId, p.idx + 1, p.ciphertext),
+          isNull,
+        );
+        expect(
+          await MeshCrypto.openImageChunk(k, p.imgId ^ 1, p.idx, p.ciphertext),
+          isNull,
+        );
+      }
+      expect(parts, image);
+    });
+
+    test('IMG_REQ bitmaps and macs', () async {
+      for (final r in img['requests'] as List) {
+        final frame = Frame.decode(unhex(r['frame_hex']));
+        expect(frame.type, FrameType.imgReq);
+        final p = ImgReqPayload.decode(frame.payload);
+        final missing = (r['missing'] as List).cast<int>();
+        expect(hex(imageBitmap(missing, img['chunks'])), r['bitmap_hex']);
+        expect(imageBitmapIndexes(p.bitmap, img['chunks']), missing);
+        expect(p.isDone, missing.isEmpty);
+        final mac = await MeshCrypto.imageReqMac(dmKey, p.imgId, p.bitmap);
+        expect(hex(mac), r['mac_hex']);
+        expect(hex(p.mac), r['mac_hex']);
+      }
+    });
   });
 }
