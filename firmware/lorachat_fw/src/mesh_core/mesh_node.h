@@ -9,21 +9,13 @@
 
 #include "ble_msg.h"
 #include "frame.h"
+#include "radio.h"
 
 namespace mesh {
 
 // Frame type 15: plaintext debug text from the serial console (DECISIONS #51).
 // Apps ignore it; nodes relay it like any broadcast.
 constexpr uint8_t kTypeDebug = 15;
-
-// The E220. ready() mirrors AUX HIGH (idle, may transmit). transmit() hands one
-// whole frame to the module and returns false if it couldn't.
-class Radio {
- public:
-  virtual ~Radio() = default;
-  virtual bool ready() = 0;
-  virtual bool transmit(const uint8_t* data, size_t n) = 0;
-};
 
 // The BLE link to the phone (Phase 4). One notify = one BLE message.
 class PhoneLink {
@@ -60,7 +52,7 @@ struct MeshConfig {
   // earlier slots; nearer nodes then hear them and cancel. 0 = continuous delay.
   uint8_t relaySlots = 8;
   uint32_t slotGuardMs = 40;
-  uint32_t airRateBps = 2400;  // E220 REG0 air rate, for airtime estimates
+  // Airtime estimates come from the radio's RadioProfile (radio.h).
   uint8_t suppressAfter = 2;       // cancel our relay after hearing this many copies
   uint32_t quietMs = 50;           // nothing received for this long before we talk
   uint32_t backoffMaxMs = 300;     // then a random 0..backoffMax wait
@@ -110,16 +102,20 @@ class MeshNode {
   // Sends NODE_INFO / the PEER list to the phone (also used on BLE connect).
   void sendNodeInfo();
   void sendPeers(uint32_t nowMs);
+  // Sends STATUS (queue depth, radio, air rate, airtime) to the phone.
+  void sendStatus();
 
   void setBatteryMv(uint16_t mv) { batteryMv_ = mv; }
   uint8_t defaultTtl() const { return cfg_.defaultTtl; }
   void setDefaultTtl(uint8_t ttl);
   uint16_t nodeId() const { return cfg_.nodeId; }
   size_t queueDepth() const { return queueLen_; }
+  // How many IMG_* frames are waiting (PROTOCOL.md §6.2).
+  size_t imageQueued() const;
   const MeshStats& stats() const { return stats_; }
   uint32_t randomMsgId();
-  // Time a frame of n bytes holds the channel (preamble + payload at airRateBps).
-  uint32_t airtimeMs(size_t n) const;
+  // Time a frame of n bytes holds the channel (from the radio's profile).
+  uint32_t airtimeMs(size_t n) const { return radio_.airtimeMs(n); }
 
   struct PeerEntry {
     bool used = false;

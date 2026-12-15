@@ -28,15 +28,10 @@ uint32_t MeshNode::randomIn(uint32_t lo, uint32_t hi) {
   return lo + rng_.next() % (hi - lo + 1);
 }
 
-uint32_t MeshNode::airtimeMs(size_t n) const {
-  const uint32_t rate = cfg_.airRateBps == 0 ? 2400 : cfg_.airRateBps;
-  return 30 + static_cast<uint32_t>(n * 8 * 1000 / rate);
-}
-
 uint32_t MeshNode::relayDelay(size_t frameLen, int8_t rssi) {
   if (cfg_.relaySlots == 0) return randomIn(cfg_.relayDelayMinMs, cfg_.relayDelayMaxMs);
-  // E220 -> MCU at 9600 baud (~1.04 ms/byte) + the driver's 20 ms end-of-packet gap.
-  const uint32_t uartMs = static_cast<uint32_t>((frameLen + 1) * 1042 / 1000) + 20;
+  // Module -> MCU hand-off (E220: 9600-baud UART + the driver's end-of-packet gap).
+  const uint32_t uartMs = radio_.profile().handoffMs(frameLen);
   const uint32_t slotMs = airtimeMs(frameLen) + uartMs + cfg_.slotGuardMs;
   // -120 dBm (edge of range) -> 0, -60 dBm or better -> 1.
   int strength = rssi + 120;
@@ -359,6 +354,28 @@ void MeshNode::sendPeers(uint32_t nowMs) {
   }
 }
 
+size_t MeshNode::imageQueued() const {
+  size_t n = 0;
+  for (size_t i = 0; i < queueLen_; i++) {
+    if (isImageType(queue_[i].bytes[0] & 0x0F)) n++;
+  }
+  return n;
+}
+
+void MeshNode::sendStatus() {
+  const RadioProfile& p = radio_.profile();
+  BleMsg m;
+  m.kind = BleKind::Status;
+  m.queueDepth = static_cast<uint8_t>(queueLen_);
+  m.imgQueued = static_cast<uint8_t>(imageQueued());
+  m.radio = static_cast<uint8_t>(p.kind);
+  m.airRate = p.airRateCode;
+  m.maxFrame = p.maxFrame;
+  const uint32_t air = p.airtimeMs(p.maxFrame);
+  m.airtimeMs = static_cast<uint16_t>(air > 0xFFFF ? 0xFFFF : air);
+  toPhone(m);
+}
+
 void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
   BleMsg m;
   if (decodeBle(data, n, m) != BleError::Ok) return;  // ignore (PROTOCOL §4)
@@ -388,6 +405,15 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
     case BleKind::SetTtl:
       setDefaultTtl(m.ttl);
       sendNodeInfo();
+      return;
+    case BleKind::SetRadio:
+      // The radio driver switches and saves the rate; STATUS shows the result
+      // (the old rate if the switch failed).
+      radio_.setAirRate(m.airRate);
+      sendStatus();
+      return;
+    case BleKind::GetStatus:
+      sendStatus();
       return;
     default:
       return;  // node -> phone kinds: never sent by a phone

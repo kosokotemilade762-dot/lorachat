@@ -1,0 +1,120 @@
+// Radio profiles and airtime models (protocol/PROTOCOL.md §6.1) and the STATUS /
+// SET_RADIO handling in MeshNode.
+#include <doctest/doctest.h>
+
+#include <vector>
+
+#include "ble_msg.h"
+#include "mesh_node.h"
+#include "radio.h"
+
+using namespace mesh;
+
+TEST_CASE("e220 profile: airtime falls as the air rate rises") {
+  // 30 ms overhead + bits / rate (estimates until the bench test).
+  CHECK(e220Profile(kAirRate2k4).airtimeMs(200) == 696);
+  CHECK(e220Profile(kAirRate4k8).airtimeMs(200) == 363);
+  CHECK(e220Profile(kAirRate9k6).airtimeMs(200) == 196);
+  CHECK(e220Profile(kAirRate19k2).airtimeMs(200) == 113);
+  CHECK(e220Profile(kAirRate2k4).airtimeMs(13) == 73);
+  // Unknown codes fall back to the default 2.4 kbps.
+  CHECK(e220Profile(9).airRateCode == kAirRate2k4);
+  CHECK(e220Profile(9).airRateBps == 2400);
+}
+
+TEST_CASE("e220 REG0 bytes match the datasheet table") {
+  CHECK(e220Reg0(kAirRate2k4) == 0x62);  // the fixed config's REG0
+  CHECK(e220Reg0(kAirRate4k8) == 0x63);
+  CHECK(e220Reg0(kAirRate9k6) == 0x64);
+  CHECK(e220Reg0(kAirRate19k2) == 0x65);
+  CHECK(e220Reg0(200) == 0x62);
+}
+
+TEST_CASE("e220 UART hand-off: 9600 baud + 20 ms gap") {
+  CHECK(e220Profile(kAirRate9k6).handoffMs(200) == 229);
+}
+
+TEST_CASE("rak3172 profile uses the Semtech LoRa formula") {
+  const RadioProfile p = rak3172Profile();
+  CHECK(p.kind == RadioKind::Rak3172);
+  // SF7 / 125 kHz / CR 4/5 / preamble 8 / CRC on / explicit header
+  // (values from the SX126x time-on-air formula, rounded up).
+  CHECK(p.airtimeMs(10) == 42);
+  CHECK(p.airtimeMs(200) == 318);
+  // Low-data-rate optimisation kicks in at SF11/SF12 on 125 kHz.
+  RadioProfile slow = p;
+  slow.loraSf = 12;
+  CHECK(slow.airtimeMs(10) == 992);
+}
+
+namespace {
+
+struct RateRadio : Radio {
+  RadioProfile p = e220Profile(kAirRate2k4);
+  bool ready() override { return true; }
+  bool transmit(const uint8_t*, size_t) override { return true; }
+  const RadioProfile& profile() const override { return p; }
+  bool setAirRate(uint8_t code) override {
+    if (code > kAirRate19k2) return false;
+    p = e220Profile(code);
+    return true;
+  }
+};
+
+struct Phone : PhoneLink {
+  std::vector<BleMsg> got;
+  bool connected() const override { return true; }
+  void notify(const uint8_t* d, size_t n) override {
+    BleMsg m;
+    REQUIRE(decodeBle(d, n, m) == BleError::Ok);
+    got.push_back(m);
+  }
+};
+
+struct NoRng : Rng {
+  uint32_t next() override { return 7; }
+};
+
+}  // namespace
+
+TEST_CASE("GET_STATUS and SET_RADIO report the radio's rate and airtime") {
+  RateRadio radio;
+  Phone phone;
+  NoRng rng;
+  MeshConfig cfg;
+  cfg.nodeId = 0x1A2B;
+  MeshNode node(cfg, radio, rng, &phone);
+
+  const uint8_t get[] = {0x06};
+  node.onPhoneMessage(get, sizeof(get), 0);
+  REQUIRE(phone.got.size() == 1);
+  CHECK(phone.got[0].kind == BleKind::Status);
+  CHECK(phone.got[0].radio == 1);
+  CHECK(phone.got[0].airRate == kAirRate2k4);
+  CHECK(phone.got[0].maxFrame == 200);
+  CHECK(phone.got[0].airtimeMs == 696);
+  CHECK(phone.got[0].queueDepth == 0);
+
+  const uint8_t set[] = {0x05, kAirRate9k6};
+  node.onPhoneMessage(set, sizeof(set), 0);
+  REQUIRE(phone.got.size() == 2);
+  CHECK(phone.got[1].airRate == kAirRate9k6);
+  CHECK(phone.got[1].airtimeMs == 196);
+  CHECK(node.airtimeMs(200) == 196);  // relay slots follow the new rate
+}
+
+TEST_CASE("STATUS counts queued image frames") {
+  RateRadio radio;
+  Phone phone;
+  NoRng rng;
+  MeshConfig cfg;
+  cfg.nodeId = 1;
+  MeshNode node(cfg, radio, rng, &phone);
+  const uint8_t p[20] = {};
+  REQUIRE(node.originate(static_cast<uint8_t>(FrameType::ImgChunk), 2, 10, p, 20, 0));
+  REQUIRE(node.originate(static_cast<uint8_t>(FrameType::Dm), 2, 11, p, 20, 0));
+  CHECK(node.imageQueued() == 1);
+  node.sendStatus();
+  CHECK(phone.got.back().queueDepth == 2);
+  CHECK(phone.got.back().imgQueued == 1);
+}

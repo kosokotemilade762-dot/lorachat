@@ -2,12 +2,12 @@
 // Phase 4: E220 radio + mesh_core relay + BLE link to the phone + USB serial console.
 // Arduino-specific code lives here; portable logic lives in src/mesh_core (no Arduino calls).
 // Console (115200 baud, newline): help, info, stats, ble, peers, send <text>, ping [id], ttl <n>,
-// log on|off
+// log on|off, rate <kbps>, bench ... (air-rate bench test: docs/BENCH_IMAGES.md)
 
 #include <Arduino.h>
 
 #include "ble_phone.h"
-#include "e220.h"
+#include "radio_e220.h"
 #include "src/mesh_core/mesh_node.h"
 #include "src/mesh_core/node_id.h"
 #include "src/mesh_core/version.h"
@@ -26,12 +26,62 @@ const char* typeName(uint8_t t) {
     case 3: return "DM";
     case 4: return "DM_ACK";
     case 5: return "PING";
+    case 6: return "IMG_OFFR";
+    case 7: return "IMG_CHNK";
+    case 8: return "IMG_REQ";
     case mesh::kTypeDebug: return "DEBUG";
     default: return "TYPE?";
   }
 }
 
 bool logFrames = true;
+
+// ---------------------------------------------------------------- bench test
+// Board A: "bench tx 100 200" sends 100 frames of 200 bytes as fast as the radio
+// allows. Board B: "bench rx" before, "bench report" after. Bench frames are
+// DEBUG frames with ttl 0 addressed to the sender itself, so nobody relays them
+// or passes them to a phone. Payload: "BENCH" seq(2) total(2) filler.
+const uint8_t kBenchMagic[5] = {'B', 'E', 'N', 'C', 'H'};
+const uint16_t kBenchMaxSeq = 1000;
+struct BenchTx {
+  bool active = false;
+  uint16_t total = 0, sent = 0;
+  uint8_t frameLen = 200;
+  uint32_t gapMs = 0, startMs = 0, lastSentMs = 0;
+} benchTx;
+struct BenchRx {
+  uint16_t total = 0;       // as announced by the sender
+  uint16_t count = 0;       // frames received (incl. duplicates)
+  uint16_t unique = 0;
+  int32_t rssiSum = 0;
+  int8_t rssiMin = 0, rssiMax = -128;
+  uint32_t firstMs = 0, lastMs = 0;
+  uint8_t frameLen = 0;
+  bool seen[kBenchMaxSeq] = {};
+} benchRx;
+
+bool isBench(const mesh::Frame& f) {
+  return f.type == mesh::kTypeDebug && f.len >= 9 && memcmp(f.payload, kBenchMagic, 5) == 0;
+}
+
+void benchHeard(const mesh::Frame& f, int8_t rssi, uint32_t nowMs) {
+  const uint16_t seq = (f.payload[5] << 8) | f.payload[6];
+  benchRx.total = (f.payload[7] << 8) | f.payload[8];
+  if (benchRx.count == 0) {
+    benchRx.firstMs = nowMs;
+    benchRx.rssiMin = rssi;
+  }
+  benchRx.count++;
+  benchRx.lastMs = nowMs;
+  benchRx.frameLen = f.len + mesh::kFrameOverhead;
+  benchRx.rssiSum += rssi;
+  if (rssi < benchRx.rssiMin) benchRx.rssiMin = rssi;
+  if (rssi > benchRx.rssiMax) benchRx.rssiMax = rssi;
+  if (seq < kBenchMaxSeq && !benchRx.seen[seq]) {
+    benchRx.seen[seq] = true;
+    benchRx.unique++;
+  }
+}
 uint32_t lastPingId = 0;
 uint32_t lastPingAt = 0;
 
@@ -39,6 +89,10 @@ uint32_t lastPingAt = 0;
 class ConsoleObserver : public mesh::MeshObserver {
  public:
   void onHeard(const mesh::Frame& f, int8_t rssi, uint32_t nowMs) override {
+    if (isBench(f)) {
+      benchHeard(f, rssi, nowMs);
+      return;
+    }
     char src[5], dst[5];
     mesh::formatNodeId(f.src, src);
     mesh::formatNodeId(f.dst, dst);
@@ -96,16 +150,22 @@ void printHelp() {
       "  send <text>     broadcast a DEBUG text message (all nodes print it)\n"
       "  ping [id]       ping all nodes in range, or one node (hex id, e.g. ping 1A2B)\n"
       "  ttl <1-7>       default hop limit\n"
-      "  log on|off      print every frame heard / sent");
+      "  log on|off      print every frame heard / sent\n"
+      "  rate <kbps>     air rate 2.4 | 4.8 | 9.6 | 19.2 (ALL boards must match; saved)\n"
+      "  bench tx <n> [bytes] [gap_ms]   send n test frames (default 100 x 200 B)\n"
+      "  bench rx        clear the receive counters (run on the other board first)\n"
+      "  bench report    print what was received / sent");
 }
 
 void printInfo() {
   char id[5];
   mesh::formatNodeId(nodeId, id);
-  Serial.printf("LoRaChat fw %s | protocol v%d | node %s | ttl %u | queue %u | radio %s | uptime %lus\n",
+  const uint16_t r = mesh::airRateTenthsKbps(radio.airRateCode());
+  Serial.printf("LoRaChat fw %s | protocol v%d | node %s | ttl %u | queue %u | radio %s | "
+                "air rate %u.%u kbps (200 B frame ~%lu ms on air) | uptime %lus\n",
                 mesh::kFirmwareVersion, mesh::kProtocolVersion, id, node->defaultTtl(),
-                (unsigned)node->queueDepth(), radio.configOk() ? "OK" : "CONFIG FAILED",
-                (unsigned long)(millis() / 1000));
+                (unsigned)node->queueDepth(), radio.configOk() ? "OK" : "CONFIG FAILED", r / 10,
+                r % 10, (unsigned long)radio.airtimeMs(200), (unsigned long)(millis() / 1000));
 }
 
 void printStats() {
@@ -139,6 +199,73 @@ void printPeers() {
     count++;
   }
   if (count == 0) Serial.println("  (none yet: phones announce when they connect)");
+}
+
+void benchReport() {
+  if (benchRx.count > 0) {
+    const uint32_t span = benchRx.lastMs - benchRx.firstMs;
+    const float loss =
+        benchRx.total > 0 ? 100.0f * (benchRx.total - benchRx.unique) / benchRx.total : 0;
+    Serial.printf(
+        "[BENCH RX] received %u of %u (%u duplicates), loss %.1f%% | %u-byte frames | "
+        "RSSI avg %ld, min %d, max %d dBm | first to last %lu ms, %.0f ms per frame\n",
+        benchRx.unique, benchRx.total, benchRx.count - benchRx.unique, loss, benchRx.frameLen,
+        (long)(benchRx.rssiSum / benchRx.count), benchRx.rssiMin, benchRx.rssiMax,
+        (unsigned long)span, benchRx.unique > 1 ? (float)span / (benchRx.unique - 1) : 0.0f);
+  } else {
+    Serial.println("[BENCH RX] nothing received (did the other board run 'bench tx'?)");
+  }
+  const E220::TxTiming& t = radio.txTiming();
+  if (t.count > 0) {
+    Serial.printf(
+        "[BENCH TX] %u frames measured | write to AUX HIGH avg %lu ms, max %lu ms | "
+        "AUX LOW avg %lu ms | estimate was %lu ms air + %lu ms UART\n",
+        (unsigned)t.count, (unsigned long)(t.sumWriteMs / t.count), (unsigned long)t.maxWriteMs,
+        (unsigned long)(t.sumAuxLowMs / t.count), (unsigned long)radio.airtimeMs(benchTx.frameLen),
+        (unsigned long)(radio.profile().handoffMs(benchTx.frameLen) - radio.profile().rxGapMs));
+  }
+}
+
+// Sends the next bench frame when the radio is free (called every loop).
+void benchStep(uint32_t now) {
+  if (!benchTx.active) return;
+  if (benchTx.sent >= benchTx.total) {
+    benchTx.active = false;
+    Serial.printf("[BENCH TX] sent %u frames in %lu ms\n", benchTx.total,
+                  (unsigned long)(now - benchTx.startMs));
+    benchReport();
+    return;
+  }
+  if (benchTx.sent > 0 && now - benchTx.lastSentMs < benchTx.gapMs) return;
+  if (!radio.ready()) return;
+  mesh::Frame f;
+  f.type = mesh::kTypeDebug;
+  f.ttl = 0;  // never relayed
+  f.src = nodeId;
+  f.dst = nodeId;  // addressed to ourselves: other boards don't pass it to a phone
+  f.msgId = node->randomMsgId();
+  f.len = benchTx.frameLen - mesh::kFrameOverhead;
+  memset(f.payload, 0x55, f.len);
+  memcpy(f.payload, kBenchMagic, 5);
+  f.payload[5] = benchTx.sent >> 8;
+  f.payload[6] = benchTx.sent & 0xFF;
+  f.payload[7] = benchTx.total >> 8;
+  f.payload[8] = benchTx.total & 0xFF;
+  uint8_t buf[mesh::kMaxFrame];
+  const size_t n = mesh::encodeFrame(f, buf, sizeof(buf));
+  if (n > 0 && radio.transmit(buf, n)) {
+    benchTx.sent++;
+    benchTx.lastSentMs = now;
+  }
+}
+
+bool parseRate(const String& s, uint8_t& code) {
+  if (s == "2.4") code = mesh::kAirRate2k4;
+  else if (s == "4.8") code = mesh::kAirRate4k8;
+  else if (s == "9.6") code = mesh::kAirRate9k6;
+  else if (s == "19.2") code = mesh::kAirRate19k2;
+  else return false;
+  return true;
 }
 
 void handleLine(String line) {
@@ -177,6 +304,40 @@ void handleLine(String line) {
   } else if (line.startsWith("ttl ")) {
     node->setDefaultTtl((uint8_t)line.substring(4).toInt());
     Serial.printf("default ttl %u\n", node->defaultTtl());
+  } else if (line.startsWith("rate ")) {
+    uint8_t code;
+    if (!parseRate(line.substring(5), code)) {
+      Serial.println("rate must be 2.4, 4.8, 9.6 or 19.2");
+    } else if (radio.setAirRate(code)) {
+      Serial.printf("air rate set and saved. Set EVERY other board to the same rate.\n");
+      node->sendStatus();
+      printInfo();
+    } else {
+      Serial.println("could not set the air rate (config read-back failed); old rate kept");
+    }
+  } else if (line.startsWith("bench tx")) {
+    // bench tx <n> [bytes] [gap_ms]
+    char buf[64];
+    line.toCharArray(buf, sizeof(buf));
+    unsigned n = 100, bytes = 200, gap = 0;
+    sscanf(buf, "bench tx %u %u %u", &n, &bytes, &gap);
+    if (n < 1 || n > kBenchMaxSeq || bytes < mesh::kFrameOverhead + 9 || bytes > mesh::kMaxFrame) {
+      Serial.printf("bench tx <1-%u> [22-200 bytes] [gap ms]\n", kBenchMaxSeq);
+    } else {
+      benchTx = BenchTx{};
+      benchTx.active = true;
+      benchTx.total = n;
+      benchTx.frameLen = bytes;
+      benchTx.gapMs = gap;
+      benchTx.startMs = now;
+      radio.resetTxTiming();
+      Serial.printf("[BENCH TX] sending %u frames of %u bytes...\n", n, bytes);
+    }
+  } else if (line == "bench rx") {
+    benchRx = BenchRx{};
+    Serial.println("[BENCH RX] counters cleared; waiting for bench frames");
+  } else if (line == "bench report") {
+    benchReport();
   } else if (line == "log on" || line == "log off") {
     logFrames = line == "log on";
     Serial.printf("frame log %s\n", logFrames ? "on" : "off");
@@ -227,6 +388,7 @@ void loop() {
   int8_t rssi = 0;
   if (radio.poll(buf, n, rssi)) node->onRadioPacket(buf, n, rssi, millis());
   node->tick(millis());
+  benchStep(millis());
   switch (phone.poll(*node, millis())) {
     case BlePhone::Event::Connected: Serial.println("[BLE]  phone connected"); break;
     case BlePhone::Event::Disconnected: Serial.println("[BLE]  phone disconnected"); break;
