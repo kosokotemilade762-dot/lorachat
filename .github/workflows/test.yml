@@ -50,6 +50,10 @@ jobs:
           # Same layout as the Phase 3 hardware test: 3 boards in a line.
           ./build/sim/lorachat_sim --radio e220 --nodes 3 --topology line --minutes 10 \
             --room-every 60 --dm-every 120 --min-room 0.75 --min-dm-ack 0.90
+          # Fix 5: two boards alone work directly, with zero relays and no
+          # random loss: every message delivered, no relay ever queued.
+          ./build/sim/lorachat_sim --nodes 2 --area 300 --loss 0 --minutes 30 \
+            --min-room 1 --min-dm 1 --min-dm-ack 1 --max-relays 0
           # Fix 2, dense crowds (RAK3172, DECISIONS #72): 20 and 50 people in a
           # 1.5 km square, 600 m radio range, a room message every 5 min and a
           # DM every 10 min each. No broadcast storm (transmissions per frame),
