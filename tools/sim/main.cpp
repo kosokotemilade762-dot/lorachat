@@ -867,6 +867,7 @@ struct Results {
   double txPerMsg = 0;   // transmissions per originated frame (storm check)
   double busyPct = 0;    // the busiest node: share of time the channel it hears is busy
   uint32_t crossDropped = 0, crossRelayed = 0, announces = 0;
+  uint32_t crossShown = 0;  // messages that reached a phone of another group (must be 0)
 };
 
 Results runOnce(const Options& opt) {
@@ -983,9 +984,11 @@ Results runOnce(const Options& opt) {
       // Everyone else in the sender's group should get it.
       roomExpected += std::count(w.groupOf.begin(), w.groupOf.end(), w.groupOf[s.from]) - 1;
       roomGot += s.gotBy.size();
+      for (int to : s.gotBy) res.crossShown += w.groupOf[to] != w.groupOf[s.from] ? 1 : 0;
       for (const auto& l : s.latency) roomLat.push_back(l.second);
     } else if (s.type == static_cast<uint8_t>(FrameType::Dm)) {
       res.dms++;
+      for (int to : s.gotBy) res.crossShown += w.groupOf[to] != w.groupOf[s.from] ? 1 : 0;
       if (s.gotBy.count(s.dmTo) != 0) {
         dmGot++;
         dmLat.push_back(s.latency.at(s.dmTo));
@@ -1112,9 +1115,9 @@ void report(const Options& o, const Results& r, const char* label) {
               "%u skipped (no one else around), %u evicted\n",
               r.txPerMsg, r.sum.relayQueued, r.sum.relayRateDrops, r.sum.relayAlone, r.sum.evicted);
   if (o.groups > 1) {
-    std::printf("  groups        : %u other-group room messages dropped by the app (never shown), "
-                "%u frames relayed for another group\n",
-                r.crossDropped, r.crossRelayed);
+    std::printf("  groups        : %u other-group room messages dropped by the app, %u shown to "
+                "another group, %u frames relayed for another group\n",
+                r.crossDropped, r.crossShown, r.crossRelayed);
   }
   std::printf("  losses        : %u collisions, %u random link losses, %u relays dropped (queue full), %u sends refused\n",
               r.collisions, r.lost, r.sum.queueDrops, r.sum.queueFull);
@@ -1192,6 +1195,10 @@ int main(int argc, char** argv) {
   }
   if (opt.maxRelays >= 0 && r.sum.relayQueued > static_cast<uint32_t>(opt.maxRelays)) {
     std::printf("FAIL: %u relays queued > %d\n", r.sum.relayQueued, opt.maxRelays);
+    ok = false;
+  }
+  if (r.crossShown > 0) {
+    std::printf("FAIL: %u messages reached a phone in another group\n", r.crossShown);
     ok = false;
   }
   if (opt.groups > 1 && r.crossRelayed == 0) {

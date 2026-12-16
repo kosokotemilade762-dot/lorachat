@@ -290,6 +290,98 @@ void main() {
     },
   );
 
+  test(
+    'crosstalk (fix 7): other groups and forged frames are never shown',
+    () async {
+      Frame roomFrame(int tag, Uint8List ct, int id) => Frame(
+        type: FrameType.roomMsg,
+        ttl: 2,
+        src: 0x0BAD,
+        dst: 0xFFFF,
+        msgId: id,
+        payload: RoomMsgPayload(
+          roomTag: tag,
+          nonce: Uint8List(nonceLength),
+          ciphertext: ct,
+        ).encode(),
+      );
+      // A properly sealed message of a group this phone never joined (#crew).
+      final crewKey = await MeshCrypto.roomKey('#crew', 'backstage');
+      final inner = InnerPlaintext(
+        sender: 0x01020304,
+        sentAt: 0,
+        text: 'other group secret',
+      ).encode();
+      final crewTag = MeshCrypto.roomTag(crewKey);
+      final ad = roomFrame(
+        crewTag,
+        Uint8List(inner.length + macTagLength),
+        2,
+      ).associatedData();
+      final sealed = await MeshCrypto.seal(
+        crewKey,
+        Uint8List(nonceLength),
+        inner,
+        ad,
+      );
+      final otherGroup = roomFrame(crewTag, sealed, 2);
+
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        final convsBefore = h.store.allConversations.length;
+        final meshTag = h.store.conversation(ChatService.meshRoomId)!.roomTag!;
+        // #mesh's room tag, but the ciphertext fails authentication.
+        final forged = roomFrame(
+          meshTag,
+          Uint8List(60)..fillRange(0, 60, 7),
+          1,
+        );
+        final eventsBefore = h.events.length;
+        h.link.hearFrame(forged);
+        h.link.hearFrame(otherGroup);
+        fake.elapse(const Duration(milliseconds: 500));
+        expect(h.store.allConversations.length, convsBefore);
+        final shown = h.store.allConversations.expand((c) => c.messages);
+        expect(shown.where((m) => m.text == 'other group secret'), isEmpty);
+        // Nothing from the other group's sender, and no event about either.
+        expect(shown.where((m) => m.senderUserId == 0x01020304), isEmpty);
+        expect(h.events.length, eventsBefore);
+
+        // Control: the same path does deliver a real #mesh message.
+        final meshKey = h.keys.room(MeshCrypto.meshRoomName)!;
+        final meshInner = InnerPlaintext(
+          sender: 0x01020304,
+          sentAt: 0,
+          text: 'same group',
+        ).encode();
+        Uint8List? meshCt;
+        MeshCrypto.seal(
+          meshKey,
+          Uint8List(nonceLength),
+          meshInner,
+          roomFrame(
+            meshTag,
+            Uint8List(meshInner.length + macTagLength),
+            3,
+          ).associatedData(),
+        ).then((v) => meshCt = v);
+        fake.flushMicrotasks();
+        fake.elapse(const Duration(milliseconds: 10));
+        h.link.hearFrame(roomFrame(meshTag, meshCt!, 3));
+        fake.elapse(const Duration(milliseconds: 500));
+        expect(
+          h.store.allConversations
+              .expand((c) => c.messages)
+              .where((m) => m.text == 'same group'),
+          hasLength(1),
+        );
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    },
+  );
+
   test('room name rules and leaving a room', () {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity);
