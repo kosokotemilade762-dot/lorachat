@@ -147,12 +147,19 @@ class ChatService {
   /// left "on air" (PROTOCOL.md §5.11).
   static const roomAckWaits = [Duration(seconds: 15), Duration(seconds: 30)];
 
-  /// A receiver ACKs a room text after a random wait in this window ...
+  /// Only phones that heard a room text straight from the sender's board (no
+  /// relay) ACK it, with TTL 0, after a random wait in this window ...
   static const roomAckMinDelay = Duration(seconds: 1);
-  static const roomAckMaxDelay = Duration(seconds: 6);
+  static const roomAckMaxDelay = Duration(seconds: 3);
 
-  /// ... unless it has already heard this many ROOM_ACKs for it from others.
+  /// ... unless they already heard this many ROOM_ACKs for it ...
   static const roomAckEnough = 2;
+
+  /// ... and in a crowd only some of them: each ACKs with probability
+  /// min(1, this / boards heard directly in the last 10 min). Simulator
+  /// sweep: DECISIONS #76.
+  static const roomAckTarget = 6;
+  static const directWindow = Duration(minutes: 10);
 
   /// A failed DM is sent again when its recipient announces within this time.
   static const resendFailedWithin = Duration(hours: 1);
@@ -177,6 +184,9 @@ class ChatService {
 
   /// Our pending ROOM_ACKs (random delay running), by "src:msgId".
   final Map<String, Timer> _roomAckTimers = {};
+
+  /// Boards heard with no relay (frame TTL not spent), node id -> when.
+  final Map<int, DateTime> _directHeard = {};
 
   /// Failed DMs already re-sent once when their recipient announced.
   final Set<int> _autoResent = {};
@@ -996,6 +1006,7 @@ class ChatService {
     } on FrameFormatException {
       return;
     }
+    if (!isPeerReplay && f.ttl >= ttl) _directHeard[f.src] = link.now();
     // DMs and image offers skip this check: a retry reuses the msg_id, and
     // we must ACK it again in case our first ACK was lost (_onDm has its own
     // dedupe).
@@ -1105,11 +1116,21 @@ class ChatService {
 
   static String _ackKey(int src, int msgId) => '$src:$msgId';
 
-  /// We showed a room text: ACK it after a random 1–6 s, unless two others
-  /// did first (PROTOCOL.md §5.11).
+  /// Boards heard directly in the last 10 minutes (at least 1).
+  int _directNeighbours() {
+    final since = link.now().subtract(directWindow);
+    _directHeard.removeWhere((_, at) => at.isBefore(since));
+    return _directHeard.isEmpty ? 1 : _directHeard.length;
+  }
+
+  /// We showed a room text: if it came straight from the sender's board, ACK
+  /// it after a random 1–3 s unless two others did first; in a crowd only
+  /// some phones try (PROTOCOL.md §5.11).
   void _scheduleRoomAck(Conversation conv, Frame f) {
     final key = _ackKey(f.src, f.msgId);
     if (_roomAckTimers.containsKey(key)) return;
+    if (f.ttl < ttl) return; // relayed: our ACK couldn't reach the sender
+    if (_rng.nextDouble() * _directNeighbours() >= roomAckTarget) return;
     final spanMs =
         roomAckMaxDelay.inMilliseconds - roomAckMinDelay.inMilliseconds;
     final wait =
@@ -1124,7 +1145,7 @@ class ChatService {
         BleSend(
           type: FrameType.roomAck,
           dst: broadcastId,
-          ttl: ttl,
+          ttl: 0, // one hop back to the sender's board; never relayed
           msgId: _rng.nextInt(0xFFFFFFFF) + 1,
           payload: RoomAckPayload(
             roomTag: conv.roomTag!,

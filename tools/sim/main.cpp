@@ -70,6 +70,9 @@ struct Options {
   int lbt = 1;  // listen-before-talk: E220 LBT (DECISIONS #53), RAK3172 AT+CAD=1 (#72)
   int groups = 1;             // phones split into this many groups
   bool announce = true;       // phones send ANNOUNCE
+  bool roomAcks = true;       // phones ACK room texts and retry them (PROTOCOL §5.11)
+  int roomAckTarget = 6;      // expected ACKers: each ACKs with p = min(1, target / direct neighbours)
+  int roomAckHops = 0;        // only receivers this many relays away ACK (0 = direct only)
   double maxTxPerMsg = 0;     // fail if transmissions per originated frame exceed (0 = off)
   double maxBusy = 0;         // fail if the busiest node hears the channel busy more (%)
   int maxRelays = -1;         // fail if more relays were queued (-1 = off)
@@ -145,6 +148,14 @@ struct SentMsg {
 
 struct SimPhone;
 
+// When a phone ACKs a room text (PROTOCOL.md §5.11): nearer receivers first,
+// so their ACKs (heard by the farther ones) stop the rest. 0 hops: 1-3 s,
+// 1 hop: 2.5-4.5 s, 2 or more: 4-6 s.
+inline uint32_t roomAckDelayMs(int hops, std::mt19937& rng) {
+  std::uniform_int_distribution<uint32_t> spread(0, 2000);
+  return 1000 + 1500 * static_cast<uint32_t>(std::min(hops, 2)) + spread(rng);
+}
+
 // One thumbnail, from offer to done (for the report).
 struct ImgRecord {
   int from, to;
@@ -187,6 +198,7 @@ struct World {
   uint32_t crossDropped = 0;   // other groups' room messages the app dropped
   uint32_t crossRelayed = 0;   // frames relayed for another group
   uint32_t announces = 0;
+  uint32_t roomAcksSent = 0, roomAcksSkipped = 0, roomRetries = 0;
   uint32_t collisions = 0;
   uint32_t lost = 0;
 
@@ -307,6 +319,39 @@ struct SimPhone : PhoneLink {
   std::set<uint16_t> peersHeard;  // nodes whose ANNOUNCE we got
   uint32_t nextAnnounceAt = 0;
   std::mt19937 annRand;  // own generator: announces don't disturb other traffic
+  std::mt19937 ackRand;  // own generator for room ACKs and room retries
+
+  // ---- room ACKs (PROTOCOL.md §5.11): ACK after 1-6 s unless 2 were heard;
+  // the sender re-sends after 15 s and 30 s without an ACK.
+  struct AckTimer {
+    uint16_t src;
+    uint32_t msgId;
+    uint32_t at;
+    int hops;  // relays the text took (our TTL setting - TTL left): the ACK's TTL
+  };
+  std::vector<AckTimer> ackTimers;
+  std::map<std::pair<uint16_t, uint32_t>, std::set<uint16_t>> ackersHeard;
+  struct RoomPending {
+    uint32_t msgId;
+    int attempts;
+    uint32_t retryAt;
+  };
+  std::vector<RoomPending> roomPending;
+  std::map<uint16_t, uint32_t> directHeard;  // nodes heard with no relay -> when (10 min window)
+
+  int directNeighbours() {
+    int n = 0;
+    for (auto it = directHeard.begin(); it != directHeard.end();) {
+      if (world->now - it->second > 600000) {
+        it = directHeard.erase(it);
+      } else {
+        n++;
+        ++it;
+      }
+    }
+    return n;
+  }
+  static constexpr uint32_t kRoomWaits[] = {15000, 30000};
 
   // ---- images (the app's ImageTransfers, PROTOCOL.md §3.8.5)
   struct OutImg {
@@ -342,18 +387,20 @@ struct SimPhone : PhoneLink {
   static constexpr uint32_t kCacheMs = 600000;
   static constexpr uint32_t kWaits[4] = {8000, 20000, 45000, 45000};
 
-  SimPhone(World* w, int i) : world(w), index(i), annRand(w->opt.seed * 7727 + i) {
+  SimPhone(World* w, int i)
+      : world(w), index(i), annRand(w->opt.seed * 7727 + i), ackRand(w->opt.seed * 6151 + i) {
     // Phones announce when they connect: spread over the first 10 s.
     nextAnnounceAt = annRand() % 10000;
   }
   bool connected() const override { return true; }
 
-  void send(uint8_t type, uint16_t dst, uint32_t msgId, const std::vector<uint8_t>& payload) {
+  void send(uint8_t type, uint16_t dst, uint32_t msgId, const std::vector<uint8_t>& payload,
+            int ttl = -1) {
     BleMsg m;
     m.kind = BleKind::Send;
     m.type = type;
     m.dst = dst;
-    m.ttl = static_cast<uint8_t>(world->opt.ttl);
+    m.ttl = static_cast<uint8_t>(ttl < 0 ? world->opt.ttl : ttl);
     m.msgId = msgId;
     std::memcpy(m.data, payload.data(), payload.size());
     m.dataLen = static_cast<uint8_t>(payload.size());
@@ -471,6 +518,7 @@ struct SimPhone : PhoneLink {
     if (decodeFrame(m.data, m.dataLen, f) != FrameError::Ok) return;
     auto it = world->sent.find(f.msgId);
     const auto type = static_cast<FrameType>(f.type);
+    if (f.ttl >= world->opt.ttl) directHeard[f.src] = world->now;
     const int fromIdx = world->indexOf(f.src);
     if (type == FrameType::ImgOffer && f.dst == world->ids[index]) {
       // Sim stand-in for the encrypted offer: img_id and chunk count in clear.
@@ -547,9 +595,35 @@ struct SimPhone : PhoneLink {
       world->crossDropped++;  // wrong room tag: never shown (fix 7)
       return;
     }
+    if (type == FrameType::RoomAck && f.len == 16) {
+      if ((f.payload[0] << 8 | f.payload[1]) != world->groupOf[index] + 1) return;  // MAC fails
+      const uint16_t ackedSrc = static_cast<uint16_t>(f.payload[2] << 8 | f.payload[3]);
+      const uint32_t acked = static_cast<uint32_t>(f.payload[4]) << 24 |
+                             static_cast<uint32_t>(f.payload[5]) << 16 |
+                             static_cast<uint32_t>(f.payload[6]) << 8 | f.payload[7];
+      ackersHeard[std::make_pair(ackedSrc, acked)].insert(f.src);
+      if (ackedSrc == world->ids[index]) {
+        auto s = world->sent.find(acked);
+        if (s != world->sent.end() && s->second.from == index) s->second.acked = true;
+        roomPending.erase(std::remove_if(roomPending.begin(), roomPending.end(),
+                                         [&](const RoomPending& r) { return r.msgId == acked; }),
+                          roomPending.end());
+      }
+      return;
+    }
     if (type == FrameType::RoomMsg && it != world->sent.end()) {
       if (it->second.gotBy.insert(index).second) {
         it->second.latency[index] = world->now - it->second.sentAt;
+      }
+      // Every copy the board passes on (first or retry) gets an ACK timer.
+      const int hops = std::max(0, world->opt.ttl - static_cast<int>(f.ttl));
+      const int near = std::max(1, directNeighbours());
+      std::uniform_real_distribution<double> coin(0, 1);
+      const bool chosen = coin(ackRand) * near < world->opt.roomAckTarget;
+      if (world->opt.roomAcks && hops <= world->opt.roomAckHops && chosen &&
+          std::none_of(ackTimers.begin(), ackTimers.end(),
+                       [&](const AckTimer& t) { return t.src == f.src && t.msgId == f.msgId; })) {
+        ackTimers.push_back(AckTimer{f.src, f.msgId, world->now + roomAckDelayMs(hops, ackRand), hops});
       }
     } else if (type == FrameType::Dm && f.dst == world->ids[index]) {
       if (it != world->sent.end() && it->second.gotBy.insert(index).second) {
@@ -587,6 +661,64 @@ struct SimPhone : PhoneLink {
     payload[0] = static_cast<uint8_t>(tag >> 8);
     payload[1] = static_cast<uint8_t>(tag);
     send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, id, payload);
+    if (world->opt.roomAcks) roomPending.push_back(RoomPending{id, 0, world->now + kRoomWaits[0]});
+  }
+
+  // Same msg_id, fresh nonce: new bytes, same length as before is not needed.
+  void resendRoom(uint32_t id) {
+    std::uniform_int_distribution<int> text(10, 100);
+    std::vector<uint8_t> payload(2 + 12 + 8 + text(ackRand) + 16);
+    for (auto& b : payload) b = static_cast<uint8_t>(ackRand());
+    const int tag = world->groupOf[index] + 1;
+    payload[0] = static_cast<uint8_t>(tag >> 8);
+    payload[1] = static_cast<uint8_t>(tag);
+    world->roomRetries++;
+    send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, id, payload);
+  }
+
+  void roomAcksDue() {
+    for (auto t = ackTimers.begin(); t != ackTimers.end();) {
+      if (world->now < t->at) {
+        ++t;
+        continue;
+      }
+      const auto key = std::make_pair(t->src, t->msgId);
+      auto heard = ackersHeard.find(key);
+      if (heard != ackersHeard.end() && heard->second.size() >= 2) {
+        world->roomAcksSkipped++;
+      } else {
+        std::vector<uint8_t> ack(16);
+        for (auto& b : ack) b = static_cast<uint8_t>(ackRand());  // mac
+        const int tag = world->groupOf[index] + 1;
+        ack[0] = static_cast<uint8_t>(tag >> 8);
+        ack[1] = static_cast<uint8_t>(tag);
+        ack[2] = t->src >> 8;
+        ack[3] = t->src & 0xFF;
+        ack[4] = t->msgId >> 24;
+        ack[5] = (t->msgId >> 16) & 0xFF;
+        ack[6] = (t->msgId >> 8) & 0xFF;
+        ack[7] = t->msgId & 0xFF;
+        world->roomAcksSent++;
+        send(static_cast<uint8_t>(FrameType::RoomAck), kBroadcastId,
+             world->nodes[index]->randomMsgId(), ack, t->hops);
+      }
+      t = ackTimers.erase(t);
+    }
+    for (auto r = roomPending.begin(); r != roomPending.end();) {
+      if (world->now < r->retryAt) {
+        ++r;
+        continue;
+      }
+      resendRoom(r->msgId);
+      r->attempts++;
+      if (r->attempts >= 2) {
+        r = roomPending.erase(r);  // stays "on air"
+      } else {
+        r->retryAt = world->now + kRoomWaits[r->attempts];
+        ++r;
+      }
+    }
+    if (ackersHeard.size() > 2048) ackersHeard.clear();
   }
 
   void announceIfDue() {
@@ -638,6 +770,7 @@ struct SimPhone : PhoneLink {
 
   void tick() {
     announceIfDue();
+    roomAcksDue();
     for (Pending& p : pending) {
       if (world->now < p.retryAt) continue;
       if (p.attempts >= 4) {
@@ -754,6 +887,7 @@ void usage() {
       "  --radio rak|e220   (rak)      RAK3172 LoRa presets, or the E220\n"
       "  --lbt / --no-lbt              listen-before-talk (default on: E220 LBT, RAK CAD)\n"
       "  --no-announce                 phones don't ANNOUNCE\n"
+      "  --no-room-acks                no ROOM_ACKs or room retries (fix 4)\n"
       "  --groups G         (1)        split phones into G groups (fix 7)\n"
       "  crowd checks (exit 1): --max-tx-per-msg F  --max-busy PCT  --max-relays N  --min-dm F\n"
       "  images (DECISIONS #67):\n"
@@ -786,6 +920,8 @@ bool parse(int argc, char** argv, Options& o) {
       o.lbt = 0;
     } else if (a == "--no-announce") {
       o.announce = false;
+    } else if (a == "--no-room-acks") {
+      o.roomAcks = false;
     } else if (a == "--radio" && i + 1 < argc) {
       o.radio = argv[++i];
       if (o.radio != "rak" && o.radio != "e220") return false;
@@ -811,6 +947,8 @@ bool parse(int argc, char** argv, Options& o) {
       else if (a == "--room-every") o.roomEverySec = v;
       else if (a == "--dm-every") o.dmEverySec = v;
       else if (a == "--ttl") o.ttl = static_cast<int>(v);
+      else if (a == "--room-ack-hops") o.roomAckHops = static_cast<int>(v);
+      else if (a == "--room-ack-target") o.roomAckTarget = static_cast<int>(v);
       else if (a == "--loss") o.linkLoss = v;
       else if (a == "--seed") o.seed = static_cast<uint32_t>(v);
       else if (a == "--min-room") o.minRoom = v;
@@ -868,6 +1006,8 @@ struct Results {
   double busyPct = 0;    // the busiest node: share of time the channel it hears is busy
   uint32_t crossDropped = 0, crossRelayed = 0, announces = 0;
   uint32_t crossShown = 0;  // messages that reached a phone of another group (must be 0)
+  uint32_t roomAcksSent = 0, roomAcksSkipped = 0, roomRetries = 0;
+  double roomAckedRate = 0;  // room texts (that reached anyone) whose sender heard an ACK
 };
 
 Results runOnce(const Options& opt) {
@@ -974,7 +1114,7 @@ Results runOnce(const Options& opt) {
   }
 
   // ---------------------------------------------------------------- results
-  uint64_t roomExpected = 0, roomGot = 0;
+  uint64_t roomExpected = 0, roomGot = 0, roomReached = 0, roomAcked = 0;
   uint32_t dmGot = 0, dmAcked = 0;
   std::vector<uint32_t> roomLat, dmLat, imgLat;
   for (const auto& kv : w.sent) {
@@ -984,6 +1124,10 @@ Results runOnce(const Options& opt) {
       // Everyone else in the sender's group should get it.
       roomExpected += std::count(w.groupOf.begin(), w.groupOf.end(), w.groupOf[s.from]) - 1;
       roomGot += s.gotBy.size();
+      if (!s.gotBy.empty()) {
+        roomReached++;
+        roomAcked += s.acked ? 1 : 0;
+      }
       for (int to : s.gotBy) res.crossShown += w.groupOf[to] != w.groupOf[s.from] ? 1 : 0;
       for (const auto& l : s.latency) roomLat.push_back(l.second);
     } else if (s.type == static_cast<uint8_t>(FrameType::Dm)) {
@@ -1036,6 +1180,9 @@ Results runOnce(const Options& opt) {
   res.crossDropped = w.crossDropped;
   res.crossRelayed = w.crossRelayed;
   res.announces = w.announces;
+  res.roomAcksSent = w.roomAcksSent;
+  res.roomAcksSkipped = w.roomAcksSkipped;
+  res.roomRetries = w.roomRetries;
   int degreeSum = 0;
   for (const auto& nb : w.neighbours) degreeSum += static_cast<int>(nb.size());
   auto avg = [](const std::vector<uint32_t>& v) {
@@ -1046,6 +1193,7 @@ Results runOnce(const Options& opt) {
   };
   res.degree = static_cast<double>(degreeSum) / n;
   res.roomRate = roomExpected ? static_cast<double>(roomGot) / roomExpected : 1;
+  res.roomAckedRate = roomReached ? static_cast<double>(roomAcked) / roomReached : 1;
   res.dmRate = res.dms ? static_cast<double>(dmGot) / res.dms : 1;
   res.ackRate = res.dms ? static_cast<double>(dmAcked) / res.dms : 1;
   res.roomAvg = avg(roomLat);
@@ -1099,6 +1247,11 @@ void report(const Options& o, const Results& r, const char* label) {
                 "offer-to-image avg %.1f s, p95 %.1f s, %.1f requests each\n",
                 r.imgs, o.imgBytes, 100.0 * r.imgOfferArrived / r.imgs,
                 100.0 * r.imgComplete / r.imgs, r.imgGaveUp, r.imgAvg, r.imgP95, r.imgRequests);
+  }
+  if (o.roomAcks) {
+    std::printf("  room ACKs     : %u sent, %u skipped (2 already heard), %u room retries; "
+                "%.1f%% of room texts that arrived were ACKed back to the sender\n",
+                r.roomAcksSent, r.roomAcksSkipped, r.roomRetries, 100 * r.roomAckedRate);
   }
   std::printf("  airtime       : %.1f%% of the time on air per node (avg), busiest node %.1f%%%s\n",
               r.airtimePct, r.busiestPct,

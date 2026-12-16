@@ -264,8 +264,9 @@ apps hear it too and hold back their own ACK (§5.11).
 | 8 | 8 | `mac` = the first 8 bytes of HMAC-SHA256(room_key, `"room-ack"` ‖ acked_src ‖ acked_msg_id) |
 
 Invalid unless the payload is exactly 16 bytes. The ACKer is the frame's own `src` node: the
-sender counts distinct ones ("heard by 3"). Boards relay it like any frame (priority ACK,
-§6.4).
+sender counts distinct ones ("heard by 3"). Apps send it with **TTL 0**, so it goes one hop
+(the ACKer heard the message straight from the sender's board, §5.11) and is never relayed;
+a board that gets one with a higher TTL relays it like any frame (priority ACK, §6.4).
 
 ### 3.7 Associated data (AD) for encryption
 
@@ -611,9 +612,18 @@ App-side states of an outgoing message:
 | failed | DM only: no ACK after the last retry, or the board refused the first send |
 
 Room text messages (not reactions, locations or SOS, which repeat on their own):
-- Each receiver that shows the message waits a random **1–6 s**, then sends one ROOM_ACK,
-  unless it has already heard **2** valid ROOM_ACKs for the same (`acked_src`, `acked_msg_id`)
-  from other nodes. A copy that arrives again (a retry) is ACKed the same way.
+- Only a receiver that heard the message **straight from the sender's board** ACKs: the
+  frame's TTL is still the app's own TTL setting (default 3), i.e. no relay spent any. Its
+  ROOM_ACK has **TTL 0**. A relayed copy is shown but not ACKed (the ACK couldn't reach the
+  sender in one hop, and multi-hop ACKs from a whole room swamp the channel; DECISIONS #76).
+- In a crowd only some direct receivers try: each ACKs with probability
+  **min(1, 6 / N)**, where N = distinct boards whose frames it heard with no relay in the last
+  10 minutes.
+- A receiver that tries waits a random **1–3 s**, then sends one ROOM_ACK, unless it has
+  already heard **2** valid ROOM_ACKs for the same (`acked_src`, `acked_msg_id`) from other
+  nodes. A copy that arrives again (a retry) is ACKed the same way.
+- So "heard by N" means N people **next to you** got it; people further away get it through
+  relays without telling you.
 - The sender retries with the same `msg_id`, the same `sent_at` and a fresh nonce after **15 s**
   and **30 s** without a ROOM_ACK, then stops. A room message with no ACK stays "on air"; it
   never becomes "failed" (maybe nobody else is in the room).

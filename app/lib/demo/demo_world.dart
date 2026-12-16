@@ -357,7 +357,7 @@ class DemoWorld {
               delay: Duration(milliseconds: 1500 + _rng.nextInt(3500)),
               frame: Frame(
                 type: FrameType.roomAck,
-                ttl: _rng.nextInt(3),
+                ttl: 0, // room ACKs go one hop (PROTOCOL.md §5.11)
                 src: a.nodeId,
                 dst: broadcastId,
                 msgId: randomMsgId(),

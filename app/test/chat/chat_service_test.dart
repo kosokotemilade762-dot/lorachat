@@ -328,7 +328,13 @@ void main() {
 
   group('room ACKs (PROTOCOL.md §5.11)', () {
     /// A #mesh text from Ada's board, sealed with the #mesh key.
-    Frame meshText(Harness h, FakeAsync fake, int msgId, {int nonceByte = 1}) {
+    Frame meshText(
+      Harness h,
+      FakeAsync fake,
+      int msgId, {
+      int nonceByte = 1,
+      int ttl = 3, // straight from Ada's board (the app's TTL is 3)
+    }) {
       final ada = h.peerNamed('Ada');
       final key = h.keys.room(MeshCrypto.meshRoomName)!;
       final tag = h.store.conversation(ChatService.meshRoomId)!.roomTag!;
@@ -340,7 +346,7 @@ void main() {
       final nonce = Uint8List(nonceLength)..fillRange(0, 12, nonceByte);
       Frame shell(Uint8List ct) => Frame(
         type: FrameType.roomMsg,
-        ttl: 2,
+        ttl: ttl,
         src: ada.nodeId,
         dst: broadcastId,
         msgId: msgId,
@@ -421,6 +427,52 @@ void main() {
         });
       },
     );
+
+    test('a relayed room text is shown but not ACKed (the ACK has TTL 0)', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        h.link.hearFrame(meshText(h, fake, 0x51000009, ttl: 2));
+        fake.elapse(const Duration(seconds: 10));
+        expect(acksSent(h), isEmpty);
+        expect(
+          h.store
+              .conversation(ChatService.meshRoomId)!
+              .messages
+              .where((m) => m.msgId == 0x51000009),
+          hasLength(1),
+        );
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    });
+
+    test('in a crowd only about 6 of N direct neighbours ACK', () {
+      // 60 boards heard directly: p = 6/60, so over 200 texts about 20 ACKs.
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        for (var i = 0; i < 60; i++) {
+          h.link.hearFrame(
+            Frame(
+              type: FrameType.ping,
+              ttl: 3,
+              src: 0x3000 + i,
+              dst: broadcastId,
+              msgId: 0x0E000000 + i,
+              payload: Uint8List(0),
+            ),
+          );
+        }
+        for (var i = 0; i < 200; i++) {
+          h.link.hearFrame(meshText(h, fake, 0x52000000 + i));
+        }
+        fake.elapse(const Duration(seconds: 10));
+        expect(acksSent(h).length, inInclusiveRange(5, 45));
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    });
 
     test('two ACKs from others heard first: no ACK of our own', () {
       fakeAsync((fake) {

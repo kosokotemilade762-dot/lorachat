@@ -70,12 +70,12 @@ jobs:
           # 1.5 km square, 600 m radio range, a room message every 5 min and a
           # DM every 10 min each. No broadcast storm (transmissions per frame),
           # airtime under budget (the busiest node hears the channel busy at
-          # most 50% of the time), and >= 90% delivery.
+          # most 55% of the time, room ACKs included: DECISIONS #76), and >= 90% delivery.
           for seed in 1 2; do
             for n in 20 50; do
               ./build/sim/lorachat_sim --nodes $n --area 1500 --range 600 --minutes 20 \
                 --room-every 300 --dm-every 600 --seed $seed \
-                --min-room 0.90 --min-dm 0.95 --min-dm-ack 0.95 --max-tx-per-msg 15 --max-busy 50
+                --min-room 0.90 --min-dm 0.95 --min-dm-ack 0.95 --max-tx-per-msg 15 --max-busy 55
             done
           done
           # Thumbnails (DECISIONS #67): 20 nodes, one 900-byte thumbnail every
