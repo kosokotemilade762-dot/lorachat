@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
+import '../../chat/room_invite.dart';
 import '../../crypto/verify_code.dart';
 import '../../link/switchable_node_link.dart';
 import '../../link/node_link.dart';
@@ -15,6 +16,7 @@ import '../../theme/app_sizes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/screen_header.dart';
+import 'thread_screen.dart';
 
 /// Scans a friend's verification QR code. With [expectUserId] the code must
 /// belong to that contact (opened from their contact screen).
@@ -73,6 +75,11 @@ class _ScanScreenState extends State<ScanScreen> {
     _lastCode = code;
     final service = context.read<ChatService>();
     final store = context.read<ChatStore>();
+    final invite = RoomInvite.decode(code);
+    if (invite != null && widget.expectUserId == null) {
+      _joinInvite(service, invite);
+      return;
+    }
     final outcome = service.verifyScanned(
       code,
       expectUserId: widget.expectUserId,
@@ -109,6 +116,17 @@ class _ScanScreenState extends State<ScanScreen> {
       case VerifyOutcome.notACode:
         _show("That QR code isn't a LoRaChat code.");
     }
+  }
+
+  /// A room invite (PROTOCOL.md §5.12): join and open the room.
+  Future<void> _joinInvite(ChatService service, RoomInvite invite) async {
+    final nav = Navigator.of(context);
+    final id = await service.joinInvite(invite);
+    if (!mounted) return;
+    AppHaptics.delivered();
+    nav.pushReplacement(
+      MaterialPageRoute<void>(builder: (_) => ThreadScreen(conversationId: id)),
+    );
   }
 
   void _show(String problem) => setState(() => _problem = problem);

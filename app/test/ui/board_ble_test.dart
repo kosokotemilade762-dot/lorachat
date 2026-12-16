@@ -76,7 +76,15 @@ void main() {
     await settle(tester);
 
     // Radio test: ping, and every demo board in range answers.
-    // Below the air-rate card: scroll the board page until it's built.
+    // It's folded under "Advanced" (fix 1), below the air-rate card.
+    expect(find.textContaining('Radio test'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Advanced'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Advanced'));
+    await settle(tester);
     await tester.scrollUntilVisible(
       find.textContaining('Radio test'),
       200,

@@ -19,7 +19,7 @@ Future<void> settle(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'onboard, pair a demo board, open #mesh, send, see it transmitted',
+    'fix 1: random nickname, Find my board, tap the board, #mesh opens, send (3 taps)',
     (tester) async {
       // Argon2 needs real async: warm its memo (and build the demo world) in real
       // time, then create the services on the test's fake clock so their events and
@@ -45,42 +45,25 @@ void main() {
       await tester.pumpWidget(buildApp(services));
       await tester.pump();
 
-      // First run: nickname.
-      expect(find.text('What should people call you?'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Zoë');
-      await tester.pump();
-      await tester.tap(find.text('Get on the air'));
-      await settle(tester);
-
-      // No board yet.
-      expect(find.text("Let's find your radio"), findsOneWidget);
-      expect(find.text('No board'), findsOneWidget);
-      await tester.tap(find.text('Pair board'));
-      await settle(tester);
-
-      // Board tab -> scan.
-      await tester.tap(find.text('Pair board'));
+      // First run (fix 1): a random nickname is already there.
+      expect(find.text('Hi! People nearby will see you as'), findsOneWidget);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.controller!.text, isNotEmpty);
+      // Tap 1: find my board (saves the name, scans on the Board tab).
+      await tester.tap(find.text('Find my board'));
+      await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Looking for nearby boards...'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
+      // Tap 2: the board. It connects and #mesh opens by itself.
       await tester.tap(find.text('LoRaChat-1A2B'));
       await tester.pump(const Duration(seconds: 2));
       expect(find.text('Board 1A2B'), findsOneWidget); // status bar
-      await tester.pump(const Duration(seconds: 2)); // announces arrive
-
-      // Chats tab: nothing said yet.
-      await tester.tap(find.text('Chats'));
-      await settle(tester);
-      expect(find.text("Nobody's said anything yet"), findsOneWidget);
-      await tester.tap(find.text('New message'));
-      await settle(tester);
-      expect(find.text('Ada'), findsOneWidget);
-      expect(find.text('Join or create a room'), findsOneWidget);
-      await tester.tap(find.text('#mesh'));
       await settle(tester);
       expect(find.text('Public · anyone nearby can read'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2)); // announces arrive
 
-      // Send (really encrypted with the #mesh key now).
+      // Tap 3: send (really encrypted with the #mesh key now).
       await tester.enterText(find.byType(TextField), 'testing from the pit');
       await tester.pump(); // send button enables on the next frame
       await tester.tap(find.bySemanticsLabel('Send'));

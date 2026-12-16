@@ -17,6 +17,7 @@ import '../protocol/frame.dart';
 import '../protocol/image_payloads.dart';
 import '../protocol/payloads.dart';
 import 'chat_store.dart';
+import 'room_invite.dart';
 import 'models.dart';
 import 'payload_cipher.dart';
 import 'user_id.dart';
@@ -220,6 +221,32 @@ class ChatService {
       return (null, '#mesh is the public room and has no password');
     }
     final key = await MeshCrypto.roomKey(name, password);
+    return (await _joinWithKey(name, key, password.isNotEmpty), null);
+  }
+
+  /// Joins the room in a scanned invite QR code (PROTOCOL.md §5.12, fix 1).
+  /// Returns the conversation id. #mesh just opens.
+  Future<String> joinInvite(RoomInvite invite) async {
+    if (invite.name == MeshCrypto.meshRoomName) return meshRoomId;
+    return _joinWithKey(invite.name, invite.key, invite.protectedRoom);
+  }
+
+  /// An invite QR code for a room you're in, or null (#mesh, or no key).
+  RoomInvite? inviteFor(String conversationId) {
+    final c = store.conversation(conversationId);
+    if (c == null || c.kind != ConversationKind.room || c.id == meshRoomId) {
+      return null;
+    }
+    final key = keys.room(c.title);
+    if (key == null) return null;
+    return RoomInvite(name: c.title, key: key, protectedRoom: c.protectedRoom);
+  }
+
+  Future<String> _joinWithKey(
+    String name,
+    Uint8List key,
+    bool protected,
+  ) async {
     await keys.addRoom(name, key);
     final id = roomId(name);
     final existing = store.conversation(id);
@@ -232,9 +259,9 @@ class ChatService {
       name,
       MeshCrypto.roomTag(key),
       joined: true,
-      protectedRoom: password.isNotEmpty,
+      protectedRoom: protected,
     );
-    return (id, null);
+    return id;
   }
 
   /// Leaves a room: forgets its key and deletes its history. #mesh can't be left.

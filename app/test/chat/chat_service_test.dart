@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_service.dart';
+import 'package:lorachat/chat/room_invite.dart';
 import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
@@ -289,6 +290,36 @@ void main() {
       expect(room.unread, greaterThan(0));
       expect(room.messages.first.senderName, isIn(['Ada', 'Kofi', 'Mia']));
       expect(room.messages.first.text, isIn(DemoWorld.roomLines));
+    });
+  });
+
+  test('room invite QR (fix 1): a scanned invite joins #crew, no password '
+      'typed; #mesh has no invite', () {
+    late String code;
+    fakeAsync((fake) {
+      final a = Harness(fake, world, identity, timings: fastChatter);
+      a.service.joinRoom('crew', DemoWorld.crewPassword);
+      fake.flushMicrotasks();
+      expect(a.service.inviteFor(ChatService.meshRoomId), isNull);
+      code = a.service.inviteFor('room:#crew')!.encode();
+      expect(code, startsWith('lorachat:room1:crew:'));
+      expect(code, endsWith(':1'));
+      a.service.dispose();
+    });
+    fakeAsync((fake) {
+      final b = Harness(fake, world, identity, timings: fastChatter);
+      String? id;
+      b.service.joinInvite(RoomInvite.decode(code)!).then((v) => id = v);
+      fake.flushMicrotasks();
+      expect(id, 'room:#crew');
+      final crew = b.store.conversation('room:#crew')!;
+      expect(crew.protectedRoom, isTrue);
+      expect(crew.joined, isTrue);
+      b.connect(fake);
+      fake.elapse(const Duration(seconds: 120));
+      expect(crew.messages, isNotEmpty); // the demo #crew chatter decrypts
+      b.link.disconnect();
+      b.service.dispose();
     });
   });
 

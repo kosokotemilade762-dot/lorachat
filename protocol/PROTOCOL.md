@@ -643,6 +643,29 @@ Room text messages (not reactions, locations or SOS, which repeat on their own):
 DMs (§5.8) are also retried **at once** when the recipient's ANNOUNCE is heard while the DM
 waits for its ACK, and a DM that failed in the last hour is sent again automatically then.
 
+### 5.12 Room invite QR code (fix 1, DECISIONS #78)
+
+A room's members can show a QR code that lets someone join with one scan, no typing:
+
+```
+lorachat:room1:<name without '#'>:<base64url(room_key), 43 characters, no '=' padding>:<p>
+```
+
+- `name`: the room name as normalized by the app (1–24 of `a–z 0–9 _ -`, §3.2), without `#`.
+- `room_key`: the 32-byte room key (§5.2). The QR carries the **key**, not the password: the
+  app never stores room passwords, and the scanner skips the slow Argon2 step. Anyone who sees
+  the code can read the room, exactly like anyone who knows the password.
+- `p`: `1` if the room has a password, `0` for a room without one.
+- `#mesh` has no invite code (everyone has its key already).
+
+A scanner accepts the code only if it has the `lorachat:room1:` prefix, the name is valid, the
+key decodes to exactly 32 bytes, and `p` is `0` or `1`; whitespace around it is ignored. The
+room tag is computed from the key as usual. Joining a room you already have with a different
+key replaces it (same as typing a different password).
+
+Example: room `#crew`, key bytes 0x00…0x1F, with a password:
+`lorachat:room1:crew:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8:1`
+
 ### 5.9 Image keys and request MACs
 
 Defined in §3.8: `img_key` (HKDF-SHA256 from `dm_key` and the offer's `key_salt`), chunk

@@ -14,6 +14,7 @@ import '../conversation_labels.dart';
 import '../routes.dart';
 import '../widgets/composer.dart';
 import 'share_location_sheet.dart';
+import 'room_invite_sheet.dart';
 import 'thumbnail_sheet.dart';
 import '../widgets/key_change_banner.dart';
 import '../widgets/verified_badge.dart';
@@ -129,6 +130,27 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       ],
                     ),
                   ),
+                  if (isRoom && conv.id != ChatService.meshRoomId)
+                    IconButton(
+                      tooltip: 'Invite with a QR code',
+                      onPressed: () {
+                        final invite = context.read<ChatService>().inviteFor(
+                          conv.id,
+                        );
+                        if (invite != null) {
+                          showRoomInviteSheet(context, invite);
+                        }
+                      },
+                      constraints: const BoxConstraints.tightFor(
+                        width: AppSizes.minTapTarget,
+                        height: AppSizes.minTapTarget,
+                      ),
+                      icon: Icon(
+                        AppIcons.qrCode,
+                        size: AppSizes.icon,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                   if (isRoom && conv.id != ChatService.meshRoomId)
                     IconButton(
                       tooltip: 'Leave room',

@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app.dart';
+import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../link/node_link.dart';
 import '../../notify/message_notifier.dart';
+import '../../settings/app_settings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
@@ -63,8 +65,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _link = context.read<NodeLink>()..addListener(_onLinkChanged);
       _lastLinkState = _link!.state;
       WidgetsBinding.instance.addObserver(this);
+      final settings = context.read<AppSettings>();
+      if (settings.quickStart) {
+        // Just onboarded (fix 1): straight to finding the board.
+        settings.quickStart = false;
+        _openMeshOnConnect = true;
+        _tab = AppShell.boardTab;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _link!.state == LinkState.idle) _link!.startScan();
+        });
+      }
     }
   }
+
+  /// Open #mesh as soon as the first board connects (first run).
+  bool _openMeshOnConnect = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -131,6 +146,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final s = _link!.state;
     if (s == _lastLinkState) return;
     if (s == LinkState.connected) AppHaptics.connected();
+    if (s == LinkState.connected && _openMeshOnConnect) {
+      _openMeshOnConnect = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openConversation(ChatService.meshRoomId);
+      });
+    }
     final dropped =
         s == LinkState.lost ||
         (s == LinkState.reconnecting && _lastLinkState == LinkState.connected);

@@ -17,6 +17,8 @@ abstract final class PhosphorLight {
   static const usersThree = IconData(0xe68e, fontFamily: _family);
   static const plus = IconData(0xe3d4, fontFamily: _family);
   static const caretLeft = IconData(0xe138, fontFamily: _family);
+  static const caretDown = IconData(0xe136, fontFamily: _family);
+  static const slidersHorizontal = IconData(0xe434, fontFamily: _family);
   static const x = IconData(0xe4f6, fontFamily: _family);
   static const bluetooth = IconData(0xe0da, fontFamily: _family);
   static const bluetoothConnected = IconData(0xe0dc, fontFamily: _family);

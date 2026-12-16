@@ -81,6 +81,10 @@ class AppSettings extends ChangeNotifier {
   bool get incomingHaptics => AppHaptics.incomingEnabled;
 
   /// Saves the nickname and re-announces it (PROTOCOL.md §5.6).
+  /// Set by the first-run screen: the shell then opens the Board tab, starts
+  /// scanning, and opens #mesh once a board connects (fix 1). Not saved.
+  bool quickStart = false;
+
   Future<void> setNickname(String value) async {
     final v = value.trim();
     store.setNickname(v);

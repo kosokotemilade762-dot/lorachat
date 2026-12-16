@@ -6,6 +6,8 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../routes.dart';
+import 'scan_screen.dart';
 import 'thread_screen.dart';
 
 /// Join or create a room (they're the same: name + password -> key).
@@ -84,6 +86,23 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Join or create a room', style: text.titleLarge),
+          const SizedBox(height: AppSizes.gap),
+          OutlinedButton.icon(
+            onPressed: _working
+                ? null
+                : () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(slideRoute<void>(const ScanScreen()));
+                  },
+            icon: Icon(AppIcons.scan, size: AppSizes.icon),
+            label: const Text('Scan invite'),
+          ),
+          const SizedBox(height: AppSizes.gap),
+          Text(
+            'or type the name and password:',
+            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          ),
           const SizedBox(height: 4),
           Text(
             'Everyone who uses the same name and password ends up in the same room.',

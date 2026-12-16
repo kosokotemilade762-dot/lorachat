@@ -12,6 +12,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
+import '../widgets/advanced_section.dart';
 import '../widgets/air_rate_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
@@ -362,7 +363,6 @@ class _Connected extends StatelessWidget {
             ),
             child: Column(
               children: [
-                row('Node ID', v(info == null ? '…' : hex4(info.nodeId))),
                 row(
                   'LoRa signal',
                   Row(
@@ -395,21 +395,44 @@ class _Connected extends StatelessWidget {
                     ],
                   ),
                 ),
-                row('Hops (TTL)', v(info == null ? '…' : '${info.defaultTtl}')),
-                row('Firmware', v(info?.fwVersion ?? '…')),
               ],
             ),
           ),
         ),
         const SizedBox(height: AppSizes.gap),
-        const AirRateCard(),
-        const SizedBox(height: AppSizes.gapLarge),
-        OutlinedButton.icon(
-          onPressed: () =>
-              Navigator.of(context)
-                  .push(slideRoute<void>(const RadioTestScreen())),
-          icon: Icon(AppIcons.broadcast, size: AppSizes.icon),
-          label: const Text('Radio test (ping other boards)'),
+        // Fix 1: everything a first-time user doesn't need, folded away.
+        AdvancedSection(
+          children: [
+            Card(
+              color: AppColors.surface,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSizes.pagePadding,
+                  vertical: 4,
+                ),
+                child: Column(
+                  children: [
+                    row('Node ID', v(info == null ? '…' : hex4(info.nodeId))),
+                    row(
+                      'Hops (TTL)',
+                      v(info == null ? '…' : '${info.defaultTtl}'),
+                    ),
+                    row('Firmware', v(info?.fwVersion ?? '…')),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSizes.gap),
+            const AirRateCard(),
+            const SizedBox(height: AppSizes.gapLarge),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  Navigator.of(context)
+                      .push(slideRoute<void>(const RadioTestScreen())),
+              icon: Icon(AppIcons.broadcast, size: AppSizes.icon),
+              label: const Text('Radio test (ping other boards)'),
+            ),
+          ],
         ),
         const SizedBox(height: AppSizes.gap),
         Center(

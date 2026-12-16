@@ -30,6 +30,8 @@ abstract final class AppIcons {
   static IconData get users => PhosphorLight.usersThree;
   static IconData get newMessage => PhosphorLight.plus;
   static IconData get back => PhosphorLight.caretLeft;
+  static IconData get expand => PhosphorLight.caretDown;
+  static IconData get advanced => PhosphorLight.slidersHorizontal;
   static IconData get close => PhosphorLight.x;
   static IconData get lock => PhosphorLight.lockSimple;
   static IconData get publicRoom => PhosphorLight.globe;
