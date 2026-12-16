@@ -29,7 +29,8 @@ abstract class TileStore {
 
   Future<void> init();
 
-  /// Tile provider for the map: saved tiles first, then the network.
+  /// Tile provider for the map: saved tiles only on the phone (fix 9); live
+  /// tiles in the web preview, which is a design tool, not the product.
   TileProvider get provider;
 
   int get savedTiles;

@@ -50,6 +50,17 @@ jobs:
       - run: flutter pub get
       - run: flutter build apk --release
 
+      - name: Offline only, incl. permissions plugins add (fix 9)
+        run: |
+          m=$(find "$PWD/build" -path '*merged_manifest*' -path '*release*' -name AndroidManifest.xml | head -1)
+          if [ -z "$m" ]; then
+            echo "::warning::merged manifest not found; checking the source manifest only"
+            ../tools/check_offline.sh
+          else
+            echo "merged manifest: $m"
+            ../tools/check_offline.sh "$m"
+          fi
+
       - uses: actions/upload-artifact@v7
         with:
           name: lorachat-apk

@@ -156,8 +156,8 @@ class _MapScreenState extends State<MapScreen> {
                   child: _Hint(
                     icon: AppIcons.download,
                     text:
-                        'This area isn’t saved for offline use. Download it '
-                        'while you have internet, or switch to Radar.',
+                        'No map saved here. Tap the download button while you '
+                        'have internet, or switch to Radar.',
                   ),
                 ),
               if (!radar && me != null)

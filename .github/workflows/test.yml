@@ -14,6 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Offline only (no servers, trackers or WiFi; fix 9)
+        run: tools/check_offline.sh
+
       - name: mesh_core must not use Arduino APIs
         run: |
           if grep -rnE '#include\s*[<"](Arduino|HardwareSerial|Wire|SPI|esp_|freertos/|NimBLE)' \

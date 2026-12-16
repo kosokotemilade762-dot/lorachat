@@ -13,6 +13,13 @@ General rules:
 - Text is UTF-8.
 - "Reserved" values must be sent as 0. Receivers ignore them, and relays preserve them unchanged.
 
+**These are the only protocols LoRaChat speaks (fix 9, DECISIONS #81).** There is no server,
+account, sync or telemetry protocol. The one other network use is the app's explicit "save this
+map area" download: plain HTTPS GETs of OpenStreetMap tiles (`tile.openstreetmap.org/{z}/{x}/{y}.png`),
+made only when the user taps download. No user data is sent; requests carry only the app's
+User-Agent, as the OSM tile policy asks. Room invites travel as QR codes (§5.12), never over
+a network.
+
 ---
 
 ## 1. CRC-16

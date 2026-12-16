@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -18,7 +19,7 @@ class _FileTileStore implements TileStore {
   Directory? _dir;
   final Set<String> _saved = {};
   int _bytes = 0;
-  late final _OfflineFirstProvider _provider = _OfflineFirstProvider(this);
+  late final _SavedOnlyProvider _provider = _SavedOnlyProvider(this);
 
   @override
   bool get canDownload => true;
@@ -118,25 +119,29 @@ class _FileTileStore implements TileStore {
   }
 }
 
-/// Saved tile if we have it, otherwise the network (flutter_map also keeps
-/// tiles you've looked at in its own cache).
-class _OfflineFirstProvider extends NetworkTileProvider {
-  _OfflineFirstProvider(this.store) : super(silenceExceptions: true);
+/// Saved tiles only; anything else is blank (fix 9, DECISIONS #81). Looking
+/// at the map never touches the network: the one network use in the app is
+/// the explicit "Save this area" download above.
+class _SavedOnlyProvider extends TileProvider {
+  _SavedOnlyProvider(this.store);
   final _FileTileStore store;
 
+  /// A 1×1 transparent PNG for tiles that aren't saved.
+  static final _blank = MemoryImage(
+    Uint8List.fromList(const [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, //
+      0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+      0x0B, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x60, 0x00, 0x02, 0x00,
+      0x00, 0x05, 0x00, 0x01, 0x7A, 0x5E, 0xAB, 0x3F, 0x00, 0x00, 0x00, 0x00,
+      0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ]),
+  );
+
   @override
-  ImageProvider getImageWithCancelLoadingSupport(
-    TileCoordinates coordinates,
-    TileLayer options,
-    Future<void> cancelLoading,
-  ) {
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
     final key = TileKey(coordinates.z, coordinates.x, coordinates.y).path;
     final f = store._saved.contains(key) ? store._file(key) : null;
-    if (f != null) return FileImage(f);
-    return super.getImageWithCancelLoadingSupport(
-      coordinates,
-      options,
-      cancelLoading,
-    );
+    return f != null ? FileImage(f) : _blank;
   }
 }
