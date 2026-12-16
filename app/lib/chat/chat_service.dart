@@ -332,13 +332,21 @@ class ChatService {
   /// Sends [text] to a conversation, optionally quoting the message [replyTo]
   /// (its msg_id). Returns null on success or a short, user-facing reason why
   /// it couldn't be sent.
+  ///
+  /// [urgent] (fix 10): the receiver's phone alerts loudly until they open
+  /// it. DMs and private rooms only (not #mesh); it can't also be a reply.
   Future<String?> sendText(
     String conversationId,
     String text, {
     int? replyTo,
+    bool urgent = false,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return 'Nothing to send';
+    if (urgent && conversationId == meshRoomId) {
+      return 'Urgent works in direct messages and private rooms';
+    }
+    if (urgent) replyTo = null;
     if (utf8.encode(trimmed).length > maxTextBytes) {
       return 'Message is too long';
     }
@@ -357,6 +365,7 @@ class ChatService {
         senderUserId: store.me.userId,
         senderName: store.me.nickname,
         replyTo: replyTo,
+        urgent: urgent,
       ),
     );
 
@@ -365,6 +374,7 @@ class ChatService {
       sentAt: now.millisecondsSinceEpoch ~/ 1000,
       text: trimmed,
       replyTo: replyTo,
+      urgent: urgent,
     ).encode();
     await _queue(msgId, conv!, peer, nodeId!, inner, roomAck: peer == null);
     return null;
@@ -911,6 +921,7 @@ class ChatService {
       conversationId,
       found.$2.text,
       replyTo: found.$2.replyTo,
+      urgent: found.$2.urgent,
     );
     if (error == null) store.removeMessage(conversationId, msgId);
     return error;
@@ -1138,6 +1149,7 @@ class ChatService {
         sentAt: m.at.millisecondsSinceEpoch ~/ 1000, // the original time
         text: m.text,
         replyTo: m.replyTo,
+        urgent: m.urgent,
       ).encode();
       store.setStatus(m.msgId, DeliveryStatus.queued);
       _queue(m.msgId, conv, peer, nodeId, inner);
@@ -1446,6 +1458,7 @@ class ChatService {
       rssi: rssi,
       replyTo: inner.replyTo,
       sentAt: _sentAt(inner.sentAt),
+      urgent: inner.urgent,
     );
   }
 

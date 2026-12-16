@@ -166,7 +166,7 @@ def inner(sender: int, sent_at: int, text: str) -> bytes:
     return sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + t
 
 
-KIND_REPLY, KIND_REACTION, KIND_LOCATION, KIND_SOS = 0xF8, 0xF9, 0xFA, 0xFB
+KIND_REPLY, KIND_REACTION, KIND_LOCATION, KIND_SOS, KIND_URGENT = 0xF8, 0xF9, 0xFA, 0xFB, 0xFC
 POS_UNKNOWN = 0x7FFFFFFF
 
 
@@ -268,6 +268,13 @@ def payload_vectors():
         {"name": "inner reply 140 bytes", "frame_type": "INNER",
          "hex": inner_reply(uid_b, 1, 1, "y" * 140).hex(),
          "fields": {"sender": uid_b, "sent_at": 1, "text": "y" * 140, "reply_to": 1}},
+        {"name": "inner urgent", "frame_type": "INNER",
+         "hex": (uid_a.to_bytes(4, "big") + (1797457260).to_bytes(4, "big") + bytes([KIND_URGENT])
+                 + "call me now".encode()).hex(),
+         "fields": {"sender": uid_a, "sent_at": 1797457260, "text": "call me now", "urgent": True}},
+        {"name": "inner urgent 140 bytes", "frame_type": "INNER",
+         "hex": (uid_b.to_bytes(4, "big") + bytes(4) + bytes([KIND_URGENT]) + b"u" * 140).hex(),
+         "fields": {"sender": uid_b, "sent_at": 0, "text": "u" * 140, "urgent": True}},
         {"name": "inner reaction heart", "frame_type": "INNER",
          "hex": inner_reaction(uid_a, 1762560000, 0xCAFEF00D, 1).hex(),
          "fields": {"sender": uid_a, "sent_at": 1762560000, "text": "",
@@ -398,8 +405,14 @@ def payload_vectors():
          "hex": (bytes(8) + bytes([KIND_REACTION]) + bytes(4) + b"\x07").hex()},
         {"name": "inner reaction 15 bytes", "frame_type": "INNER",
          "hex": (bytes(8) + bytes([KIND_REACTION]) + bytes(4) + b"\x01\x00").hex()},
-        {"name": "inner reserved kind 0xfc", "frame_type": "INNER",
-         "hex": (bytes(8) + b"\xfc" + bytes(5)).hex()},
+        {"name": "inner reserved kind 0xfd", "frame_type": "INNER",
+         "hex": (bytes(8) + b"\xfd" + bytes(5)).hex()},
+        {"name": "inner urgent empty text", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_URGENT])).hex()},
+        {"name": "inner urgent text 141 bytes", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_URGENT]) + b"x" * 141).hex()},
+        {"name": "inner urgent bad utf8", "frame_type": "INNER",
+         "hex": (bytes(8) + bytes([KIND_URGENT]) + b"\xc3").hex()},
         {"name": "inner location 19 bytes", "frame_type": "INNER",
          "hex": (bytes(8) + bytes([KIND_LOCATION]) + bytes(10)).hex()},
         {"name": "inner location 21 bytes", "frame_type": "INNER",

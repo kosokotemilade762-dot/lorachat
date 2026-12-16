@@ -16,7 +16,7 @@ class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._db);
   final Database _db;
 
-  static const _version = 6;
+  static const _version = 7;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -137,6 +137,7 @@ class SqliteChatRepository implements ChatRepository {
         reply_to INTEGER, reactions TEXT, location TEXT,
         image_offer BLOB, image_bytes BLOB,
         sent_at_ms INTEGER, heard_by INTEGER NOT NULL DEFAULT 0,
+        urgent INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(conversation_id, sender_user_id, msg_id))''');
     await db.execute(
       'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
@@ -179,6 +180,12 @@ class SqliteChatRepository implements ChatRepository {
       await db.execute('ALTER TABLE messages ADD COLUMN sent_at_ms INTEGER');
       await db.execute(
         'ALTER TABLE messages ADD COLUMN heard_by INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (from < 7) {
+      // v7 (fix 10, DECISIONS #79): urgent messages.
+      await db.execute(
+        'ALTER TABLE messages ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0',
       );
     }
   }
@@ -266,6 +273,7 @@ class SqliteChatRepository implements ChatRepository {
         ? null
         : DateTime.fromMillisecondsSinceEpoch(r['sent_at_ms'] as int),
     heardBy: (r['heard_by'] as int?) ?? 0,
+    urgent: r['urgent'] == 1,
   );
 
   /// A thumbnail from its stored offer (null when missing or unreadable).
@@ -340,6 +348,7 @@ class SqliteChatRepository implements ChatRepository {
             : null,
         'sent_at_ms': m.sentAt?.millisecondsSinceEpoch,
         'heard_by': m.heardBy,
+        'urgent': m.urgent ? 1 : 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override

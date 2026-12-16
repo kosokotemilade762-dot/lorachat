@@ -412,7 +412,15 @@ void main() {
           case 'INNER':
             final p = InnerPlaintext.decode(raw);
             expect(
-              [p.sender, p.sentAt, p.text, p.replyTo, p.reactsTo, p.reaction],
+              [
+                p.sender,
+                p.sentAt,
+                p.text,
+                p.replyTo,
+                p.reactsTo,
+                p.reaction,
+                p.urgent,
+              ],
               [
                 f['sender'],
                 f['sent_at'],
@@ -420,6 +428,7 @@ void main() {
                 f['reply_to'],
                 f['reacts_to'],
                 f['reaction'],
+                f['urgent'] ?? false,
               ],
             );
             reencoded = f['reacts_to'] != null
@@ -434,6 +443,7 @@ void main() {
                     sentAt: f['sent_at'],
                     text: f['text'],
                     replyTo: f['reply_to'],
+                    urgent: f['urgent'] ?? false,
                   ).encode();
           default:
             throw StateError('unknown frame_type ${v['frame_type']}');

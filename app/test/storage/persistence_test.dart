@@ -326,6 +326,7 @@ void main() {
       await db.execute('ALTER TABLE messages DROP COLUMN image_bytes');
       await db.execute('ALTER TABLE messages DROP COLUMN sent_at_ms');
       await db.execute('ALTER TABLE messages DROP COLUMN heard_by');
+      await db.execute('ALTER TABLE messages DROP COLUMN urgent');
       await db.setVersion(3);
       await db.close();
 
@@ -412,6 +413,7 @@ void main() {
       await db.execute('ALTER TABLE messages DROP COLUMN image_bytes');
       await db.execute('ALTER TABLE messages DROP COLUMN sent_at_ms');
       await db.execute('ALTER TABLE messages DROP COLUMN heard_by');
+      await db.execute('ALTER TABLE messages DROP COLUMN urgent');
       await db.setVersion(4);
       await db.close();
 
@@ -512,6 +514,7 @@ void main() {
       final db = await databaseFactoryFfi.openDatabase(path);
       await db.execute('ALTER TABLE messages DROP COLUMN sent_at_ms');
       await db.execute('ALTER TABLE messages DROP COLUMN heard_by');
+      await db.execute('ALTER TABLE messages DROP COLUMN urgent');
       await db.setVersion(5);
       await db.close();
 

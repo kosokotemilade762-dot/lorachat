@@ -171,13 +171,17 @@ but a typed body. Byte 8 is the body kind:
 | `0xF9` | `REACTION` | `ref_msg_id` (4) + `reaction` (1) | Sets the sender's reaction on `ref_msg_id`. `0` = remove; `1`–`6` = ❤️ 👍 👎 😂 ‼️ ❓. |
 | `0xFA` | `LOCATION` | see §3.6.2 | A shared position: a one-off pin or a live-sharing update (Phase 6c). |
 | `0xFB` | `SOS` | see §3.6.2 | "I need help", with position if known. Only sent in #mesh (Phase 6c). |
-| `0xFC`–`0xFF` | reserved | — | Invalid (ignored). |
+| `0xFC` | `URGENT` | text (1–140 B UTF-8) | A message the receiver's phone alerts loudly and repeats until it's opened (fix 10, DECISIONS #79). |
+| `0xFD`–`0xFF` | reserved | — | Invalid (ignored). |
 
 - `ref_msg_id` is the `msg_id` of the frame that carried the referenced message. msg_ids are
   random 32-bit values, so a reference is looked up within one conversation only.
 - One reaction per person per message: a new reaction replaces that person's old one.
 - A REACTION is invalid if it isn't exactly 14 bytes, or if `reaction` > 6.
 - A REPLY is invalid if it is shorter than 13 bytes or its text breaks the rules above.
+- An URGENT is invalid if its text is empty (9 bytes in all) or breaks the rules above.
+  Receivers alert for it only in DMs and joined rooms other than #mesh, at most once per sender
+  per 10 minutes; anything else shows as an ordinary message (DECISIONS #79).
 - Older apps reject typed bodies as invalid UTF-8, so they silently ignore them.
 
 Size check (worst case, a REPLY with 140 bytes of text, 153-byte plaintext):

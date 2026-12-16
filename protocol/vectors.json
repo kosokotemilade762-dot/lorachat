@@ -747,6 +747,28 @@
         }
       },
       {
+        "name": "inner urgent",
+        "frame_type": "INNER",
+        "hex": "86bcbc566b23056cfc63616c6c206d65206e6f77",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1797457260,
+          "text": "call me now",
+          "urgent": true
+        }
+      },
+      {
+        "name": "inner urgent 140 bytes",
+        "frame_type": "INNER",
+        "hex": "4b0eea0d00000000fc7575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575757575",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 0,
+          "text": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+          "urgent": true
+        }
+      },
+      {
         "name": "inner reaction heart",
         "frame_type": "INNER",
         "hex": "86bcbc56690e8800f9cafef00d01",
@@ -1204,9 +1226,27 @@
         "error": "INVALID"
       },
       {
-        "name": "inner reserved kind 0xfc",
+        "name": "inner reserved kind 0xfd",
         "frame_type": "INNER",
-        "hex": "0000000000000000fc0000000000",
+        "hex": "0000000000000000fd0000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner urgent empty text",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fc",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner urgent text 141 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fc787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner urgent bad utf8",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fcc3",
         "error": "INVALID"
       },
       {

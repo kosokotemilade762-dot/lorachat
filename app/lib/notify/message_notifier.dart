@@ -7,6 +7,7 @@ import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
 import 'notification_sink.dart';
+import 'urgent_alerts.dart';
 import 'reply_port_stub.dart' if (dart.library.io) 'reply_port_io.dart';
 
 /// What a notification is about. Built from chat events; shown by a [NotificationSink].
@@ -17,6 +18,7 @@ class MessageAlert {
     required this.title,
     required this.body,
     required this.loud,
+    this.urgent = false,
   });
 
   /// One notification per conversation: a newer message replaces the older one.
@@ -28,6 +30,9 @@ class MessageAlert {
   /// False while the app is open: the in-app haptic already played, so the
   /// banner shows without its own sound or vibration.
   final bool loud;
+
+  /// URGENT (fix 10): its own loud channel, shown on the lock screen.
+  final bool urgent;
 }
 
 /// Turns incoming messages and reactions into local notifications, and
@@ -37,7 +42,22 @@ class MessageNotifier with WidgetsBindingObserver {
     required this.store,
     required this.service,
     required this.sink,
-  });
+    DateTime Function()? now,
+  }) {
+    urgent = UrgentAlerts(
+      now: now,
+      isOpened: _urgentOpened,
+      show: (convId, repeat) {
+        final a = _urgentAlerts[convId];
+        if (a != null) sink.show(a);
+      },
+      cancel: (convId) => sink.cancel(urgentNotificationId(convId)),
+    );
+  }
+
+  /// Repeats urgent alerts until opened (fix 10).
+  late final UrgentAlerts urgent;
+  final Map<String, MessageAlert> _urgentAlerts = {};
 
   /// Port the notification-action isolate uses to hand replies to the app.
   static const portName = 'lorachat.notification_reply';
@@ -97,6 +117,7 @@ class MessageNotifier with WidgetsBindingObserver {
   // ------------------------------------------------------------- outgoing
 
   void _onEvent(ChatEvent e) {
+    if (e.kind == ChatEventKind.incoming && _startUrgent(e)) return;
     final alert = switch (e.kind) {
       ChatEventKind.incoming => _incomingAlert(e),
       ChatEventKind.reaction => _reactionAlert(e),
@@ -173,6 +194,36 @@ class MessageNotifier with WidgetsBindingObserver {
     );
   }
 
+  /// An urgent message in a DM or a private room (not #mesh) starts a
+  /// repeating alert, unless notifications are off, it's already on screen,
+  /// or its sender started one in the last 10 minutes.
+  bool _startUrgent(ChatEvent e) {
+    final m = e.message;
+    final c = store.conversation(e.conversationId);
+    if (m == null || c == null || !m.urgent || !enabled) return false;
+    if (c.id == ChatService.meshRoomId) return false;
+    if (_foreground && store.openConversationId == c.id) return false;
+    _urgentAlerts[c.id] = MessageAlert(
+      id: urgentNotificationId(c.id),
+      conversationId: c.id,
+      title: '‼️ Urgent from ${m.senderName}',
+      body: c.kind == ConversationKind.room ? '${c.title}: ${m.text}' : m.text,
+      loud: true,
+      urgent: true,
+    );
+    return urgent.onUrgent(c.id, m.senderUserId);
+  }
+
+  bool _urgentOpened(String conversationId) {
+    final c = store.conversation(conversationId);
+    if (c == null) return true;
+    return c.unread == 0 ||
+        (_foreground && store.openConversationId == conversationId);
+  }
+
+  static int urgentNotificationId(String conversationId) =>
+      notificationId('urgent:$conversationId');
+
   static String _short(String t) =>
       t.length <= 40 ? t : '${t.substring(0, 39)}…';
 
@@ -191,6 +242,7 @@ class MessageNotifier with WidgetsBindingObserver {
   Future<void> handleResponse(NotificationTap t) async {
     final convId = t.conversationId;
     if (convId == null || store.conversation(convId) == null) return;
+    urgent.stop(convId);
     final reply = t.replyText?.trim();
     if (reply == null || reply.isEmpty) {
       final open = onOpen;
@@ -219,6 +271,7 @@ class MessageNotifier with WidgetsBindingObserver {
   }
 
   void dispose() {
+    urgent.dispose();
     _events?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _port?.close();

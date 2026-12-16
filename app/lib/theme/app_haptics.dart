@@ -13,6 +13,9 @@ abstract final class AppHaptics {
 
   // Patterns: [wait, buzz, wait, buzz, ...] in ms; intensities 0-255 per segment.
   static const incomingPattern = [0, 180, 120, 180];
+
+  /// Urgent message notification (fix 10): long, insistent.
+  static const urgentPattern = [0, 600, 200, 600, 200, 600];
   static const incomingIntensities = [0, 255, 0, 255];
   static const failedPattern = [0, 60, 70, 60];
   static const failedIntensities = [0, 255, 0, 255];
@@ -94,6 +97,9 @@ abstract final class AppHaptics {
 
   /// Your SOS went out.
   static Future<void> sosSent() => _simple(HapticFeedback.heavyImpact);
+
+  /// You long-pressed Send: the message goes out as urgent (fix 10).
+  static Future<void> urgent() => _simple(HapticFeedback.heavyImpact);
 
   /// Find screen: the arrow just lined up with the target.
   static Future<void> onTarget() => _simple(HapticFeedback.selectionClick);

@@ -73,6 +73,7 @@ class ChatMessage {
     this.image,
     this.sentAt,
     this.heardBy = 0,
+    this.urgent = false,
   }) : reactions = reactions ?? {};
   final int msgId;
   final String text;
@@ -105,6 +106,9 @@ class ChatMessage {
   /// Room messages you sent: how many members ACKed it (ROOM_ACK, §3.9).
   int heardBy;
 
+  /// Sent as URGENT (PROTOCOL.md §3.6.1, fix 10).
+  final bool urgent;
+
   /// How long an incoming message took to arrive, or null if unknown.
   /// A sender clock ahead of ours counts as no delay.
   Duration? get delay {
@@ -133,6 +137,7 @@ class ChatMessage {
     image: image?.copy(),
     sentAt: sentAt,
     heardBy: heardBy,
+    urgent: urgent,
   );
 }
 

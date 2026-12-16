@@ -5,6 +5,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../chat/models.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
@@ -163,11 +164,15 @@ class _MessageBubbleState extends State<MessageBubble>
       decoration: BoxDecoration(
         color: AppColors.bubbleIncoming,
         borderRadius: _radius(outgoing: false),
+        border: m.urgent
+            ? Border.all(color: AppColors.warning, width: 1.5)
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (m.urgent) const _UrgentLabel(),
           if (widget.showSender)
             Text(
               m.senderName,
@@ -213,7 +218,11 @@ class _MessageBubbleState extends State<MessageBubble>
         color: failed ? AppColors.bubbleFailed : AppColors.bubbleOutgoing,
         borderRadius: _radius(outgoing: true),
         border: Border.all(
-          color: failed ? AppColors.error : AppColors.transparent,
+          color: failed
+              ? AppColors.error
+              : m.urgent
+              ? AppColors.warning
+              : AppColors.transparent,
           width: 1.5,
         ),
       ),
@@ -221,6 +230,7 @@ class _MessageBubbleState extends State<MessageBubble>
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (m.urgent) const _UrgentLabel(),
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted, onOutgoing: true),
           if (m.image != null)
@@ -336,4 +346,32 @@ class _RipplePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RipplePainter old) => old.t != t || old.active != active;
+}
+
+/// "Urgent" tag on an urgent message (fix 10).
+class _UrgentLabel extends StatelessWidget {
+  const _UrgentLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            AppIcons.warning,
+            size: AppSizes.iconDense,
+            color: AppColors.warning,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            'Urgent',
+            style: text.labelLarge?.copyWith(color: AppColors.warning),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -277,6 +277,19 @@ class _ThreadScreenState extends State<ThreadScreen> {
               onAttach: isRoom
                   ? null
                   : () => showThumbnailSheet(context, conv.id),
+              onSendUrgent: conv.id == ChatService.meshRoomId
+                  ? null
+                  : (t) async {
+                      final error = await service.sendText(
+                        conv.id,
+                        t,
+                        urgent: true,
+                      );
+                      if (!context.mounted) return error == null;
+                      _toast(context, error ?? 'Sent as urgent');
+                      if (error == null) setState(() => _replyTo = null);
+                      return error == null;
+                    },
               onSend: (t) async {
                 final error = await service.sendText(
                   conv.id,

@@ -215,6 +215,7 @@ const int innerKindReaction = 0xF9;
 
 const int innerKindLocation = 0xFA;
 const int innerKindSos = 0xFB;
+const int innerKindUrgent = 0xFC;
 
 /// Reactions 1–6 (PROTOCOL.md §3.6.1); 0 removes your reaction.
 const int maxReaction = 6;
@@ -298,6 +299,7 @@ class InnerPlaintext {
     required this.sentAt,
     this.text = '',
     this.replyTo,
+    this.urgent = false,
   }) : reactsTo = null,
        reaction = null,
        location = null,
@@ -310,6 +312,7 @@ class InnerPlaintext {
     required int this.reaction,
   }) : text = '',
        replyTo = null,
+       urgent = false,
        location = null,
        sos = null;
 
@@ -319,6 +322,7 @@ class InnerPlaintext {
     required LocationBody this.location,
   }) : text = '',
        replyTo = null,
+       urgent = false,
        reactsTo = null,
        reaction = null,
        sos = null;
@@ -331,6 +335,7 @@ class InnerPlaintext {
     String note = '',
   }) : text = note,
        replyTo = null,
+       urgent = false,
        reactsTo = null,
        reaction = null,
        location = null;
@@ -347,6 +352,9 @@ class InnerPlaintext {
 
   /// msg_id of the quoted message (REPLY).
   final int? replyTo;
+
+  /// URGENT (PROTOCOL.md §3.6.1, fix 10): alert loudly until opened.
+  final bool urgent;
 
   /// msg_id of the message reacted to, and the reaction 0–6 (REACTION).
   final int? reactsTo;
@@ -408,10 +416,14 @@ class InnerPlaintext {
     }
     int? replyTo;
     var textStart = 8;
+    final urgent = kind == innerKindUrgent;
     if (kind == innerKindReply) {
       if (b.length < 13) _bad('reply length ${b.length}');
       replyTo = readU32(b, 9);
       textStart = 13;
+    } else if (urgent) {
+      if (b.length < 10) _bad('urgent without text');
+      textStart = 9;
     } else if (kind >= 0xF8) {
       _bad('reserved body kind $kind');
     }
@@ -423,6 +435,7 @@ class InnerPlaintext {
       sentAt: sentAt,
       text: _utf8Strict(b.sublist(textStart)),
       replyTo: replyTo,
+      urgent: urgent,
     );
   }
 
@@ -469,10 +482,13 @@ class InnerPlaintext {
     }
     final t = utf8.encode(text);
     if (t.length > maxTextBytes) _bad('text longer than $maxTextBytes bytes');
+    if (urgent && replyTo != null) _bad('an urgent message is not a reply');
+    if (urgent && t.isEmpty) _bad('urgent without text');
     if (replyTo != null) {
       out.addByte(innerKindReply);
       writeU32(out, replyTo!);
     }
+    if (urgent) out.addByte(innerKindUrgent);
     out.add(t);
     return out.toBytes();
   }

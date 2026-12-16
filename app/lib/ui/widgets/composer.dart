@@ -34,8 +34,13 @@ class Composer extends StatefulWidget {
     this.onCancelReply,
     this.onLocation,
     this.onAttach,
+    this.onSendUrgent,
   });
   final bool enabled;
+
+  /// Long-press on Send (fix 10): send as URGENT. Null where it isn't
+  /// allowed (#mesh); the long-press then explains why.
+  final Future<bool> Function(String text)? onSendUrgent;
 
   /// The pin button: share your location in this chat (Phase 6c).
   final VoidCallback? onLocation;
@@ -89,6 +94,25 @@ class _ComposerState extends State<Composer> {
     if (text.isEmpty || !widget.enabled) return;
     AppHaptics.send();
     if (await widget.onSend(text)) _controller.clear();
+  }
+
+  Future<void> _sendUrgent() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty || !widget.enabled) return;
+    final urgent = widget.onSendUrgent;
+    if (urgent == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Urgent works in direct messages and private rooms. '
+            'For an emergency in #mesh, use SOS on the map.',
+          ),
+        ),
+      );
+      return;
+    }
+    AppHaptics.urgent();
+    if (await urgent(text)) _controller.clear();
   }
 
   @override
@@ -235,12 +259,15 @@ class _ComposerState extends State<Composer> {
           child: Semantics(
             button: true,
             label: 'Send',
+            hint: 'Long-press to send as urgent',
+            onLongPressHint: 'Send as urgent',
             child: Material(
               color: AppColors.accent,
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: canSend ? _send : null,
+                onLongPress: canSend ? _sendUrgent : null,
                 child: SizedBox.square(
                   dimension: AppSizes.minTapTarget + 4,
                   child: Icon(
