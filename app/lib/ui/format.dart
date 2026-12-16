@@ -70,23 +70,24 @@ String formatAgo(Duration d) {
 String formatTime(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
-/// The time line of an incoming message (PROTOCOL.md §3.6): just the receive
-/// time when it arrived within a minute, otherwise when it was sent and when
-/// it was received, starting with "delayed · " after 2 minutes. A send time
-/// on another day gets its date.
+/// The time line of an incoming message (PROTOCOL.md §3.6): always when the
+/// sender first sent it and when this phone received it ("sent 21:50 ·
+/// received 21:52"), starting with "delayed · " after 2 minutes. A send time on
+/// another day gets its date. If the sender's app didn't say when it was sent
+/// (older apps), only "received 21:52" is shown.
 String formatMessageTimes(ChatMessage m) {
   final sent = m.sentAt;
-  final delay = m.delay;
-  if (sent == null || delay == null || delay.inSeconds < 60) {
-    return formatTime(m.at);
-  }
+  if (sent == null || m.delay == null) return 'received ${formatTime(m.at)}';
+  // A sender clock ahead of ours would show a send time after the receive
+  // time; show the receive time for both instead.
+  final shown = sent.isAfter(m.at) ? m.at : sent;
   final sameDay =
-      sent.year == m.at.year &&
-      sent.month == m.at.month &&
-      sent.day == m.at.day;
+      shown.year == m.at.year &&
+      shown.month == m.at.month &&
+      shown.day == m.at.day;
   final sentText = sameDay
-      ? formatTime(sent)
-      : '${formatDay(sent)} ${formatTime(sent)}';
+      ? formatTime(shown)
+      : '${formatDay(shown)} ${formatTime(shown)}';
   final both = 'sent $sentText · received ${formatTime(m.at)}';
   return m.delayed ? 'delayed · $both' : both;
 }

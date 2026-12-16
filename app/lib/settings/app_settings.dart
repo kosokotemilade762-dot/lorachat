@@ -27,6 +27,7 @@ class AppSettings extends ChangeNotifier {
   static const _kNotify = 'notifications';
   static const _kNotifyMesh = 'notifications_mesh';
   static const _kMapRadar = 'map_radar';
+  static const _kTutorial = 'tutorial_seen';
 
   /// Saved choice: demo board instead of the real one (Board tab).
   static const demoModeKey = 'demo_mode';
@@ -38,6 +39,17 @@ class AppSettings extends ChangeNotifier {
     await link.setUseDemo(v);
     await repo.setSetting(demoModeKey, '$v');
     notifyListeners();
+  }
+
+  bool _tutorialSeen = false;
+
+  /// The first-run tutorial has been shown (or skipped). Saved.
+  bool get tutorialSeen => _tutorialSeen;
+
+  Future<void> markTutorialSeen() async {
+    _tutorialSeen = true;
+    notifyListeners();
+    await repo.setSetting(_kTutorial, 'true');
   }
 
   bool _mapRadar = false;
@@ -56,6 +68,7 @@ class AppSettings extends ChangeNotifier {
     notifier.enabled = saved[_kNotify] != 'false';
     notifier.meshEnabled = saved[_kNotifyMesh] == 'true';
     _mapRadar = saved[_kMapRadar] == 'true';
+    _tutorialSeen = saved[_kTutorial] == 'true';
   }
 
   bool get notifications => notifier.enabled;

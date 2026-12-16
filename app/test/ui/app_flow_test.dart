@@ -45,6 +45,12 @@ void main() {
       await tester.pumpWidget(buildApp(services));
       await tester.pump();
 
+      // First run: the intro tutorial comes first; skip it.
+      expect(find.text('Chat with no signal'), findsOneWidget);
+      await tester.tap(find.text('Skip'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
       // First run (fix 1): a random nickname is already there.
       expect(find.text('Hi! People nearby will see you as'), findsOneWidget);
       final field = tester.widget<TextField>(find.byType(TextField));

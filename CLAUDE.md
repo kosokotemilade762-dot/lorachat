@@ -27,6 +27,10 @@ location privacy + weak-signal changes (#66).
 Open owner decisions: replace `mobile_scanner` (ML Kit sends usage logs, #81); light sleep
 (#80, needs the hardware).
 
+**iPhone thumbnails + first-run tutorial + sent/received times: built 2026-12-16 on branch
+`ios-thumbnails-tutorial`, waiting for the owner's iPhone test** (`docs/PHASE_IOS.md`).
+DECISIONS #84-#86. iOS uses libwebp from Swift Package Manager (#84).
+
 Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
 2. Phase 3 (software done; the 3-board relay test in `docs/PHASE3.md` is still worth running).

@@ -104,13 +104,19 @@ void main() {
       sentAt: sent,
     );
 
-    test('arrived within a minute: one time', () {
-      expect(formatMessageTimes(incoming(got)), '21:52');
+    test('arrived within a minute: still both times', () {
+      expect(
+        formatMessageTimes(incoming(got)),
+        'sent 21:52 · received 21:52',
+      );
       expect(
         formatMessageTimes(incoming(got.subtract(const Duration(seconds: 59)))),
-        '21:52',
+        'sent 21:51 · received 21:52',
       );
-      expect(formatMessageTimes(incoming(null)), '21:52'); // unknown
+    });
+
+    test('sender did not say when it was sent: received time only', () {
+      expect(formatMessageTimes(incoming(null)), 'received 21:52');
     });
 
     test('1-2 minutes: both times, not delayed', () {
@@ -145,7 +151,7 @@ void main() {
       final m = incoming(got.add(const Duration(minutes: 5)));
       expect(m.delay, Duration.zero);
       expect(m.delayed, isFalse);
-      expect(formatMessageTimes(m), '21:52');
+      expect(formatMessageTimes(m), 'sent 21:52 · received 21:52');
     });
 
     test('outgoing room message shows "heard by N"', () {

@@ -6,7 +6,7 @@ import '../../chat/chat_service.dart';
 import '../../demo/demo_image.dart';
 import '../../link/node_link.dart';
 import '../../media/image_shrink.dart';
-import '../../media/thumbnail_encoder_android.dart';
+import '../../media/thumbnail_encoder_native.dart';
 import '../../protocol/ble_message.dart';
 import '../../protocol/image_payloads.dart';
 import '../../theme/app_colors.dart';
@@ -18,9 +18,8 @@ import '../format.dart';
 /// The composer's thumbnail button (DMs only, DECISIONS #67): pick a photo,
 /// shrink it to a tiny WebP, show what it will cost on the air, send.
 ///
-/// Android only for now: iOS has no WebP encoder we can use without
-/// CocoaPods (DECISIONS #68). Demo mode (and the web preview) offers a sample
-/// thumbnail instead of a photo.
+/// Works on Android and iPhone (DECISIONS #68, #84). Demo mode (and the web
+/// preview) offers a sample thumbnail instead of a photo.
 Future<void> showThumbnailSheet(
   BuildContext context,
   String conversationId,
@@ -33,7 +32,7 @@ Future<void> showThumbnailSheet(
   Future<Thumbnail?>? make;
   if (encoder != null) {
     try {
-      final photo = await pickPhotoAndroid();
+      final photo = await pickPhoto();
       if (photo == null) return; // cancelled
       make = ImageShrinker(encoder).shrink(photo);
     } on PlatformException {
@@ -58,7 +57,7 @@ Future<void> showThumbnailSheet(
     messenger.showSnackBar(
       const SnackBar(
         content: Text(
-          'Sending thumbnails works on Android for now. '
+          'Sending thumbnails needs an Android phone or an iPhone. '
           'You can still receive them here.',
         ),
       ),

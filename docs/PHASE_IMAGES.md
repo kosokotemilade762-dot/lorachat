@@ -16,7 +16,7 @@ How it works, in short:
 ## What you need
 
 - 2 × ESP32-C3 + E220 boards with antennas. Never transmit without one.
-- 2 Android phones. An iPhone can **receive** thumbnails but can't send them yet.
+- 2 Android phones. (An iPhone can send and receive thumbnails from the `ios-thumbnails-tutorial` branch on: see `docs/PHASE_IOS.md`.)
 - The laptop serial monitor (https://serial.huhn.me, 115200 baud, "Newline").
 
 ## Setup
@@ -49,7 +49,7 @@ How it works, in short:
 | 11 | **2.4 kbps:** set **both** boards back to 2.4 (Board tab), then repeat 4–6 | The sheet warns that 2.4 kbps is slow. The thumbnail loads in roughly **15–40 s**. |
 | 12 | **Mismatched rates:** set only board A to 9.6, leave B at 2.4. Send a DM | The DM is **not** delivered (red after the retries): boards on different rates can't hear each other. Set both back to the same rate afterwards. |
 | 13 | On both serial monitors: `stats` | The line ends with `images: over budget 0, no room 0, channel busy N (busy now X%)`. Note the numbers. |
-| 14 | (Optional) iPhone with the IPA from this branch | Receives and loads a thumbnail. The picture button says sending works on Android for now. |
+| 14 | (Optional) iPhone with the IPA from this branch | Receives and loads a thumbnail. (Older builds: the picture button said sending works on Android only; see `docs/PHASE_IOS.md`.) |
 
 **Pass overall:** tests 5–8 work at 9.6 kbps, and test 11 works at 2.4 kbps. Test 10 completes,
 with at most one tap on "Incomplete".

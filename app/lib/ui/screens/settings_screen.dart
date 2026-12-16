@@ -16,6 +16,7 @@ import '../widgets/nickname_field.dart';
 import '../routes.dart';
 import 'gallery_screen.dart';
 import 'how_it_works_screen.dart';
+import 'tutorial_screen.dart';
 import 'my_code_screen.dart';
 
 const appVersion = '0.5.0';
@@ -229,6 +230,14 @@ class SettingsScreen extends StatelessWidget {
               Navigator.of(context)
                   .push(slideRoute<void>(const HowItWorksScreen())),
           subtitle: 'Rooms, ticks, urgent messages, map, your board',
+        ),
+        action(
+          AppIcons.broadcast,
+          'Replay the intro tutorial',
+          () => Navigator.of(context).push(
+            slideRoute<void>(const TutorialScreen(replay: true)),
+          ),
+          subtitle: 'The quick tour from the first time you opened the app',
         ),
         section('About'),
         action(
