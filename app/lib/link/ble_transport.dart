@@ -44,6 +44,9 @@ abstract class BleTransport {
   /// Current radio status, waiting briefly while it's still unknown.
   Future<BleRadioStatus> readyStatus();
 
+  /// Status changes (Bluetooth turned off / back on).
+  Stream<BleRadioStatus> statusChanges();
+
   /// Boards advertising the LoRaChat service.
   Stream<BleDevice> scan();
 

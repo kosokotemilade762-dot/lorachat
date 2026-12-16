@@ -69,6 +69,12 @@ class SwitchableNodeLink extends NodeLink {
   @override
   int? get batteryMv => active.batteryMv;
   @override
+  int get reconnectFailures => active.reconnectFailures;
+  @override
+  bool get boardNotFound => active.boardNotFound;
+  @override
+  void onAppResumed() => active.onAppResumed();
+  @override
   Stream<BleMessage> get messages => _out.stream;
 
   @override

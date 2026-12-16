@@ -69,6 +69,9 @@ class _ReactiveBle implements BleTransport {
   }
 
   @override
+  Stream<BleRadioStatus> statusChanges() => _ble.statusStream.map(_map);
+
+  @override
   Stream<BleDevice> scan() => _ble
       .scanForDevices(
         withServices: [_service],

@@ -60,6 +60,16 @@ class _StatusBarState extends State<StatusBar> {
         AppColors.textSecondary,
         'Connecting…',
       ),
+      LinkState.reconnecting when link.boardNotFound => (
+        AppIcons.bluetoothOff,
+        AppColors.error,
+        'Board not found',
+      ),
+      LinkState.reconnecting => (
+        AppIcons.bluetooth,
+        AppColors.warning,
+        'Reconnecting…',
+      ),
       LinkState.lost => (AppIcons.bluetoothOff, AppColors.error, 'Signal lost'),
       LinkState.idle => (
         AppIcons.bluetoothOff,

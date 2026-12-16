@@ -9,6 +9,8 @@ class _NoBle implements BleTransport {
   @override
   Future<BleRadioStatus> readyStatus() async => BleRadioStatus.unsupported;
   @override
+  Stream<BleRadioStatus> statusChanges() => const Stream.empty();
+  @override
   Stream<BleDevice> scan() => const Stream.empty();
   @override
   Stream<BleConnState> connect(String id, {required Duration timeout}) =>

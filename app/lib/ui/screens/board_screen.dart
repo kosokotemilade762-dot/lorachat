@@ -29,6 +29,7 @@ class BoardScreen extends StatelessWidget {
     return switch (link.state) {
       LinkState.idle => _Idle(link: link),
       LinkState.scanning || LinkState.connecting => _Scanning(link: link),
+      LinkState.reconnecting => _Reconnecting(link: link),
       LinkState.lost => Center(
         child: EmptyState(
           illustration: const MascotView(pose: MascotPose.lost),
@@ -39,6 +40,59 @@ class BoardScreen extends StatelessWidget {
       ),
       LinkState.connected => _Connected(link: link),
     };
+  }
+}
+
+/// The board dropped: the link retries on its own (fix 3). "Try now" skips
+/// the wait; "Forget this board" stops it (and lets you pair another).
+class _Reconnecting extends StatelessWidget {
+  const _Reconnecting({required this.link});
+  final NodeLink link;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final name = link.board?.name ?? 'your board';
+    final notFound = link.boardNotFound;
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            EmptyState(
+              illustration: MascotView(
+                pose: notFound ? MascotPose.lost : MascotPose.searching,
+              ),
+              title: notFound ? "Can't find $name" : 'Reconnecting to $name…',
+              actionLabel: 'Try now',
+              onAction: () => bleLinkOf(link)?.retryNow(),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSizes.pagePadding,
+              ),
+              child: Text(
+                notFound
+                    ? 'Is it switched on and within a few metres? LoRaChat '
+                          'keeps trying every 30 seconds. Messages it hears '
+                          'meanwhile wait on the board.'
+                    : 'Messages the board hears meanwhile wait on it and '
+                          'arrive when you reconnect.',
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSizes.gap),
+            TextButton(
+              onPressed: link.disconnect,
+              child: const Text('Forget this board'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

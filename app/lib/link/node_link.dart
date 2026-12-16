@@ -5,7 +5,10 @@ import 'package:flutter/foundation.dart';
 import '../protocol/ble_message.dart';
 
 /// Connection state between the phone and its LoRa board.
-enum LinkState { idle, scanning, connecting, connected, lost }
+/// `reconnecting`: the board dropped (or the app restarted) and the link keeps
+/// trying on its own, with backoff (fix 3, DECISIONS #77). `lost`: dropped and
+/// not retrying (Bluetooth is off, or the demo board's "lose signal").
+enum LinkState { idle, scanning, connecting, connected, reconnecting, lost }
 
 class DiscoveredBoard {
   const DiscoveredBoard({
@@ -52,6 +55,16 @@ abstract class NodeLink extends ChangeNotifier {
 
   /// True for the in-app demo board.
   bool get isDemo;
+
+  /// Reconnect attempts that failed in a row (0 while connected).
+  int get reconnectFailures => 0;
+
+  /// Reconnecting, and the board hasn't answered for a while ("board not
+  /// found": out of range or switched off).
+  bool get boardNotFound => false;
+
+  /// The app came back to the foreground: retry a dropped board now.
+  void onAppResumed() {}
 
   /// Decoded messages from the board (RECV, TX_DONE, PEER, NODE_INFO).
   Stream<BleMessage> get messages => _messages.stream;

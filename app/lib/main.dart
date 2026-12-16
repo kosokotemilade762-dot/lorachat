@@ -15,6 +15,7 @@ import 'crypto/mesh_cipher.dart';
 import 'demo/demo_world.dart';
 import 'demo/fake_node_link.dart';
 import 'link/ble_node_link.dart';
+import 'link/board_memory.dart';
 import 'link/ble_transport.dart';
 import 'link/node_link.dart';
 import 'link/switchable_node_link.dart';
@@ -114,6 +115,14 @@ Future<AppServices> createServices({
         useDemo: data.settings[AppSettings.demoModeKey] == 'true',
         demoOnly: kIsWeb,
       );
+  // Come back to the last board by itself (fix 3).
+  if (nodeLink is SwitchableNodeLink && !nodeLink.demoOnly) {
+    BoardMemory(
+      link: nodeLink.real,
+      repo: chatRepo,
+      savedId: data.settings[BoardMemory.idKey],
+    ).start(data.settings, resume: !nodeLink.usingDemo);
+  }
   final service = ChatService(
     link: nodeLink,
     store: store,

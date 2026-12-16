@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
 import 'package:lorachat/link/ble_node_link.dart';
+import 'package:lorachat/link/board_memory.dart';
+import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/link/ble_transport.dart';
 import 'package:lorachat/link/node_link.dart';
 import 'package:lorachat/link/switchable_node_link.dart';
@@ -25,6 +27,10 @@ class FakeTransport implements BleTransport {
   StreamController<List<int>>? notifyCtrl;
   final writes = <BleMessage>[];
   bool failConnect = false;
+  int connects = 0;
+  bool hang = false;
+  bool stuckWrites = false;
+  final statusCtrl = StreamController<BleRadioStatus>.broadcast();
   int mtuAsked = 0;
   int openedSettings = 0;
 
@@ -33,12 +39,16 @@ class FakeTransport implements BleTransport {
   @override
   Future<BleRadioStatus> readyStatus() async => status;
   @override
+  Stream<BleRadioStatus> statusChanges() => statusCtrl.stream;
+  @override
   Stream<BleDevice> scan() => scanCtrl.stream;
   @override
   Stream<BleConnState> connect(String id, {required Duration timeout}) {
+    connects++;
     conn = StreamController<BleConnState>(
       onListen: () {
         conn!.add(BleConnState.connecting);
+        if (hang) return;
         Timer(const Duration(milliseconds: 300), () {
           if (conn!.isClosed) return;
           conn!.add(
@@ -65,6 +75,7 @@ class FakeTransport implements BleTransport {
 
   @override
   Future<void> write(String id, List<int> data) async {
+    if (stuckWrites) return Completer<void>().future;
     final m = BleMessage.decode(Uint8List.fromList(data));
     writes.add(m);
     switch (m) {
@@ -210,17 +221,166 @@ void main() {
     });
   });
 
-  test('board drops out: lost, and Reconnect works', () {
-    fakeAsync((fake) {
-      fresh();
-      scanAndConnect(fake);
-      t.drop();
-      fake.flushMicrotasks();
-      expect(link.state, LinkState.lost);
-      expect(link.board?.name, 'LoRaChat-1A2B');
-      link.connect(link.board!);
-      fake.elapse(const Duration(seconds: 1));
-      expect(link.state, LinkState.connected);
+  group('auto-reconnect (fix 3)', () {
+    test('board drops out: reconnecting, back by itself after 1 s', () {
+      fakeAsync((fake) {
+        fresh();
+        scanAndConnect(fake);
+        t.drop();
+        fake.flushMicrotasks();
+        expect(link.state, LinkState.reconnecting);
+        expect(link.board?.name, 'LoRaChat-1A2B');
+        expect(link.boardNotFound, isFalse);
+        fake.elapse(const Duration(milliseconds: 1400)); // 1 s wait + 0.3 s
+        expect(link.state, LinkState.connected);
+        expect(link.reconnectFailures, 0);
+        // Re-asks the board for its info on the new connection.
+        expect(t.writes.whereType<BleGetInfo>(), hasLength(2));
+      });
+    });
+
+    test('backoff 1, 2, 4, 8, 15, 30, 30 s; "board not found" after 4 '
+        'failures; success resets', () {
+      fakeAsync((fake) {
+        fresh();
+        scanAndConnect(fake);
+        t.failConnect = true;
+        t.drop();
+        fake.flushMicrotasks();
+        final before = t.connects;
+        // Each try fails 0.3 s after it starts; the next wait starts then.
+        const waits = [1, 2, 4, 8, 15, 30, 30];
+        for (var i = 0; i < waits.length; i++) {
+          fake.elapse(Duration(milliseconds: waits[i] * 1000 - 200));
+          expect(t.connects, before + i, reason: 'not yet (try ${i + 1})');
+          fake.elapse(const Duration(milliseconds: 500));
+          expect(t.connects, before + i + 1, reason: 'try ${i + 1}');
+          expect(link.state, LinkState.reconnecting);
+          expect(link.reconnectFailures, i + 1);
+          expect(link.boardNotFound, i + 1 >= 4);
+        }
+        t.failConnect = false;
+        fake.elapse(const Duration(seconds: 31));
+        expect(link.state, LinkState.connected);
+        expect(link.reconnectFailures, 0);
+        expect(link.boardNotFound, isFalse);
+      });
+    });
+
+    test('app resumed: tries at once instead of waiting', () {
+      fakeAsync((fake) {
+        fresh();
+        scanAndConnect(fake);
+        t.failConnect = true;
+        t.drop();
+        fake.elapse(const Duration(seconds: 20)); // a few failures: 15 s wait
+        expect(link.nextRetryIn, isNotNull);
+        final before = t.connects;
+        t.failConnect = false;
+        link.onAppResumed();
+        expect(t.connects, before + 1);
+        fake.elapse(const Duration(milliseconds: 400));
+        expect(link.state, LinkState.connected);
+      });
+    });
+
+    test('Bluetooth off: lost, no tries; back on: reconnects at once', () {
+      fakeAsync((fake) {
+        fresh();
+        scanAndConnect(fake);
+        t.drop();
+        fake.flushMicrotasks();
+        t.statusCtrl.add(BleRadioStatus.off);
+        fake.flushMicrotasks();
+        expect(link.state, LinkState.lost);
+        expect(link.problem, BleProblem.bluetoothOff);
+        final before = t.connects;
+        fake.elapse(const Duration(minutes: 2));
+        expect(t.connects, before, reason: 'no tries while Bluetooth is off');
+        t.statusCtrl.add(BleRadioStatus.ready);
+        fake.flushMicrotasks();
+        expect(t.connects, before + 1);
+        fake.elapse(const Duration(milliseconds: 400));
+        expect(link.state, LinkState.connected);
+        expect(link.problem, isNull);
+      });
+    });
+
+    test('Bluetooth off while connected: lost; on: back', () {
+      fakeAsync((fake) {
+        fresh();
+        scanAndConnect(fake);
+        t.statusCtrl.add(BleRadioStatus.off);
+        fake.flushMicrotasks();
+        expect(link.state, LinkState.lost);
+        t.statusCtrl.add(BleRadioStatus.ready);
+        fake.elapse(const Duration(milliseconds: 400));
+        expect(link.state, LinkState.connected);
+      });
+    });
+
+    test('Disconnect stops reconnecting for good', () {
+      fakeAsync((fake) {
+        fresh();
+        scanAndConnect(fake);
+        t.failConnect = true;
+        t.drop();
+        fake.elapse(const Duration(seconds: 5));
+        link.disconnect();
+        final before = t.connects;
+        fake.elapse(const Duration(minutes: 5));
+        expect(t.connects, before);
+        expect(link.state, LinkState.idle);
+        t.statusCtrl.add(BleRadioStatus.ready);
+        link.onAppResumed();
+        fake.flushMicrotasks();
+        expect(t.connects, before);
+      });
+    });
+
+    test('a connect that never answers times out and is retried', () {
+      fakeAsync((fake) {
+        fresh();
+        scanAndConnect(fake);
+        t.drop();
+        fake.flushMicrotasks();
+        // The next connect hangs: no "connected", no "disconnected".
+        t.hang = true;
+        fake.elapse(const Duration(seconds: 1));
+        expect(link.state, LinkState.reconnecting);
+        fake.elapse(const Duration(seconds: 17)); // 12 s + 5 s watchdog
+        expect(link.reconnectFailures, 1);
+        t.hang = false;
+        fake.elapse(const Duration(seconds: 3));
+        expect(link.state, LinkState.connected);
+      });
+    });
+
+    test('resume(): reconnects to a board from the last session', () {
+      fakeAsync((fake) {
+        fresh();
+        link.resume(
+          const DiscoveredBoard(id: 'aa', name: 'LoRaChat-1A2B', rssi: 0),
+        );
+        expect(link.state, LinkState.reconnecting);
+        fake.elapse(const Duration(milliseconds: 400));
+        expect(link.state, LinkState.connected);
+        expect(link.board?.name, 'LoRaChat-1A2B');
+      });
+    });
+
+    test('a stuck write times out instead of hanging', () {
+      fakeAsync((fake) {
+        fresh();
+        scanAndConnect(fake);
+        t.stuckWrites = true;
+        var done = false;
+        link.send(const BleGetStatus()).then((_) => done = true);
+        fake.elapse(const Duration(seconds: 4));
+        expect(done, isFalse);
+        fake.elapse(const Duration(seconds: 2));
+        expect(done, isTrue);
+      });
     });
   });
 
@@ -350,6 +510,35 @@ void main() {
       }
       demo.disconnect();
       fake.flushMicrotasks();
+    });
+  });
+
+  test('BoardMemory: saves the board you connect to, resumes it on the next '
+      'start, forgets it on Disconnect', () {
+    fakeAsync((fake) {
+      fresh();
+      final repo = MemoryChatRepository();
+      BoardMemory(link: link, repo: repo).start(const {});
+      scanAndConnect(fake);
+      late Map<String, String> saved;
+      repo.load().then((d) => saved = d.settings);
+      fake.flushMicrotasks();
+      expect(saved[BoardMemory.idKey], 'aa');
+      expect(saved[BoardMemory.nameKey], 'LoRaChat-1A2B');
+
+      // Next app start: a new link reconnects by itself.
+      final t2 = FakeTransport();
+      final link2 = BleNodeLink(transport: t2);
+      BoardMemory(link: link2, repo: repo, savedId: 'aa').start(saved);
+      expect(link2.state, LinkState.reconnecting);
+      fake.elapse(const Duration(milliseconds: 400));
+      expect(link2.state, LinkState.connected);
+      expect(link2.board?.name, 'LoRaChat-1A2B');
+
+      link2.disconnect();
+      repo.load().then((d) => saved = d.settings);
+      fake.flushMicrotasks();
+      expect(saved[BoardMemory.idKey], '');
     });
   });
 }

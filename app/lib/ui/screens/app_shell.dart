@@ -39,7 +39,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _tab = AppShell.chatsTab;
   OverlayEntry? _celebration;
   StreamSubscription<ChatEvent>? _events;
@@ -62,7 +62,14 @@ class _AppShellState extends State<AppShell> {
     if (_link == null) {
       _link = context.read<NodeLink>()..addListener(_onLinkChanged);
       _lastLinkState = _link!.state;
+      WidgetsBinding.instance.addObserver(this);
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back in the foreground: retry a dropped board now (fix 3).
+    if (state == AppLifecycleState.resumed) _link?.onAppResumed();
   }
 
   @override
@@ -71,6 +78,7 @@ class _AppShellState extends State<AppShell> {
     _notifier?.onOpen = null;
     _endCelebration();
     _link?.removeListener(_onLinkChanged);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -123,7 +131,10 @@ class _AppShellState extends State<AppShell> {
     final s = _link!.state;
     if (s == _lastLinkState) return;
     if (s == LinkState.connected) AppHaptics.connected();
-    if (s == LinkState.lost) AppHaptics.disconnected();
+    final dropped =
+        s == LinkState.lost ||
+        (s == LinkState.reconnecting && _lastLinkState == LinkState.connected);
+    if (dropped) AppHaptics.disconnected();
     _lastLinkState = s;
   }
 
