@@ -10,6 +10,12 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <!-- Phase 6c: map tiles download over the internet (when there is any). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- QR scanning (DECISIONS #82): camera only. The camera plugin also asks for the
+         microphone and old-style storage; a QR scanner needs neither. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Phase 6c: GPS for the map, Find compass, location sharing and SOS. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

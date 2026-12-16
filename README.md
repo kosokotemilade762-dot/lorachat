@@ -22,8 +22,8 @@ needed.
   - network code only in the map download;
   - no extra network permissions on Android;
   - no WiFi in the firmware.
-- **Known gap:** the QR scanner library (Google ML Kit, used by `mobile_scanner`) may send
-  anonymous usage logs to Google when the phone is online (DECISIONS #81).
+- The QR scanner reads codes on the phone with a pure-Dart decoder and the standard camera
+  plugin: no Google ML Kit, nothing sent anywhere (DECISIONS #82).
 
 ## Get the builds
 

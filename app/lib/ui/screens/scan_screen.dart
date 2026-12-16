@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../../chat/chat_service.dart';
@@ -15,6 +14,7 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/qr_camera_view.dart';
 import '../widgets/screen_header.dart';
 import 'thread_screen.dart';
 
@@ -34,41 +34,6 @@ class ScanScreen extends StatefulWidget {
 class _ScanScreenState extends State<ScanScreen> {
   String? _problem;
   String? _lastCode;
-
-  /// Owned here (not by the MobileScanner widget) so leaving the screen
-  /// while the camera is still starting can't use a disposed controller.
-  MobileScannerController? _camera;
-
-  @override
-  void initState() {
-    super.initState();
-    if (ScanScreen.useCamera) {
-      _camera = MobileScannerController(
-        autoStart: false,
-        formats: const [BarcodeFormat.qrCode],
-      );
-      _startCamera();
-    }
-  }
-
-  Future<void> _startCamera() async {
-    try {
-      await _camera?.start();
-    } catch (e) {
-      // No camera / permission denied: MobileScanner shows its errorBuilder.
-      debugPrint('ScanScreen: camera did not start: $e');
-    }
-  }
-
-  @override
-  void dispose() {
-    final camera = _camera;
-    _camera = null;
-    camera?.dispose().catchError((Object e) {
-      debugPrint('ScanScreen: camera dispose: $e');
-    });
-    super.dispose();
-  }
 
   void _handle(String code) {
     if (code == _lastCode) return; // the camera reports the same code ~10x/s
@@ -167,15 +132,9 @@ class _ScanScreenState extends State<ScanScreen> {
                                   title: 'The camera scanner works in the phone app',
                                 ),
                               )
-                            : MobileScanner(
-                                controller: _camera,
-                                onDetect: (capture) {
-                                  for (final b in capture.barcodes) {
-                                    final v = b.rawValue;
-                                    if (v != null) _handle(v);
-                                  }
-                                },
-                                errorBuilder: (context, error) => const Center(
+                            : QrCameraView(
+                                onCode: _handle,
+                                error: const Center(
                                   child: EmptyState(
                                     compact: true,
                                     illustration: MascotView(
@@ -184,7 +143,7 @@ class _ScanScreenState extends State<ScanScreen> {
                                     ),
                                     title:
                                         'Camera unavailable. Allow camera access '
-                                        'for LoRaChat in Android settings.',
+                                        'for LoRaChat in your phone settings.',
                                   ),
                                 ),
                               ),

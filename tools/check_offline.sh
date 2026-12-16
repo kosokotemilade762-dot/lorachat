@@ -11,8 +11,9 @@ cd "$(dirname "$0")/.."
 fail=0
 bad() { echo "OFFLINE CHECK FAILED: $*"; fail=1; }
 
-# 1. No tracking or cloud SDKs, direct or transitive (pubspec.lock).
-deny='firebase|crashlytics|sentry|analytics|mixpanel|amplitude|appsflyer|adjust_sdk|onesignal|segment_|bugsnag|datadog|newrelic|google_mobile_ads|appcenter|posthog|supabase|amplify|dio|web_socket|grpc|socket_io|graphql|connectivity'
+# 1. No tracking or cloud SDKs, direct or transitive (pubspec.lock). ML Kit (the
+#    old QR scanner) sends usage data to Google, so it's banned too (DECISIONS #82).
+deny='firebase|crashlytics|sentry|analytics|mixpanel|amplitude|appsflyer|adjust_sdk|onesignal|segment_|bugsnag|datadog|newrelic|google_mobile_ads|appcenter|posthog|supabase|amplify|dio|web_socket|grpc|socket_io|graphql|connectivity|mobile_scanner|google_mlkit|mlkit'
 if grep -E "^  [a-z0-9_]+:" app/pubspec.lock | grep -Eio "^  ($deny)[a-z0-9_]*" ; then
   bad "a tracking or network package is in app/pubspec.lock (above)"
 fi

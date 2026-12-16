@@ -145,6 +145,7 @@ app/                       Flutter app
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLCipher SQLite / memory), DatabaseKey
   lib/notify/              MessageNotifier (local notifications + inline reply), UrgentAlerts (repeat until opened)
+  lib/scan/                QR decoder (pure Dart zxing2; camera frames, no ML Kit)
   lib/media/               thumbnails: ImageShrinker (WebP via Android channel), chunks, ImageTransfers
   lib/ui/                  screens + widgets (Map, Find, SOS screens are Phase 6c) (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
