@@ -79,8 +79,16 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       if (bn != 0) return BleError::BadLength;
       out.kind = BleKind::GetStatus;
       return BleError::Ok;
+    case 0x07:  // SET_POWER
+      if (bn != 1) return BleError::BadLength;
+      if (static_cast<int8_t>(b[0]) < kMinTxPowerDbm || static_cast<int8_t>(b[0]) > kMaxTxPowerDbm) {
+        return BleError::BadField;
+      }
+      out.kind = BleKind::SetPower;
+      out.txPower = static_cast<int8_t>(b[0]);
+      return BleError::Ok;
     case 0x85:  // STATUS
-      if (bn != 7) return BleError::BadLength;
+      if (bn != 7 && bn != 16) return BleError::BadLength;
       out.kind = BleKind::Status;
       out.queueDepth = b[0];
       out.imgQueued = b[1];
@@ -88,6 +96,12 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       out.airRate = b[3];
       out.maxFrame = b[4];
       out.airtimeMs = rd16(b + 5);
+      if (bn == 16) {
+        out.hasTxStats = true;
+        out.txPower = static_cast<int8_t>(b[7]);
+        out.txCount = rd32(b + 8);
+        out.airS = rd32(b + 12);
+      }
       return BleError::Ok;
     case 0x81:  // RECV
       if (bn < 1 + kFrameOverhead || bn > 1 + kMaxFrame) return BleError::BadLength;
@@ -162,6 +176,11 @@ size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap) {
     case BleKind::GetStatus:
       n = 1;
       break;
+    case BleKind::SetPower:
+      if (m.txPower < kMinTxPowerDbm || m.txPower > kMaxTxPowerDbm) return 0;
+      b[0] = static_cast<uint8_t>(m.txPower);
+      n = 2;
+      break;
     case BleKind::Status:
       b[0] = m.queueDepth;
       b[1] = m.imgQueued;
@@ -170,6 +189,12 @@ size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap) {
       b[4] = m.maxFrame;
       wr16(b + 5, m.airtimeMs);
       n = 8;
+      if (m.hasTxStats) {
+        b[7] = static_cast<uint8_t>(m.txPower);
+        wr32(b + 8, m.txCount);
+        wr32(b + 12, m.airS);
+        n = 17;
+      }
       break;
     case BleKind::Recv:
       if (m.dataLen < kFrameOverhead || m.dataLen > kMaxFrame) return 0;

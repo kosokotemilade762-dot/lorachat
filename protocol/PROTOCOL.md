@@ -443,6 +443,7 @@ Kinds `0x01–0x7F` go phone → node; kinds `0x81–0xFF` go node → phone.
 | `0x04` | `SET_TTL` | `ttl` (1), range 1–7 on the wire; the board keeps at most 4 (§6.4) |
 | `0x05` | `SET_RADIO` | `air_rate` (1): 0 = 2.4, 1 = 4.8, 2 = 9.6, 3 = 19.2 kbps. The node switches its radio, saves the choice, and answers with `STATUS`. |
 | `0x06` | `GET_STATUS` | empty → the node replies with `STATUS` |
+| `0x07` | `SET_POWER` | `tx_power` (1, dBm, 5–22). The node sets its radio's TX power, saves it, and answers with `STATUS` (fix 8, DECISIONS #80). A radio with fixed power (the E220 build: 22 dBm) keeps its power; `STATUS` shows what it really uses. |
 
 For `SEND`, the node builds the frame with `ver` = 1, `flags` = 0, and `src` = its own ID.
 It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
@@ -455,7 +456,7 @@ It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
 | `0x82` | `TX_DONE` | `msg_id` (4), `status` (1) |
 | `0x83` | `NODE_INFO` | `node_id` (2), `proto_ver` (1), `default_ttl` (1), `queue_depth` (1), `battery_mv` (2; 0 = unknown), `fw_version` (0–16 bytes ASCII, the rest) |
 | `0x84` | `PEER` | `rssi` (1, signed dBm), `age_s` (2, seconds since heard, saturates at 65535), announce frame (13–200 bytes) |
-| `0x85` | `STATUS` | `queue_depth` (1), `img_queued` (1), `radio` (1), `air_rate` (1), `max_frame` (1), `airtime_ms` (2) |
+| `0x85` | `STATUS` | `queue_depth` (1), `img_queued` (1), `radio` (1), `air_rate` (1), `max_frame` (1), `airtime_ms` (2), then optionally (fix 8): `tx_power` (1, signed dBm), `tx_count` (4, frames transmitted since power-on), `air_s` (4, seconds on air since power-on) |
 | `0x86` | `STORED` | `rssi` (1, signed dBm), `age_s` (2, seconds since the board heard it, saturates at 65535), frame (13–200 bytes). Same layout as `PEER`. |
 
 `TX_DONE.status` values:
@@ -476,7 +477,11 @@ It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
 - `airtime_ms`: how long one `max_frame` frame holds the channel at the current rate. The app
   uses it for the "~N packets, ~X s" estimate.
 
-The node sends `STATUS` after `GET_STATUS` and `SET_RADIO`, and when its queue changes (at most
+- `tx_power`, `tx_count`, `air_s` (firmware 0.6+, 16-byte body): the radio's TX power and how
+  much it has transmitted since power-on (frames, and total time on air), for the battery
+  card. Firmware before 0.6 sends the 7-byte body; the app then shows no stats.
+
+The node sends `STATUS` after `GET_STATUS`, `SET_RADIO` and `SET_POWER`, and when its queue changes (at most
 a few times per second). Older apps ignore it (unknown kind).
 
 `RECV` is sent for frames addressed to this node or to broadcast. It carries the frame exactly
@@ -498,7 +503,7 @@ ago (that's the "received" time it shows). Older apps ignore it (unknown kind).
 | zero bytes | `EMPTY` |
 | kind not in the tables above | `UNKNOWN_KIND` |
 | body too short, too long, or not the fixed size | `BAD_LENGTH` |
-| field out of range: `SEND` type > 15 or ttl > 7; `SET_TTL` ttl outside 1–7; `SET_RADIO` air_rate > 3; `fw_version` not printable ASCII (0x20–0x7E) | `BAD_FIELD` |
+| field out of range: `SEND` type > 15 or ttl > 7; `SET_TTL` ttl outside 1–7; `SET_RADIO` air_rate > 3; `SET_POWER` tx_power outside 5–22; `fw_version` not printable ASCII (0x20–0x7E) | `BAD_FIELD` |
 
 Size rules per kind (body = message without the kind byte):
 
@@ -509,13 +514,14 @@ Size rules per kind (body = message without the kind byte):
 | `GET_PEERS` | exactly 0 |
 | `SET_TTL` | exactly 1 |
 | `SET_RADIO` | exactly 1 |
+| `SET_POWER` | exactly 1 |
 | `GET_STATUS` | exactly 0 |
 | `RECV` | 14 to 201 |
 | `STORED` | 16 to 203 |
 | `TX_DONE` | exactly 5 |
 | `NODE_INFO` | 7 to 23 |
 | `PEER` | 16 to 203 |
-| `STATUS` | exactly 7 |
+| `STATUS` | exactly 7 or exactly 16 |
 
 The frame inside `RECV` and `PEER` is checked only for length here. Use the frame decoder for
 the rest.

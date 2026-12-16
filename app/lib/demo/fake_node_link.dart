@@ -88,9 +88,15 @@ class FakeNodeLink extends NodeLink {
         airRate: _airRate,
         maxFrame: maxFrame,
         airtimeMs: airtime[_airRate],
+        txPower: 22, // the E220 is fixed at 22 dBm
+        txCount: _txCount,
+        airS: _txAirMs ~/ 1000,
       ),
     );
   }
+
+  int _txCount = 0;
+  int _txAirMs = 0;
 
   @override
   bool get isDemo => true;
@@ -281,12 +287,19 @@ class FakeNodeLink extends NodeLink {
       case BleSetRadio r:
         if (r.airRate <= maxAirRateCode) _airRate = r.airRate;
         _sendStatus();
+      case BleSetPower():
+        _sendStatus(); // fixed-power E220: STATUS still says 22 dBm
       default:
         break; // node -> phone kinds are never written by the phone
     }
   }
 
   void _transmit(BleSend s) {
+    _txCount++;
+    _txAirMs +=
+        ((13 + s.payload.length) * 8000 / [2400, 4800, 9600, 19200][_airRate])
+            .round() +
+        30;
     final frame = Frame(
       type: s.type,
       ttl: s.ttl,

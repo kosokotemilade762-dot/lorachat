@@ -56,6 +56,7 @@ const char* kindName(mesh::BleKind k) {
     case mesh::BleKind::Stored: return "STORED";
     case mesh::BleKind::SetRadio: return "SET_RADIO";
     case mesh::BleKind::GetStatus: return "GET_STATUS";
+    case mesh::BleKind::SetPower: return "SET_POWER";
     case mesh::BleKind::Status: return "STATUS";
   }
   return "?";
@@ -67,7 +68,8 @@ mesh::BleKind kindFromName(const std::string& n) {
                                mesh::BleKind::Recv,   mesh::BleKind::TxDone,
                                mesh::BleKind::NodeInfo, mesh::BleKind::Peer,
                                mesh::BleKind::SetRadio, mesh::BleKind::GetStatus,
-                               mesh::BleKind::Status, mesh::BleKind::Stored};
+                               mesh::BleKind::Status, mesh::BleKind::Stored,
+                               mesh::BleKind::SetPower};
   for (auto k : all) {
     if (n == kindName(k)) return k;
   }
@@ -174,6 +176,9 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
       CHECK(msg.status == m["status"].get<int>());
       built.msgId = m["msg_id"];
       built.status = m["status"];
+    } else if (kind == "SET_POWER") {
+      CHECK(msg.txPower == m["tx_power"].get<int>());
+      built.txPower = m["tx_power"];
     } else if (kind == "SET_RADIO") {
       CHECK(msg.airRate == m["air_rate"].get<int>());
       built.airRate = m["air_rate"];
@@ -190,6 +195,16 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
       built.airRate = m["air_rate"];
       built.maxFrame = m["max_frame"];
       built.airtimeMs = m["airtime_ms"];
+      CHECK(msg.hasTxStats == m.contains("tx_power"));
+      if (m.contains("tx_power")) {
+        CHECK(msg.txPower == m["tx_power"].get<int>());
+        CHECK(msg.txCount == m["tx_count"].get<uint32_t>());
+        CHECK(msg.airS == m["air_s"].get<uint32_t>());
+        built.hasTxStats = true;
+        built.txPower = m["tx_power"];
+        built.txCount = m["tx_count"];
+        built.airS = m["air_s"];
+      }
     } else if (kind == "NODE_INFO") {
       CHECK(msg.nodeId == m["node_id"].get<int>());
       CHECK(msg.protoVer == m["proto_ver"].get<int>());

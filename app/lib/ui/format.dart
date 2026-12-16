@@ -22,9 +22,41 @@ int rssiLevel(
 }
 
 /// Single-cell Li-ion estimate (3.30 V empty .. 4.15 V full), linear.
+/// Single-cell LiPo voltage → percent (fix 8). Resting-voltage curve,
+/// straight lines between the points. 4200 mV = full and 3600 mV ≈ 10 %
+/// (board v2's LDO starts dropping out there: board_pins.h VBAT_LOW_MV).
 int? batteryPercent(int? mv) {
   if (mv == null || mv <= 0) return null;
-  return (((mv - 3300) / (4150 - 3300)) * 100).round().clamp(0, 100);
+  const curve = [
+    (4200, 100),
+    (4100, 90),
+    (4000, 79),
+    (3900, 66),
+    (3800, 51),
+    (3750, 41),
+    (3700, 30),
+    (3650, 20),
+    (3600, 10),
+    (3500, 3),
+    (3300, 0),
+  ];
+  if (mv >= curve.first.$1) return 100;
+  for (var i = 1; i < curve.length; i++) {
+    final (hiMv, hiPct) = curve[i - 1];
+    final (loMv, loPct) = curve[i];
+    if (mv >= loMv) {
+      return (loPct + (mv - loMv) * (hiPct - loPct) / (hiMv - loMv)).round();
+    }
+  }
+  return 0;
+}
+
+/// "3 h 12 min", "4 min", "12 s" (on-air time, fix 8).
+String formatDurationShort(int seconds) {
+  if (seconds < 60) return '$seconds s';
+  final m = seconds ~/ 60;
+  if (m < 60) return '$m min';
+  return '${m ~/ 60} h ${m % 60} min';
 }
 
 const lowBatteryPercent = 15;

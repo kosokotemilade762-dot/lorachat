@@ -111,6 +111,8 @@ struct MeshStats {
   uint32_t evicted = 0;           // queued frames pushed out by more important ones
   uint32_t inboxKept = 0;         // frames kept for the phone while it was away (fix 3)
   uint32_t inboxHanded = 0;       // ... and handed over as STORED
+  uint32_t txCount = 0;           // frames transmitted (all kinds, fix 8)
+  uint64_t txAirMs = 0;           // ... and their total time on air
 };
 
 // Hard cap on hops, whatever the frame or the phone asks for (crowd safety;
@@ -155,7 +157,9 @@ class MeshNode {
   // Sends STATUS (queue depth, radio, air rate, airtime) to the phone.
   void sendStatus();
 
-  void setBatteryMv(uint16_t mv) { batteryMv_ = mv; }
+  // Battery voltage for NODE_INFO (0 = unknown). A change of 50 mV or more
+  // since the phone was last told is pushed to it at once (fix 8).
+  void setBatteryMv(uint16_t mv);
   uint8_t defaultTtl() const { return cfg_.defaultTtl; }
   void setDefaultTtl(uint8_t ttl);
   uint16_t nodeId() const { return cfg_.nodeId; }
@@ -260,6 +264,7 @@ class MeshNode {
   MeshObserver* observer_;
   MeshStats stats_;
   uint16_t batteryMv_ = 0;
+  uint16_t batteryToldMv_ = 0;  // last value the phone was sent
 
   DedupeEntry dedupe_[kDedupeCap] = {};
   RelaySource relaySources_[kRelaySourceCap];

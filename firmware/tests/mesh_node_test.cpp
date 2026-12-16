@@ -322,9 +322,25 @@ TEST_CASE("radio error is reported to the phone") {
   CHECK(done[0].status == static_cast<uint8_t>(TxStatus::RadioError));
 }
 
+TEST_CASE("a battery change of 50 mV or more is pushed to the phone (fix 8)") {
+  Rig r;
+  r.node.setBatteryMv(4000);  // from unknown: pushed
+  REQUIRE(r.phone.of(BleKind::NodeInfo).size() == 1);
+  r.node.setBatteryMv(3970);  // -30 mV: kept, not pushed
+  r.node.setBatteryMv(3955);
+  CHECK(r.phone.of(BleKind::NodeInfo).size() == 1);
+  r.node.setBatteryMv(3945);  // slow drain: -55 mV since the phone was told
+  auto info = r.phone.of(BleKind::NodeInfo);
+  REQUIRE(info.size() == 2);
+  CHECK(info[1].batteryMv == 3945);
+  r.node.setBatteryMv(3920);  // -25 mV since then: not pushed
+  CHECK(r.phone.of(BleKind::NodeInfo).size() == 2);
+}
+
 TEST_CASE("GET_INFO, SET_TTL and GET_PEERS") {
   Rig r;
   r.node.setBatteryMv(3900);
+  r.phone.got.clear();  // the battery push above
   r.phoneCmd(BleKind::GetInfo);
   auto info = r.phone.of(BleKind::NodeInfo);
   REQUIRE(info.size() == 1);

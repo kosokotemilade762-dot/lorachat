@@ -14,6 +14,7 @@ import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../widgets/advanced_section.dart';
 import '../widgets/air_rate_card.dart';
+import '../widgets/tx_power_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/scan_pulse.dart';
@@ -424,6 +425,8 @@ class _Connected extends StatelessWidget {
             ),
             const SizedBox(height: AppSizes.gap),
             const AirRateCard(),
+            const SizedBox(height: AppSizes.gap),
+            const TxPowerCard(),
             const SizedBox(height: AppSizes.gapLarge),
             OutlinedButton.icon(
               onPressed: () =>

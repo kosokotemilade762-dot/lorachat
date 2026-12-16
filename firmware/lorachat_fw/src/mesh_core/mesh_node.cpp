@@ -404,7 +404,10 @@ void MeshNode::tick(uint32_t nowMs) {
     if (item.fromPhone) txDone(item.msgId, TxStatus::RadioError);
     return;
   }
-  addAirtime(nowMs, radio_.airtimeMs(item.n));
+  const uint32_t air = radio_.airtimeMs(item.n);
+  addAirtime(nowMs, air);
+  stats_.txCount++;
+  stats_.txAirMs += air;
   const bool image = isImageType(item.type);
   if (item.relay) {
     stats_.relayed++;
@@ -626,6 +629,12 @@ void MeshNode::txDone(uint32_t msgId, TxStatus status) {
   toPhone(m);
 }
 
+void MeshNode::setBatteryMv(uint16_t mv) {
+  const int diff = static_cast<int>(mv) - static_cast<int>(batteryToldMv_);
+  batteryMv_ = mv;
+  if ((diff >= 50 || diff <= -50) && phone_ != nullptr && phone_->connected()) sendNodeInfo();
+}
+
 void MeshNode::sendNodeInfo() {
   BleMsg m;
   m.kind = BleKind::NodeInfo;
@@ -636,6 +645,7 @@ void MeshNode::sendNodeInfo() {
   m.batteryMv = batteryMv_;
   std::strncpy(m.fwVersion, cfg_.fwVersion, kMaxFwVersion);
   m.fwVersion[kMaxFwVersion] = '\0';
+  batteryToldMv_ = batteryMv_;
   toPhone(m);
 }
 
@@ -692,6 +702,11 @@ void MeshNode::sendStatus() {
   m.maxFrame = p.maxFrame;
   const uint32_t air = p.airtimeMs(p.maxFrame);
   m.airtimeMs = static_cast<uint16_t>(air > 0xFFFF ? 0xFFFF : air);
+  m.hasTxStats = true;  // fix 8: power + how much we've transmitted
+  m.txPower = radio_.txPowerDbm();
+  m.txCount = stats_.txCount;
+  const uint64_t airS = stats_.txAirMs / 1000;
+  m.airS = airS > 0xFFFFFFFFu ? 0xFFFFFFFFu : static_cast<uint32_t>(airS);
   toPhone(m);
 }
 
@@ -740,6 +755,11 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
       sendStatus();
       return;
     case BleKind::GetStatus:
+      sendStatus();
+      return;
+    case BleKind::SetPower:
+      // A fixed-power radio (E220) ignores it; STATUS shows the real power.
+      radio_.setTxPower(m.txPower);
       sendStatus();
       return;
     default:

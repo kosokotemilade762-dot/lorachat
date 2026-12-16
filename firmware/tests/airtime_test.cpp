@@ -123,6 +123,60 @@ TEST_CASE("GET_STATUS and SET_RADIO report the radio's rate and airtime") {
   CHECK(node.airtimeMs(200) == 196);  // relay slots follow the new rate
 }
 
+namespace {
+struct PowerRadio : RateRadio {
+  int8_t power = 22;
+  int sent = 0;
+  bool transmit(const uint8_t*, size_t) override { return ++sent > 0; }
+  bool setTxPower(int8_t dbm) override {
+    power = dbm;
+    return true;
+  }
+  int8_t txPowerDbm() const override { return power; }
+};
+}  // namespace
+
+TEST_CASE("SET_POWER changes TX power; STATUS reports power, TX count and airtime") {
+  PowerRadio radio;
+  Phone phone;
+  NoRng rng;
+  MeshConfig cfg;
+  cfg.nodeId = 0x1A2B;
+  MeshNode node(cfg, radio, rng, &phone);
+
+  const uint8_t get[] = {0x06};
+  node.onPhoneMessage(get, sizeof(get), 0);
+  REQUIRE(phone.got.back().kind == BleKind::Status);
+  CHECK(phone.got.back().hasTxStats);
+  CHECK(phone.got.back().txPower == 22);
+  CHECK(phone.got.back().txCount == 0);
+  CHECK(phone.got.back().airS == 0);
+
+  const uint8_t setPower[] = {0x07, 14};
+  node.onPhoneMessage(setPower, sizeof(setPower), 0);
+  CHECK(radio.power == 14);
+  CHECK(phone.got.back().kind == BleKind::Status);
+  CHECK(phone.got.back().txPower == 14);
+
+  const uint8_t tooLow[] = {0x07, 4};  // BAD_FIELD: ignored
+  node.onPhoneMessage(tooLow, sizeof(tooLow), 0);
+  CHECK(radio.power == 14);
+
+  // Ten 200-byte frames at 2.4 kbps: 10 x 696 ms = 6.96 s on air.
+  for (uint32_t i = 0; i < 10; ++i) {
+    static const uint8_t payload[kMaxPayload] = {};
+    uint32_t t = i * 60000;
+    REQUIRE(node.originate(kTypeDebug, 0xFFFF, 100 + i, payload, kMaxPayload, t));
+    for (int k = 0; k < 400 && node.queueDepth() > 0; ++k) node.tick(t += 50);
+  }
+  CHECK(radio.sent == 10);
+  CHECK(node.stats().txCount == 10);
+  CHECK(node.stats().txAirMs == 6960);
+  node.onPhoneMessage(get, sizeof(get), 600000);
+  CHECK(phone.got.back().txCount == 10);
+  CHECK(phone.got.back().airS == 6);
+}
+
 TEST_CASE("STATUS counts queued image frames") {
   RateRadio radio;
   Phone phone;

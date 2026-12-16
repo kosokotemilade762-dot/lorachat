@@ -107,6 +107,7 @@ void main() {
           ),
           'SET_RADIO' => BleSetRadio(m['air_rate']),
           'GET_STATUS' => const BleGetStatus(),
+          'SET_POWER' => BleSetPower(m['tx_power']),
           'STATUS' => BleStatus(
             queueDepth: m['queue_depth'],
             imgQueued: m['img_queued'],
@@ -114,6 +115,9 @@ void main() {
             airRate: m['air_rate'],
             maxFrame: m['max_frame'],
             airtimeMs: m['airtime_ms'],
+            txPower: m['tx_power'],
+            txCount: m['tx_count'],
+            airS: m['air_s'],
           ),
           'PEER' => BlePeer(
             rssi: m['rssi'],
@@ -138,6 +142,8 @@ void main() {
             break;
           case BleSetRadio r:
             expect(r.airRate, m['air_rate']);
+          case BleSetPower p:
+            expect(p.dbm, m['tx_power']);
           case BleStatus s:
             expect(
               [
@@ -147,6 +153,9 @@ void main() {
                 s.airRate,
                 s.maxFrame,
                 s.airtimeMs,
+                s.txPower,
+                s.txCount,
+                s.airS,
               ],
               [
                 m['queue_depth'],
@@ -155,6 +164,9 @@ void main() {
                 m['air_rate'],
                 m['max_frame'],
                 m['airtime_ms'],
+                m['tx_power'],
+                m['tx_count'],
+                m['air_s'],
               ],
             );
           case BleSetTtl s:

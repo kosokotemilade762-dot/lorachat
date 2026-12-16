@@ -358,6 +358,54 @@
         }
       },
       {
+        "name": "SET_POWER 22 dBm",
+        "hex": "0716",
+        "msg": {
+          "kind": "SET_POWER",
+          "tx_power": 22
+        }
+      },
+      {
+        "name": "SET_POWER 5 dBm",
+        "hex": "0705",
+        "msg": {
+          "kind": "SET_POWER",
+          "tx_power": 5
+        }
+      },
+      {
+        "name": "STATUS with tx stats (fw 0.6)",
+        "hex": "8503000202c8013e0e0001e24000000e8d",
+        "msg": {
+          "kind": "STATUS",
+          "queue_depth": 3,
+          "img_queued": 0,
+          "radio": 2,
+          "air_rate": 2,
+          "max_frame": 200,
+          "airtime_ms": 318,
+          "tx_power": 14,
+          "tx_count": 123456,
+          "air_s": 3725
+        }
+      },
+      {
+        "name": "STATUS with tx stats, extremes",
+        "hex": "8500000100c802b8f7ffffffff00000000",
+        "msg": {
+          "kind": "STATUS",
+          "queue_depth": 0,
+          "img_queued": 0,
+          "radio": 1,
+          "air_rate": 0,
+          "max_frame": 200,
+          "airtime_ms": 696,
+          "tx_power": -9,
+          "tx_count": 4294967295,
+          "air_s": 0
+        }
+      },
+      {
         "name": "STATUS e220 9.6 kbps",
         "hex": "8505020102c800c5",
         "msg": {
@@ -431,9 +479,39 @@
         "error": "UNKNOWN_KIND"
       },
       {
-        "name": "kind 0x07",
-        "hex": "07",
+        "name": "kind 0x08",
+        "hex": "08",
         "error": "UNKNOWN_KIND"
+      },
+      {
+        "name": "SET_POWER empty",
+        "hex": "07",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_POWER two bytes",
+        "hex": "071010",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_POWER 4 dBm",
+        "hex": "0704",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "SET_POWER 23 dBm",
+        "hex": "0717",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "STATUS 15 bytes",
+        "hex": "85000000000000000000000000000000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "STATUS 17 bytes",
+        "hex": "850000000000000000000000000000000000",
+        "error": "BAD_LENGTH"
       },
       {
         "name": "kind 0x87",

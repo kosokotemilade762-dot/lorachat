@@ -27,11 +27,20 @@ void BlePhone::begin(uint16_t nodeId) {
   adv->addServiceUUID(kServiceUuid);  // 128-bit UUID in the advertising packet ...
   adv->setScanResponse(true);         // ... and the name in the scan response
   adv->setName(name);
+  // Fix 8 (DECISIONS #80): advertise every 160-250 ms instead of the stack's
+  // 30-60 ms default. A phone scanning in the foreground still finds the
+  // board within about a second, and an idle board uses less power.
+  adv->setMinInterval(256);  // x 0.625 ms = 160 ms
+  adv->setMaxInterval(400);  // = 250 ms
   adv->start();
 }
 
-void BlePhone::onConnect(NimBLEServer*, ble_gap_conn_desc*) {
+void BlePhone::onConnect(NimBLEServer* s, ble_gap_conn_desc* desc) {
   connectEvent_ = true;
+  // Fix 8: ask for a 30-60 ms connection interval and let the board skip up
+  // to 2 idle events (latency): chat-speed, not game-speed. 4 s supervision
+  // timeout. The phone decides; Android and iOS usually accept this range.
+  s->updateConnParams(desc->conn_handle, 24, 48, 2, 400);
   // One phone at a time: the stack stops advertising once a central connects.
 }
 

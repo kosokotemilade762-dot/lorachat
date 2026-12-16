@@ -485,6 +485,9 @@ class ChatService {
   /// STATUS ([boardStatus]).
   Future<void> setAirRate(int code) => link.send(BleSetRadio(code));
 
+  /// Sets the board's TX power (fix 8); the answer arrives as STATUS.
+  Future<void> setTxPower(int dbm) => link.send(BleSetPower(dbm));
+
   void _onIncomingImage(IncomingImage img) {
     final state = switch (img.state) {
       IncomingImageState.offered => ImageState.offered,

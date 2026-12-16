@@ -119,8 +119,14 @@ sealed class BleMessage {
       case BleGetStatus.kindId:
         len(n == 0);
         return const BleGetStatus();
+      case BleSetPower.kindId:
+        len(n == 1);
+        final dbm = b[0].toSigned(8);
+        field(dbm >= minTxPowerDbm && dbm <= maxTxPowerDbm);
+        return BleSetPower(dbm);
       case BleStatus.kindId:
-        len(n == 7);
+        len(n == 7 || n == 16);
+        final stats = n == 16;
         return BleStatus(
           queueDepth: b[0],
           imgQueued: b[1],
@@ -128,6 +134,9 @@ sealed class BleMessage {
           airRate: b[3],
           maxFrame: b[4],
           airtimeMs: readU16(b, 5),
+          txPower: stats ? b[7].toSigned(8) : null,
+          txCount: stats ? readU32(b, 8) : null,
+          airS: stats ? readU32(b, 12) : null,
         );
       case BleRecv.kindId:
         len(n >= 1 + frameOverhead && n <= 1 + maxFrame);
@@ -259,6 +268,24 @@ class BleSetRadio extends BleMessage {
   }
 }
 
+/// SET_POWER range (dBm), PROTOCOL.md §4.1 (fix 8).
+const int minTxPowerDbm = 5;
+const int maxTxPowerDbm = 22;
+
+/// Phone -> node: set the radio's TX power (fix 8). Answered with STATUS.
+class BleSetPower extends BleMessage {
+  const BleSetPower(this.dbm);
+  static const int kindId = 0x07;
+  final int dbm;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(dbm, minTxPowerDbm, maxTxPowerDbm, 'dbm');
+    out.addByte(dbm);
+  }
+}
+
 class BleGetStatus extends BleMessage {
   const BleGetStatus();
   static const int kindId = 0x06;
@@ -279,8 +306,17 @@ class BleStatus extends BleMessage {
     required this.airRate,
     required this.maxFrame,
     required this.airtimeMs,
+    this.txPower,
+    this.txCount,
+    this.airS,
   });
   static const int kindId = 0x85;
+
+  /// Firmware 0.6+ (16-byte body, fix 8); null from older firmware.
+  final int? txPower; // dBm
+  final int? txCount; // frames transmitted since power-on
+  final int? airS; // seconds on air since power-on
+  bool get hasTxStats => txPower != null;
   final int queueDepth; // frames waiting to be sent
   final int imgQueued; // how many of them are IMG_* frames
   final int radio; // see RadioKind; others reserved
@@ -303,6 +339,16 @@ class BleStatus extends BleMessage {
     _check(airtimeMs, 0, 0xFFFF, 'airtimeMs');
     out.add([queueDepth, imgQueued, radio, airRate, maxFrame]);
     writeU16(out, airtimeMs);
+    if (txPower == null && txCount == null && airS == null) return;
+    if (txPower == null || txCount == null || airS == null) {
+      throw ArgumentError('txPower, txCount and airS go together');
+    }
+    _check(txPower!, -128, 127, 'txPower');
+    _check(txCount!, 0, 0xFFFFFFFF, 'txCount');
+    _check(airS!, 0, 0xFFFFFFFF, 'airS');
+    out.addByte(txPower! & 0xFF);
+    writeU32(out, txCount!);
+    writeU32(out, airS!);
   }
 }
 

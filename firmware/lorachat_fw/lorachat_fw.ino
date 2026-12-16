@@ -8,6 +8,7 @@
 
 #include <Arduino.h>
 
+#include "battery.h"
 #include "ble_phone.h"
 #if defined(LORACHAT_E220)
 #include "radio_e220.h"
@@ -202,6 +203,11 @@ void printStats() {
       (unsigned long)s.queueFull, (unsigned long)s.radioErrors, (unsigned long)radio.overflows(),
       (unsigned long)s.imageBudgetDrops, (unsigned long)s.imageQueueDrops,
       (unsigned long)s.imageBusyDrops, busy / 10, busy % 10);
+  const uint16_t mv = readBatteryMv();
+  Serial.printf("transmitted %lu frames, %lu.%lu s on air | battery %s%u mV | cpu %lu MHz\n",
+                (unsigned long)s.txCount, (unsigned long)(s.txAirMs / 1000),
+                (unsigned long)((s.txAirMs % 1000) / 100), mv ? "" : "unknown ", mv,
+                (unsigned long)getCpuFrequencyMhz());
 }
 
 void printBle() {
@@ -411,6 +417,9 @@ void pollConsole() {
 }  // namespace
 
 void setup() {
+  // Fix 8 (DECISIONS #80): 80 MHz instead of 160 MHz. Plenty for the mesh,
+  // BLE and a 115200-baud UART; the APB clock (UART, timers) stays 80 MHz.
+  setCpuFrequencyMhz(80);
   Serial.begin(115200);
   const uint32_t t = millis();
   while (!Serial && millis() - t < 3000) delay(10);  // give USB CDC time to attach
@@ -425,6 +434,7 @@ void setup() {
   cfg.nodeId = nodeId;
   cfg.fwVersion = mesh::kFirmwareVersion;
   node = new mesh::MeshNode(cfg, radio, rng, &phone, &observer);
+  node->setBatteryMv(readBatteryMv());
   phone.begin(nodeId);
   Serial.printf("Bluetooth: advertising as LoRaChat-%s\n", id);
   printInfo();
@@ -438,6 +448,11 @@ void loop() {
   if (radio.poll(buf, n, rssi)) node->onRadioPacket(buf, n, rssi, millis());
   node->tick(millis());
   benchStep(millis());
+  static uint32_t batteryAtMs = 0;
+  if (millis() - batteryAtMs >= 30000) {  // battery every 30 s (fix 8)
+    batteryAtMs = millis();
+    node->setBatteryMv(readBatteryMv());
+  }
   switch (phone.poll(*node, millis())) {
     case BlePhone::Event::Connected: Serial.println("[BLE]  phone connected"); break;
     case BlePhone::Event::Disconnected: Serial.println("[BLE]  phone disconnected"); break;
