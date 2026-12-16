@@ -98,7 +98,7 @@ class HowItWorksScreen extends StatelessWidget {
       'Map, Find and SOS',
       [
         'Share your location with a chat: a one-time pin, live for an hour, '
-            'or live until you stop it. A pin icon in the top bar shows while '
+            'or live until you stop it. A live-location icon in the top bar shows while '
             'you are sharing live. See friends on the map and use Find for a '
             'compass arrow and distance to them.',
         'Hold SOS for 3 seconds to alert everyone nearby.',
