@@ -550,6 +550,10 @@ def ble_vectors():
                    "max_frame": 200, "airtime_ms": 65535}),
         ble_valid("PEER announce", b"\x84" + i8(-71) + (125).to_bytes(2, "big") + ann_frame,
                   {"kind": "PEER", "rssi": -71, "age_s": 125, "frame_hex": ann_frame.hex()}),
+        ble_valid("STORED frame from the board inbox", b"\x86" + i8(-98) + (612).to_bytes(2, "big") + ann_frame,
+                  {"kind": "STORED", "rssi": -98, "age_s": 612, "frame_hex": ann_frame.hex()}),
+        ble_valid("STORED age saturated", b"\x86" + i8(-120) + (65535).to_bytes(2, "big") + ann_frame,
+                  {"kind": "STORED", "rssi": -120, "age_s": 65535, "frame_hex": ann_frame.hex()}),
     ]
 
     def bad(name, raw, err):
@@ -560,7 +564,9 @@ def ble_vectors():
         bad("kind 0x00", b"\x00", "UNKNOWN_KIND"),
         bad("kind 0x7F", b"\x7f", "UNKNOWN_KIND"),
         bad("kind 0x07", b"\x07", "UNKNOWN_KIND"),
-        bad("kind 0x86", b"\x86\x00", "UNKNOWN_KIND"),
+        bad("kind 0x87", b"\x87\x00", "UNKNOWN_KIND"),
+        bad("STORED frame 12 bytes", b"\x86\xa0\x00\x01" + bytes(12), "BAD_LENGTH"),
+        bad("STORED frame 201 bytes", b"\x86\xa0\x00\x01" + bytes(201), "BAD_LENGTH"),
         bad("SET_RADIO empty", b"\x05", "BAD_LENGTH"),
         bad("SET_RADIO two bytes", b"\x05\x00\x00", "BAD_LENGTH"),
         bad("SET_RADIO rate 4", b"\x05\x04", "BAD_FIELD"),

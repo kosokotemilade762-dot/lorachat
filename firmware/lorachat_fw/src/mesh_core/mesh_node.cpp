@@ -374,6 +374,7 @@ int MeshNode::pickNext(uint32_t nowMs) const {
 void MeshNode::tick(uint32_t nowMs) {
   refillTokens(nowMs);
   maybeSendStatus(nowMs);
+  flushInbox(nowMs);
   const int next = pickNext(nowMs);
   if (next < 0) {
     accessPending_ = false;
@@ -467,12 +468,16 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
   const bool forMe = f.dst == cfg_.nodeId || f.dst == kBroadcastId;
   if (forMe) {
     stats_.delivered++;
-    BleMsg m;
-    m.kind = BleKind::Recv;
-    m.rssi = rssi;
-    std::memcpy(m.data, data, n);
-    m.dataLen = static_cast<uint8_t>(n);
-    toPhone(m);
+    if (phone_ != nullptr && phone_->connected()) {
+      BleMsg m;
+      m.kind = BleKind::Recv;
+      m.rssi = rssi;
+      std::memcpy(m.data, data, n);
+      m.dataLen = static_cast<uint8_t>(n);
+      toPhone(m);
+    } else if (inbox_.push(data, n, f.type, f.dst == kBroadcastId, rssi, nowMs)) {
+      stats_.inboxKept++;  // no phone: keep it for the next connection
+    }
     // Nodes answer pings directly (PROTOCOL §3.5): reply = request's msg_id.
     if (cfg_.answerPings && f.type == static_cast<uint8_t>(FrameType::Ping) && f.len == 0) {
       const uint8_t reply[4] = {static_cast<uint8_t>(f.msgId >> 24),
@@ -599,6 +604,18 @@ void MeshNode::toPhone(const BleMsg& m) {
   uint8_t buf[kMaxBleMsg];
   const size_t n = encodeBle(m, buf, sizeof(buf));
   if (n > 0) phone_->notify(buf, n);
+}
+
+// Board inbox -> phone, oldest first, at most 2 per tick and only while the
+// link has room, so live RECVs and TX_DONEs still get through.
+void MeshNode::flushInbox(uint32_t nowMs) {
+  if (inbox_.size() == 0 || phone_ == nullptr || !phone_->connected()) return;
+  for (int i = 0; i < 2 && phone_->canTakeMore(); i++) {
+    BleMsg m;
+    if (!inbox_.pop(m, nowMs)) return;
+    toPhone(m);
+    stats_.inboxHanded++;
+  }
 }
 
 void MeshNode::txDone(uint32_t msgId, TxStatus status) {

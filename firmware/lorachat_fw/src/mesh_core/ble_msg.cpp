@@ -117,8 +117,9 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       return BleError::Ok;
     }
     case 0x84:  // PEER
+    case 0x86:  // STORED (same layout)
       if (bn < 3 + kFrameOverhead || bn > 3 + kMaxFrame) return BleError::BadLength;
-      out.kind = BleKind::Peer;
+      out.kind = static_cast<BleKind>(buf[0]);
       out.rssi = static_cast<int8_t>(b[0]);
       out.ageS = rd16(b + 1);
       out.dataLen = static_cast<uint8_t>(bn - 3);
@@ -195,6 +196,7 @@ size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap) {
       break;
     }
     case BleKind::Peer:
+    case BleKind::Stored:
       if (m.dataLen < kFrameOverhead || m.dataLen > kMaxFrame) return 0;
       b[0] = static_cast<uint8_t>(m.rssi);
       wr16(b + 1, m.ageS);

@@ -392,6 +392,26 @@
           "age_s": 125,
           "frame_hex": "11201a2bffffa1b2c3d4259655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c65995616c696365febf"
         }
+      },
+      {
+        "name": "STORED frame from the board inbox",
+        "hex": "869e026411201a2bffffa1b2c3d4259655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c65995616c696365febf",
+        "msg": {
+          "kind": "STORED",
+          "rssi": -98,
+          "age_s": 612,
+          "frame_hex": "11201a2bffffa1b2c3d4259655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c65995616c696365febf"
+        }
+      },
+      {
+        "name": "STORED age saturated",
+        "hex": "8688ffff11201a2bffffa1b2c3d4259655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c65995616c696365febf",
+        "msg": {
+          "kind": "STORED",
+          "rssi": -120,
+          "age_s": 65535,
+          "frame_hex": "11201a2bffffa1b2c3d4259655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c65995616c696365febf"
+        }
       }
     ],
     "invalid": [
@@ -416,9 +436,19 @@
         "error": "UNKNOWN_KIND"
       },
       {
-        "name": "kind 0x86",
-        "hex": "8600",
+        "name": "kind 0x87",
+        "hex": "8700",
         "error": "UNKNOWN_KIND"
+      },
+      {
+        "name": "STORED frame 12 bytes",
+        "hex": "86a00001000000000000000000000000",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "STORED frame 201 bytes",
+        "hex": "86a00001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "error": "BAD_LENGTH"
       },
       {
         "name": "SET_RADIO empty",

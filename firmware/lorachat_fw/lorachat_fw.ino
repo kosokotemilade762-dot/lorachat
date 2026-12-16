@@ -209,6 +209,12 @@ void printBle() {
                 phone.connected() ? "connected" : "not connected", phone.mtu(),
                 (unsigned long)phone.droppedTooBig(), (unsigned long)phone.droppedFull(),
                 (unsigned long)phone.droppedInbox());
+  const auto& in = node->inbox();
+  Serial.printf("board inbox (kept while no phone): %u waiting | kept %lu, handed over %lu, "
+                "overflow %lu, expired %lu\n",
+                (unsigned)in.size(), (unsigned long)node->stats().inboxKept,
+                (unsigned long)node->stats().inboxHanded, (unsigned long)in.dropped(),
+                (unsigned long)in.expired());
 }
 
 void printPeers() {

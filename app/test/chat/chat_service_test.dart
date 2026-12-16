@@ -34,6 +34,11 @@ class RecordingLink extends FakeNodeLink {
   /// Pretend the radio heard [f] (bypasses DemoWorld).
   void hearFrame(Frame f, {int rssi = -80}) =>
       onBytesFromNode(BleRecv(rssi: rssi, frame: f.encode()).encode());
+
+  /// The board hands over [f] from its inbox, heard [ageS] seconds ago.
+  void storedFrame(Frame f, int ageS, {int rssi = -95}) => onBytesFromNode(
+    BleStored(rssi: rssi, ageS: ageS, frame: f.encode()).encode(),
+  );
 }
 
 /// Slow async setup (Argon2, X25519) happens outside fake time; the board,
@@ -469,6 +474,26 @@ void main() {
         }
         fake.elapse(const Duration(seconds: 10));
         expect(acksSent(h).length, inInclusiveRange(5, 45));
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    });
+
+    test('a room text from the board inbox: received time = when the board '
+        'heard it, "delayed" label, no stale ACK', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        final f = meshText(h, fake, 0x51000010);
+        h.link.storedFrame(f, 600); // heard 10 min ago, phone was away
+        fake.elapse(const Duration(seconds: 10));
+        final m = h.store
+            .conversation(ChatService.meshRoomId)!
+            .messages
+            .firstWhere((m) => m.msgId == f.msgId);
+        expect(m.at, h.link.now().subtract(const Duration(seconds: 610)));
+        expect(m.rssi, -95);
+        expect(acksSent(h), isEmpty);
         h.link.disconnect();
         h.service.dispose();
       });

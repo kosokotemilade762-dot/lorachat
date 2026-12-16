@@ -452,6 +452,7 @@ It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
 | `0x83` | `NODE_INFO` | `node_id` (2), `proto_ver` (1), `default_ttl` (1), `queue_depth` (1), `battery_mv` (2; 0 = unknown), `fw_version` (0–16 bytes ASCII, the rest) |
 | `0x84` | `PEER` | `rssi` (1, signed dBm), `age_s` (2, seconds since heard, saturates at 65535), announce frame (13–200 bytes) |
 | `0x85` | `STATUS` | `queue_depth` (1), `img_queued` (1), `radio` (1), `air_rate` (1), `max_frame` (1), `airtime_ms` (2) |
+| `0x86` | `STORED` | `rssi` (1, signed dBm), `age_s` (2, seconds since the board heard it, saturates at 65535), frame (13–200 bytes). Same layout as `PEER`. |
 
 `TX_DONE.status` values:
 - 0 = `SENT` (transmitted over LoRa)
@@ -477,6 +478,15 @@ a few times per second). Older apps ignore it (unknown kind).
 `RECV` is sent for frames addressed to this node or to broadcast. It carries the frame exactly
 as received, so the app re-validates it with the frame decoder.
 
+**Board inbox (`STORED`, fix 3, DECISIONS #77).** While no phone is connected, the board keeps
+the frames it would have sent as `RECV` in a ring of **32**, except `ANNOUNCE` (the peer
+cache has those), `ROOM_ACK` and `PING`. When it's full, the oldest **broadcast** frame is
+dropped first, then the oldest frame (so DMs to this board outlast room chatter). Frames older
+than **1 hour** are dropped. After a phone connects (and subscribes), the board sends them as
+`STORED`, **oldest first**, a few at a time so live traffic still gets through, and empties
+the ring. The app handles `STORED` like `RECV`, but the message was received `age_s` seconds
+ago (that's the "received" time it shows). Older apps ignore it (unknown kind).
+
 ### 4.3 BLE decode errors
 
 | Check | Error |
@@ -497,6 +507,7 @@ Size rules per kind (body = message without the kind byte):
 | `SET_RADIO` | exactly 1 |
 | `GET_STATUS` | exactly 0 |
 | `RECV` | 14 to 201 |
+| `STORED` | 16 to 203 |
 | `TX_DONE` | exactly 5 |
 | `NODE_INFO` | 7 to 23 |
 | `PEER` | 16 to 203 |

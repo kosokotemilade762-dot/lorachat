@@ -9,6 +9,7 @@
 
 #include "ble_msg.h"
 #include "frame.h"
+#include "phone_inbox.h"
 #include "radio.h"
 
 namespace mesh {
@@ -23,6 +24,9 @@ class PhoneLink {
   virtual ~PhoneLink() = default;
   virtual bool connected() const = 0;
   virtual void notify(const uint8_t* data, size_t n) = 0;
+  // Room for more right now (subscribed, outgoing buffer not filling up)?
+  // The board inbox is handed over only then, a few messages at a time.
+  virtual bool canTakeMore() const { return connected(); }
 };
 
 class Rng {
@@ -105,6 +109,8 @@ struct MeshStats {
   uint32_t relayRateDrops = 0;    // relays refused: their source is over its rate
   uint32_t relayAlone = 0;        // relays skipped: no other node around
   uint32_t evicted = 0;           // queued frames pushed out by more important ones
+  uint32_t inboxKept = 0;         // frames kept for the phone while it was away (fix 3)
+  uint32_t inboxHanded = 0;       // ... and handed over as STORED
 };
 
 // Hard cap on hops, whatever the frame or the phone asks for (crowd safety;
@@ -159,6 +165,8 @@ class MeshNode {
   // Share of the last ~20 s the channel was busy (heard + sent), per mille.
   uint16_t channelBusyPermille(uint32_t nowMs);
   const MeshStats& stats() const { return stats_; }
+  // Frames waiting for the phone (board inbox, PROTOCOL.md §4.2).
+  const PhoneInbox& inbox() const { return inbox_; }
   uint32_t randomMsgId();
   // Time a frame of n bytes holds the channel (from the radio's profile).
   uint32_t airtimeMs(size_t n) const { return radio_.airtimeMs(n); }
@@ -247,6 +255,8 @@ class MeshNode {
   Radio& radio_;
   Rng& rng_;
   PhoneLink* phone_;
+  PhoneInbox inbox_;
+  void flushInbox(uint32_t nowMs);
   MeshObserver* observer_;
   MeshStats stats_;
   uint16_t batteryMv_ = 0;

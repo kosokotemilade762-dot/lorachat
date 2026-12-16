@@ -120,6 +120,11 @@ void main() {
             ageS: m['age_s'],
             frame: unhex(m['frame_hex']),
           ),
+          'STORED' => BleStored(
+            rssi: m['rssi'],
+            ageS: m['age_s'],
+            frame: unhex(m['frame_hex']),
+          ),
           _ => throw StateError('unknown kind ${m['kind']}'),
         };
         expect(msg.runtimeType, built.runtimeType);
@@ -178,6 +183,11 @@ void main() {
               ],
             );
           case BlePeer p:
+            expect(
+              [p.rssi, p.ageS, hex(p.frame)],
+              [m['rssi'], m['age_s'], m['frame_hex']],
+            );
+          case BleStored p:
             expect(
               [p.rssi, p.ageS, hex(p.frame)],
               [m['rssi'], m['age_s'], m['frame_hex']],

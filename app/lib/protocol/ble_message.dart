@@ -157,6 +157,13 @@ sealed class BleMessage {
           ageS: readU16(b, 1),
           frame: Uint8List.fromList(b.sublist(3)),
         );
+      case BleStored.kindId:
+        len(n >= 3 + frameOverhead && n <= 3 + maxFrame);
+        return BleStored(
+          rssi: b[0].toSigned(8),
+          ageS: readU16(b, 1),
+          frame: Uint8List.fromList(b.sublist(3)),
+        );
       default:
         throw const BleFormatException(BleError.unknownKind);
     }
@@ -378,6 +385,31 @@ class BlePeer extends BleMessage {
   final int rssi;
   final int ageS;
   final Uint8List frame; // ANNOUNCE frame; decode with Frame.decode
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) {
+    _check(rssi, -128, 127, 'rssi');
+    _check(ageS, 0, 0xFFFF, 'ageS');
+    _check(frame.length, frameOverhead, maxFrame, 'frame length');
+    out.addByte(rssi & 0xFF);
+    writeU16(out, ageS);
+    out.add(frame);
+  }
+}
+
+/// A frame from the board inbox: heard [ageS] seconds ago while no phone was
+/// connected (PROTOCOL.md §4.2). Same layout as [BlePeer].
+class BleStored extends BleMessage {
+  const BleStored({
+    required this.rssi,
+    required this.ageS,
+    required this.frame,
+  });
+  static const int kindId = 0x86;
+  final int rssi;
+  final int ageS;
+  final Uint8List frame;
   @override
   int get kind => kindId;
   @override

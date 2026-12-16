@@ -934,6 +934,9 @@ class ChatService {
         await _onFrame(r.frame, r.rssi, ageS: 0, isPeerReplay: false);
       case BlePeer p:
         await _onFrame(p.frame, p.rssi, ageS: p.ageS, isPeerReplay: true);
+      case BleStored s:
+        // From the board inbox: heard while we were away (PROTOCOL.md §4.2).
+        await _onFrame(s.frame, s.rssi, ageS: s.ageS, isPeerReplay: false);
       default:
         break;
     }
@@ -1006,7 +1009,9 @@ class ChatService {
     } on FrameFormatException {
       return;
     }
-    if (!isPeerReplay && f.ttl >= ttl) _directHeard[f.src] = link.now();
+    final stored = !isPeerReplay && ageS > 0;
+    final at = link.now().subtract(Duration(seconds: ageS));
+    if (!isPeerReplay && !stored && f.ttl >= ttl) _directHeard[f.src] = at;
     // DMs and image offers skip this check: a retry reuses the msg_id, and
     // we must ACK it again in case our first ACK was lost (_onDm has its own
     // dedupe).
@@ -1025,15 +1030,15 @@ class ChatService {
         case FrameType.announce:
           _onAnnounce(f, rssi, ageS);
         case FrameType.roomMsg:
-          await _onRoomMsg(f, rssi);
+          await _onRoomMsg(f, rssi, at, stored: stored);
         case FrameType.dm:
-          await _onDm(f, rssi);
+          await _onDm(f, rssi, at);
         case FrameType.dmAck:
           await _onDmAck(f);
         case FrameType.roomAck:
-          if (!isPeerReplay) await _onRoomAck(f);
+          if (!isPeerReplay && !stored) await _onRoomAck(f);
         case FrameType.imgOffer:
-          if (!isPeerReplay) await _onImgOffer(f, rssi);
+          if (!isPeerReplay) await _onImgOffer(f, rssi, at);
         case FrameType.imgChunk:
           if (!isPeerReplay && f.dst == link.nodeInfo?.nodeId) {
             await images.onChunk(f);
@@ -1207,7 +1212,12 @@ class ChatService {
     return VerifyOutcome.verified;
   }
 
-  Future<void> _onRoomMsg(Frame f, int rssi) async {
+  Future<void> _onRoomMsg(
+    Frame f,
+    int rssi,
+    DateTime at, {
+    bool stored = false,
+  }) async {
     final p = RoomMsgPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
       if (conv.kind != ConversationKind.room || conv.roomTag != p.roomTag) {
@@ -1225,7 +1235,10 @@ class ChatService {
       if (inner.location != null || inner.sos != null) {
         // SOS only counts in #mesh, where everyone can read it.
         if (inner.sos != null && conv.id != meshRoomId) return;
-        store.applyIncomingLocation(conv.id, _incomingLocation(f, inner, rssi));
+        store.applyIncomingLocation(
+          conv.id,
+          _incomingLocation(f, inner, rssi, at),
+        );
         return;
       }
       if (inner.isReaction) {
@@ -1244,14 +1257,14 @@ class ChatService {
               m.msgId == f.msgId &&
               m.senderUserId == inner.sender,
         );
-        if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi));
-        _scheduleRoomAck(conv, f);
+        if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi, at));
+        if (!stored) _scheduleRoomAck(conv, f); // stale by now: no ACK
       }
       return;
     }
   }
 
-  Future<void> _onDm(Frame f, int rssi) async {
+  Future<void> _onDm(Frame f, int rssi, DateTime at) async {
     final p = DmPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     // The same copy arriving twice (e.g. via two relays) is ACKed once;
@@ -1279,7 +1292,7 @@ class ChatService {
         if (!already) {
           store.applyIncomingLocation(
             conv.id,
-            _incomingLocation(f, inner, rssi),
+            _incomingLocation(f, inner, rssi, at),
           );
         }
       } else if (inner.sos != null) {
@@ -1296,7 +1309,7 @@ class ChatService {
         final already = conv.messages.any(
           (m) => !m.outgoing && m.msgId == f.msgId,
         );
-        if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi));
+        if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi, at));
       }
       await _sendAck(peer, f);
       return;
@@ -1304,7 +1317,7 @@ class ChatService {
   }
 
   /// IMG_OFFER: decrypted like a DM, ACKed like a DM (PROTOCOL.md §3.8.2).
-  Future<void> _onImgOffer(Frame f, int rssi) async {
+  Future<void> _onImgOffer(Frame f, int rssi, DateTime at) async {
     final p = ImgOfferPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
@@ -1338,7 +1351,7 @@ class ChatService {
             msgId: f.msgId,
             text: SharedImage.previewText,
             outgoing: false,
-            at: link.now(),
+            at: at,
             senderUserId: peer.userId,
             senderName: peer.nickname,
             status: DeliveryStatus.delivered,
@@ -1391,13 +1404,13 @@ class ChatService {
     store.setStatus(p.bubbleId, DeliveryStatus.delivered);
   }
 
-  ChatMessage _incoming(Frame f, InnerPlaintext inner, int rssi) {
+  ChatMessage _incoming(Frame f, InnerPlaintext inner, int rssi, DateTime at) {
     final peer = store.peer(inner.sender);
     return ChatMessage(
       msgId: f.msgId,
       text: inner.text,
       outgoing: false,
-      at: link.now(),
+      at: at,
       senderUserId: inner.sender,
       senderName:
           peer?.nickname ??
@@ -1414,8 +1427,14 @@ class ChatService {
       ? null
       : DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000);
 
-  ChatMessage _incomingLocation(Frame f, InnerPlaintext inner, int rssi) {
-    final now = link.now();
+  ChatMessage _incomingLocation(
+    Frame f,
+    InnerPlaintext inner,
+    int rssi,
+    DateTime at,
+  ) {
+    final now =
+        at; // when the board heard it (earlier if it waited in the inbox)
     final SharedLocation loc;
     final l = inner.location;
     if (l != null) {
@@ -1447,7 +1466,7 @@ class ChatService {
         note: inner.text,
       );
     }
-    final base = _incoming(f, inner, rssi);
+    final base = _incoming(f, inner, rssi, at);
     return ChatMessage(
       msgId: base.msgId,
       text: SharedLocation.previewText(loc.kind),

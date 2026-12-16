@@ -53,6 +53,7 @@ const char* kindName(mesh::BleKind k) {
     case mesh::BleKind::TxDone: return "TX_DONE";
     case mesh::BleKind::NodeInfo: return "NODE_INFO";
     case mesh::BleKind::Peer: return "PEER";
+    case mesh::BleKind::Stored: return "STORED";
     case mesh::BleKind::SetRadio: return "SET_RADIO";
     case mesh::BleKind::GetStatus: return "GET_STATUS";
     case mesh::BleKind::Status: return "STATUS";
@@ -66,7 +67,7 @@ mesh::BleKind kindFromName(const std::string& n) {
                                mesh::BleKind::Recv,   mesh::BleKind::TxDone,
                                mesh::BleKind::NodeInfo, mesh::BleKind::Peer,
                                mesh::BleKind::SetRadio, mesh::BleKind::GetStatus,
-                               mesh::BleKind::Status};
+                               mesh::BleKind::Status, mesh::BleKind::Stored};
   for (auto k : all) {
     if (n == kindName(k)) return k;
   }
@@ -157,14 +158,14 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
     } else if (kind == "SET_TTL") {
       CHECK(msg.ttl == m["ttl"].get<int>());
       built.ttl = m["ttl"];
-    } else if (kind == "RECV" || kind == "PEER") {
+    } else if (kind == "RECV" || kind == "PEER" || kind == "STORED") {
       CHECK(msg.rssi == m["rssi"].get<int>());
       CHECK(hex(msg.data, msg.dataLen) == m["frame_hex"].get<std::string>());
       built.rssi = m["rssi"];
       auto fb = unhex(m["frame_hex"]);
       built.dataLen = static_cast<uint8_t>(fb.size());
       std::memcpy(built.data, fb.data(), fb.size());
-      if (kind == "PEER") {
+      if (kind == "PEER" || kind == "STORED") {
         CHECK(msg.ageS == m["age_s"].get<int>());
         built.ageS = m["age_s"];
       }

@@ -27,6 +27,8 @@ class BlePhone : public mesh::PhoneLink,
   // mesh::PhoneLink (called from loop only)
   bool connected() const override { return connected_; }
   void notify(const uint8_t* data, size_t n) override;
+  // Subscribed and the outbox is mostly empty: the board inbox may go out.
+  bool canTakeMore() const override;
 
   uint16_t mtu() const { return mtu_; }
   uint32_t droppedTooBig() const { return droppedTooBig_; }

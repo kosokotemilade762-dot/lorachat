@@ -57,6 +57,11 @@ void BlePhone::onWrite(NimBLECharacteristic* c, ble_gap_conn_desc*) {
   portEXIT_CRITICAL(&mux_);
 }
 
+bool BlePhone::canTakeMore() const {
+  return connected_ && tx_ != nullptr && tx_->getSubscribedCount() > 0 &&
+         outbox_.size() < mesh::PhoneOutbox::kCap / 4;
+}
+
 void BlePhone::notify(const uint8_t* data, size_t n) {
   if (!connected_) return;
   outbox_.push(data, n);

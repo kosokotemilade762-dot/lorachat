@@ -25,6 +25,7 @@ enum class BleKind : uint8_t {
   NodeInfo = 0x83,
   Peer = 0x84,
   Status = 0x85,     // queue + radio state, for backpressure and airtime estimates
+  Stored = 0x86,     // a frame from the board inbox, heard ageS seconds ago (fix 3)
 };
 
 // SET_RADIO / STATUS air rate codes (PROTOCOL.md §6.1).
@@ -51,7 +52,7 @@ struct BleMsg {
   uint32_t msgId = 0;        // Send, TxDone
   uint8_t status = 0;        // TxDone (see TxStatus; other values reserved)
   int8_t rssi = 0;           // Recv, Peer
-  uint16_t ageS = 0;         // Peer
+  uint16_t ageS = 0;         // Peer, Stored
   uint16_t nodeId = 0;       // NodeInfo
   uint8_t protoVer = 0;      // NodeInfo
   uint8_t defaultTtl = 0;    // NodeInfo
