@@ -165,7 +165,7 @@ void printHelp() {
       "  peers           phones heard announcing (cached for the app)\n"
       "  send <text>     broadcast a DEBUG text message (all nodes print it)\n"
       "  ping [id]       ping all nodes in range, or one node (hex id, e.g. ping 1A2B)\n"
-      "  ttl <1-7>       default hop limit\n"
+      "  ttl <1-7>       default hop limit (frames are capped at 4 hops)\n"
       "  log on|off      print every frame heard / sent\n"
 #if defined(LORACHAT_E220)
       "  rate <kbps>     air rate 2.4 | 4.8 | 9.6 | 19.2 (ALL boards must match; saved)\n"

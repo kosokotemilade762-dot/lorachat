@@ -21,6 +21,12 @@ location privacy + weak-signal changes (#66).
 `photo-thumbnails`, waiting for the owner's test** (`docs/PHASE_IMAGES.md`, 2 E220 boards +
 2 Android phones; `docs/BENCH_IMAGES.md` for the per-rate bench). DECISIONS #67–#70.
 
+**Competitor fixes 0–10 (RAK3172 driver + 10 fixes): built 2026-12-16 on branch
+`competitor-fixes`, waiting for the owner's test** (`docs/PHASE_RAK.md`, 2 RAK3172 boards +
+2 Android phones; test 10 re-checks thumbnails on the E220 boards). DECISIONS #71–#81.
+Open owner decisions: replace `mobile_scanner` (ML Kit sends usage logs, #81); light sleep
+(#80, needs the hardware).
+
 Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
 2. Phase 3 (software done; the 3-board relay test in `docs/PHASE3.md` is still worth running).
@@ -115,11 +121,14 @@ Apple account is needed.
 
 ```
 docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, PHASE4.md, UI_GUIDELINES.md,
-                           PHASE_IMAGES.md + BENCH_IMAGES.md (thumbnails, air rates)
+                           PHASE_IMAGES.md + BENCH_IMAGES.md (thumbnails, air rates),
+                           PHASE_RAK.md (RAK3172 boards + competitor fixes)
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
-firmware/lorachat_fw/      main sketch + radio_e220 driver (radio_rak3172 stub, not wired in) + NimBLE phone link
-                           + serial console incl. `rate` and `bench` (Arduino-specific)
-  src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic, image scheduling), codecs,
+firmware/lorachat_fw/      main sketch + radio drivers (radio_rak3172 default, radio_e220 with -DLORACHAT_E220)
+                           + NimBLE phone link + battery (GPIO3, board v2) + serial console incl.
+                           `rate`, `power` and `bench` (Arduino-specific)
+  src/mesh_core/           pure C++, NO Arduino calls; MeshNode (relay logic, crowd limits, image
+                           scheduling), PhoneInbox (frames kept while the phone is away), codecs,
                            radio.h (Radio interface + RadioProfile airtime); radio + clock injected
 firmware/phase0_test/      standalone hardware bring-up sketch
 firmware/tests/            CMake + doctest host tests for mesh_core
@@ -127,7 +136,7 @@ tools/sim/                 20-node simulator built on mesh_core (`--help`; deliv
 app/                       Flutter app
   lib/theme/               design tokens (colors, motion, haptics, icons, sizes)
   lib/protocol/            frame / BLE / payload codecs
-  lib/link/                NodeLink; BleNodeLink (real board), SwitchableNodeLink (real/demo)
+  lib/link/                NodeLink; BleNodeLink (real board, auto-reconnect), SwitchableNodeLink (real/demo), BoardMemory
   lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
   lib/chat/                ChatStore, ChatService, PayloadCipher seam
   lib/geo/                 GeoPoint / GeoFix, distance + bearing math
@@ -135,12 +144,13 @@ app/                       Flutter app
   lib/map/                 TileStore (offline map tiles), TilePlan (which tiles to save)
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLCipher SQLite / memory), DatabaseKey
-  lib/notify/              MessageNotifier (local notifications + inline reply)
+  lib/notify/              MessageNotifier (local notifications + inline reply), UrgentAlerts (repeat until opened)
   lib/media/               thumbnails: ImageShrinker (WebP via Android channel), chunks, ImageTransfers
   lib/ui/                  screens + widgets (Map, Find, SOS screens are Phase 6c) (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, test.yml
-tools/                     merge_bin.sh, make_android_keystore.sh
+tools/                     merge_bin.sh, make_android_keystore.sh, gen_vectors.py,
+                           check_offline.sh (CI: no servers/trackers, network only for map download)
 ```
 
 ## Working rules
