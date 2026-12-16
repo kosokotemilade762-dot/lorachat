@@ -43,6 +43,11 @@ jobs:
         run: |
           cmake -S tools/sim -B build/sim
           cmake --build build/sim -j
+          # Fix 6: no group size cap. The 50-node crowd run above is 50 members
+          # of one group (>= 90% gate); this checks 60 members still work
+          # (seeds 1-3 give 89.8-93.6% room delivery, so the guard is 85%).
+          ./build/sim/lorachat_sim --nodes 60 --area 2000 --range 700 --minutes 20 \
+            --room-every 600 --dm-every 900 --min-room 0.85 --min-dm 0.95
           # Fix 7: two groups of 20 side by side. Neither sees the other's
           # messages (the run fails if any reaches another group), while
           # boards still relay the other group's frames.

@@ -1,7 +1,9 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
@@ -79,6 +81,58 @@ void main() {
 
     await services.link.disconnect();
     await tester.pump(const Duration(milliseconds: 10));
+    await tester.pumpWidget(const SizedBox());
+    services.dispose();
+  });
+
+  testWidgets('People: 60 people in one group, the list scrolls to the last', (
+    tester,
+  ) async {
+    // Fix 6: a group is a shared key, not a list of members: no cap.
+    final world = (await tester.runAsync(() async {
+      await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+      return DemoWorld.create(random: Random(1), ackLossRate: 0);
+    }))!;
+    final link = FakeNodeLink(
+      world: world,
+      random: Random(2),
+      timings: const DemoTimings(chatterMin: Duration(hours: 1)),
+    );
+    late final AppServices services;
+    createServices(
+      notifications: NoNotifications(),
+      link: link,
+      repo: MemoryChatRepository(),
+      secrets: MemorySecretStore(),
+    ).then((s) => services = s);
+    await tester.pump();
+    services.settings.setNickname('Zoë');
+    await tester.pump();
+    for (var i = 0; i < 60; i++) {
+      services.store.upsertPeer(
+        Peer(
+          userId: 0x10000000 + i,
+          nickname: 'Fan ${i.toString().padLeft(2, '0')}',
+          nodeId: 0x2000 + i,
+          publicKey: Uint8List(32)..fillRange(0, 32, i + 1),
+          lastSeen: DateTime.now().subtract(Duration(seconds: i)),
+          rssi: -60 - i,
+        ),
+      );
+    }
+    await tester.pumpWidget(buildApp(services));
+    await tester.pump();
+    await tester.tap(find.text('People'));
+    await settle(tester);
+    expect(find.text('Fan 00'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Fan 59'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Fan 59'), findsOneWidget);
+    expect(services.store.peers, hasLength(greaterThanOrEqualTo(60)));
+
     await tester.pumpWidget(const SizedBox());
     services.dispose();
   });
