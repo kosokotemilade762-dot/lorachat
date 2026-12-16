@@ -557,14 +557,15 @@ class ChatService {
     required DateTime until,
     int? bubbleId,
     bool approximate = false,
+    bool untilStopped = false,
   }) async {
     final (conv, peer, nodeId, error) = _ready(conversationId);
     if (error != null) return (null, error);
     final now = link.now();
-    final minutes = ((until.difference(now).inSeconds + 59) ~/ 60).clamp(
-      1,
-      255,
-    );
+    // 255 = until stopped; timed shares use 1-254 (DECISIONS #83).
+    final minutes = untilStopped
+        ? LocationBody.untilStoppedMinutes
+        : ((until.difference(now).inSeconds + 59) ~/ 60).clamp(1, 254);
     final inner = _locationInner(now, fix, LocationMode.live, minutes);
     if (bubbleId == null) {
       final id = _rng.nextInt(0xFFFFFFFF) + 1;
@@ -580,6 +581,7 @@ class ChatService {
             accuracyM: fix.accuracyByte,
             liveUntil: until,
             approximate: approximate,
+            untilStopped: untilStopped,
           ),
         ),
       );
@@ -592,6 +594,7 @@ class ChatService {
         ..point = fix.point
         ..accuracyM = fix.accuracyByte
         ..liveUntil = until
+        ..untilStopped = untilStopped
         ..updatedAt = now;
     });
     await _queueUpdate(bubbleId, conv!, peer, nodeId!, inner, repeat: true);
@@ -1493,9 +1496,13 @@ class ChatService {
         ended: l.mode == LocationMode.liveEnd,
         liveUntil: switch (l.mode) {
           LocationMode.pin => null,
+          LocationMode.live when l.untilStopped => now.add(
+            SharedLocation.untilStoppedStale,
+          ),
           LocationMode.live => now.add(Duration(minutes: l.minutesLeft)),
           LocationMode.liveEnd => now,
         },
+        untilStopped: l.untilStopped,
       );
     } else {
       final sos = inner.sos!;

@@ -153,7 +153,11 @@ class _ShareSheetState extends State<_ShareSheet> {
               ListTile(
                 leading: Icon(AppIcons.stop, size: AppSizes.icon),
                 title: const Text('Stop sharing live'),
-                subtitle: Text(formatTimeLeft(live!.until.difference(now))),
+                subtitle: Text(
+                  live!.untilStopped
+                      ? 'Sharing until you stop'
+                      : formatTimeLeft(live.until.difference(now)),
+                ),
                 onTap: () => run(() async {
                   await loc.stopLive();
                   return null;
@@ -172,6 +176,22 @@ class _ShareSheetState extends State<_ShareSheet> {
                 onTap: () => run(
                   () =>
                       loc.startLive(conversationId, approximate: _approximate),
+                ),
+              ),
+            if (!liveHere)
+              ListTile(
+                leading: Icon(AppIcons.liveLocation, size: AppSizes.icon),
+                title: const Text('Share live until I stop'),
+                subtitle: const Text(
+                  'No time limit: keeps updating every 2 minutes while '
+                  'LoRaChat is open, until you tap Stop',
+                ),
+                onTap: () => run(
+                  () => loc.startLive(
+                    conversationId,
+                    approximate: _approximate,
+                    untilStopped: true,
+                  ),
                 ),
               ),
           ],

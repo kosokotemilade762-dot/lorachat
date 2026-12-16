@@ -156,6 +156,20 @@ This needs many boards, so it's covered by the simulator in CI (20, 50 and 60 no
 boards, only check that `ttl 7` on the console is accepted but sent frames are capped at 4 hops.
 With `log on`, sent frames show `ttl 4`.
 
+## 8b. Live location until stopped
+
+1. On A, in the DM with B: pin button → **Share live until I stop**.
+2. A's top bar shows a small live-location icon. On B, the bubble says
+   "Sharing live · until they stop".
+3. Leave it running for 15+ minutes with A's app open. B's position keeps updating.
+4. Tap Stop on A (Map tab bar or the pin sheet). B shows "Live location ended".
+5. Start it again, then close the app on A. After ~10 minutes, B shows the share as ended.
+
+**Pass:**
+- the share keeps going past 1 hour if you leave it;
+- Stop ends it;
+- a closed app is shown as ended after ~10 minutes.
+
 ## 9. Existing features still work
 
 From `docs/PHASE4.md`, quickly repeat these with the RAK boards:

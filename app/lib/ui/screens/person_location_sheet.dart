@@ -30,7 +30,9 @@ String locationKindLine(SharedLocation l, DateTime now) => switch (l.kind) {
   LocationKind.pin => 'Pinned a location',
   LocationKind.live =>
     l.isActive(now)
-        ? 'Sharing live · ${formatTimeLeft(l.liveUntil!.difference(now))}'
+        ? (l.untilStopped
+              ? 'Sharing live · until they stop'
+              : 'Sharing live · ${formatTimeLeft(l.liveUntil!.difference(now))}')
         : 'Live location ended',
   LocationKind.sos => l.ended ? 'SOS cancelled: safe now' : 'SOS: needs help',
 };

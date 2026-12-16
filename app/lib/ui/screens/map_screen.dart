@@ -357,12 +357,15 @@ class _LiveBar extends StatelessWidget {
           const SizedBox(width: AppSizes.gap),
           Expanded(
             child: Text(
-              'Sharing live in $where · '
-              '${formatTimeLeft(live.until.difference(now))}',
+              live.untilStopped
+                  ? 'Sharing live in $where · until you stop'
+                  : 'Sharing live in $where · '
+                        '${formatTimeLeft(live.until.difference(now))}',
               style: text.bodyMedium,
             ),
           ),
-          TextButton(onPressed: loc.extendLive, child: const Text('+1 h')),
+          if (!live.untilStopped)
+            TextButton(onPressed: loc.extendLive, child: const Text('+1 h')),
           TextButton(onPressed: loc.stopLive, child: const Text('Stop')),
         ],
       ),

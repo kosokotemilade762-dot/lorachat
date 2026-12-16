@@ -227,9 +227,18 @@ class SharedLocation {
     this.rssi,
     this.approximate = false,
     this.removed = false,
+    this.untilStopped = false,
   });
 
   final LocationKind kind;
+
+  /// Live share with no end time: runs until the sender taps Stop
+  /// (DECISIONS #83). [liveUntil] is then "ended if no update by" (10 min
+  /// after the last update).
+  bool untilStopped;
+
+  /// How long an until-stopped share stays live without an update.
+  static const untilStoppedStale = Duration(minutes: 10);
 
   /// Signal strength (dBm) of the latest update we received; null for your own.
   int? rssi;
@@ -295,6 +304,7 @@ class SharedLocation {
     rssi: rssi,
     approximate: approximate,
     removed: removed,
+    untilStopped: untilStopped,
   );
 
   Map<String, Object?> toJson() => {
@@ -309,6 +319,7 @@ class SharedLocation {
     if (rssi != null) 'r': rssi,
     if (approximate) 'ap': true,
     if (removed) 'rm': true,
+    if (untilStopped) 'us': true,
   };
 
   static SharedLocation? fromJson(Map<String, Object?> j) {
@@ -330,6 +341,7 @@ class SharedLocation {
       rssi: j['r'] as int?,
       approximate: j['ap'] == true,
       removed: j['rm'] == true,
+      untilStopped: j['us'] == true,
     );
   }
 

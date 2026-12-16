@@ -315,6 +315,9 @@ class ChatStore extends ChangeNotifier {
           ..accuracyM = loc.point != null ? loc.accuracyM : r.accuracyM
           ..ended = loc.ended
           ..liveUntil = loc.liveUntil ?? r.liveUntil
+          ..untilStopped = loc.kind == LocationKind.live
+              ? loc.untilStopped
+              : r.untilStopped
           ..updatedAt = loc.updatedAt
           ..note = loc.kind == LocationKind.sos ? loc.note : r.note
           ..rssi = loc.rssi ?? r.rssi;

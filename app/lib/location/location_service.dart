@@ -15,10 +15,16 @@ class LiveShare {
     this.bubbleId,
     this.until, {
     this.approximate = false,
+    this.untilStopped = false,
   });
   final String conversationId;
   final int bubbleId;
+
+  /// When it ends; for [untilStopped], 10 minutes after the latest update.
   DateTime until;
+
+  /// No end time: runs until you tap Stop (DECISIONS #83).
+  final bool untilStopped;
 
   /// Updates go out snapped to a ~1 km grid (DECISIONS #66).
   final bool approximate;
@@ -118,8 +124,9 @@ class LocationService extends ChangeNotifier {
     _historyTimer = Timer.periodic(every, (_) => pruneHistory());
   }
 
-  /// Most live shares can be extended to this (the wire limit is 255 min).
-  static const maxLive = Duration(minutes: 255);
+  /// Timed live shares can be extended to this (255 on the wire means
+  /// "until stopped", DECISIONS #83).
+  static const maxLive = Duration(minutes: 254);
 
   GeoFix? _fix;
   LocationAccess? _access;
@@ -190,26 +197,37 @@ class LocationService extends ChangeNotifier {
 
   // ------------------------------------------------------------ live share
 
-  /// Starts sharing your position in [conversationId] for [liveFor]
-  /// (stops any other live share first). Returns a user-facing error or null.
-  /// With [approximate], positions are snapped to a ~1 km grid first.
+  /// Starts sharing your position in [conversationId] for [liveFor], or
+  /// with [untilStopped] until you stop it (stops any other live share
+  /// first). Returns a user-facing error or null. With [approximate],
+  /// positions are snapped to a ~1 km grid first.
   Future<String?> startLive(
     String conversationId, {
     bool approximate = false,
+    bool untilStopped = false,
   }) async {
     await start();
     final f = _fix;
     if (f == null) return _noFixReason();
     if (_live != null) await stopLive();
-    final until = _now().add(liveFor);
+    final until = _now().add(
+      untilStopped ? SharedLocation.untilStoppedStale : liveFor,
+    );
     final (id, error) = await service.sendLive(
       conversationId,
       approximate ? f.approximate() : f,
       until: until,
       approximate: approximate,
+      untilStopped: untilStopped,
     );
     if (id == null) return error;
-    _live = LiveShare(conversationId, id, until, approximate: approximate);
+    _live = LiveShare(
+      conversationId,
+      id,
+      until,
+      approximate: approximate,
+      untilStopped: untilStopped,
+    );
     _liveTimer = Timer.periodic(liveEvery, (_) => _liveTick());
     notifyListeners();
     return null;
@@ -219,7 +237,9 @@ class LocationService extends ChangeNotifier {
     final l = _live;
     final f = _fix;
     if (l == null) return;
-    if (!_now().isBefore(l.until)) {
+    if (l.untilStopped) {
+      l.until = _now().add(SharedLocation.untilStoppedStale);
+    } else if (!_now().isBefore(l.until)) {
       await stopLive();
       return;
     }
@@ -230,6 +250,7 @@ class LocationService extends ChangeNotifier {
       l.approximate ? f.approximate() : f,
       until: l.until,
       bubbleId: l.bubbleId,
+      untilStopped: l.untilStopped,
     );
   }
 
@@ -237,7 +258,7 @@ class LocationService extends ChangeNotifier {
   Future<void> extendLive() async {
     final l = _live;
     final f = _fix;
-    if (l == null) return;
+    if (l == null || l.untilStopped) return;
     final now = _now();
     var until = l.until.add(liveFor);
     if (until.difference(now) > maxLive) until = now.add(maxLive);

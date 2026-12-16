@@ -267,7 +267,122 @@ void main() {
     });
   });
 
+  test(
+    'incoming until-stopped share: no end time, ends after 10 min quiet',
+    () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity)..connect(fake);
+        final ada = h.peerNamed('Ada');
+        world.anchor = here;
+        void hear(int step) {
+          world
+              .liveFrame(ada, 0x1A2B, step, minutesLeft: 255)
+              .then((f) => h.link.hearFrame(f!));
+          fake.elapse(const Duration(seconds: 2));
+        }
+
+        hear(0);
+        final dm = h.store.conversation('dm:${ada.userId}')!.messages;
+        final l = dm.single.location!;
+        expect(l.untilStopped, isTrue);
+        expect(l.isActive(h.link.now()), isTrue);
+        // Updates every 2 minutes keep it live for hours.
+        for (var step = 1; step <= 90; step++) {
+          fake.elapse(const Duration(minutes: 2) - const Duration(seconds: 2));
+          hear(step % 5);
+        }
+        expect(dm, hasLength(1));
+        expect(dm.single.location!.isActive(h.link.now()), isTrue);
+        // Then silence (out of range / phone off): ended after 10 minutes.
+        fake.elapse(const Duration(minutes: 9));
+        expect(dm.single.location!.isActive(h.link.now()), isTrue);
+        fake.elapse(const Duration(minutes: 2));
+        expect(dm.single.location!.isActive(h.link.now()), isFalse);
+      });
+    },
+  );
+
   group('LocationService', () {
+    test('until-stopped share runs for hours, ignores +1 h, ends on Stop', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity)..connect(fake);
+        final positions = FakePositions();
+        final loc = LocationService(
+          service: h.service,
+          store: h.store,
+          positions: positions,
+          headings: NoHeadingSource(),
+          now: h.link.now,
+        );
+        loc.start();
+        fake.flushMicrotasks();
+        positions.emit(fixAt(here));
+        fake.flushMicrotasks();
+
+        loc.startLive(ChatService.meshRoomId, untilStopped: true);
+        fake.elapse(const Duration(seconds: 1));
+        expect(loc.live!.untilStopped, isTrue);
+        var inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        expect(inner.location!.minutesLeft, 255);
+        expect(inner.location!.untilStopped, isTrue);
+
+        fake.elapse(const Duration(hours: 5));
+        expect(loc.live, isNotNull, reason: 'no time limit');
+        inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        expect(inner.location!.mode, LocationMode.live);
+        expect(inner.location!.minutesLeft, 255);
+        final bubble = h.store
+            .conversation(ChatService.meshRoomId)!
+            .messages
+            .lastWhere((m) => m.outgoing)
+            .location!;
+        expect(bubble.untilStopped, isTrue);
+        expect(bubble.isActive(h.link.now()), isTrue);
+
+        final before = loc.live!.until;
+        loc.extendLive(); // not offered, and a no-op
+        expect(loc.live!.until, before);
+
+        loc.stopLive();
+        fake.elapse(const Duration(seconds: 1));
+        expect(loc.live, isNull);
+        inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        expect(inner.location!.mode, LocationMode.liveEnd);
+        loc.dispose();
+      });
+    });
+
+    test('timed shares stay under 255 minutes (255 means until stopped)', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity)..connect(fake);
+        final positions = FakePositions();
+        final loc = LocationService(
+          service: h.service,
+          store: h.store,
+          positions: positions,
+          headings: NoHeadingSource(),
+          now: h.link.now,
+        );
+        loc.start();
+        fake.flushMicrotasks();
+        positions.emit(fixAt(here));
+        fake.flushMicrotasks();
+        loc.startLive(ChatService.meshRoomId);
+        fake.elapse(const Duration(seconds: 1));
+        for (var i = 0; i < 6; i++) {
+          loc.extendLive();
+          fake.flushMicrotasks();
+        }
+        fake.elapse(const Duration(seconds: 1));
+        final inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        expect(inner.location!.minutesLeft, 254);
+        expect(inner.location!.untilStopped, isFalse);
+        loc.stopLive();
+        fake.flushMicrotasks();
+        loc.dispose();
+      });
+    });
+
     test('live share sends every 2 min and ends itself after 60 min', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);

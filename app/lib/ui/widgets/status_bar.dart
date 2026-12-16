@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../link/node_link.dart';
+import '../../location/location_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
@@ -86,6 +87,13 @@ class _StatusBarState extends State<StatusBar> {
         ? formatAgo(now.difference(heard))
         : '—';
     final pct = connected ? batteryPercent(link.batteryMv) : null;
+    // Always visible while you share your live location (DECISIONS #83).
+    LiveShare? live;
+    try {
+      live = context.watch<LocationService>().live;
+    } on ProviderNotFoundException {
+      live = null; // screens tested without location
+    }
     final low = pct != null && pct < lowBatteryPercent;
 
     return Semantics(
@@ -113,6 +121,19 @@ class _StatusBarState extends State<StatusBar> {
               ),
             ),
             if (link.isDemo) ...[const SizedBox(width: 6), const _DemoPill()],
+            if (live != null) ...[
+              const SizedBox(width: 8),
+              Semantics(
+                label: live.untilStopped
+                    ? 'Sharing your live location until you stop it'
+                    : 'Sharing your live location',
+                child: Icon(
+                  AppIcons.liveLocation,
+                  size: AppSizes.iconDense,
+                  color: AppColors.accent,
+                ),
+              ),
+            ],
             const Spacer(),
             Semantics(
               label: heard == null

@@ -161,6 +161,7 @@ class DemoWorld {
     int phoneNode,
     int step, {
     bool end = false,
+    int? minutesLeft, // 255 = until stopped (DECISIONS #83)
   }) async {
     final phone = _phones[phoneNode];
     if (phone == null) return null;
@@ -171,7 +172,7 @@ class DemoWorld {
       p.userId,
       phoneUser,
     );
-    final left = (adaWalkSteps - step).clamp(1, 255);
+    final left = minutesLeft ?? (adaWalkSteps - step).clamp(1, 254);
     return _dmFrame(
       p,
       phoneNode,

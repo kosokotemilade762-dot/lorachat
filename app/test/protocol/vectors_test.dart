@@ -377,13 +377,21 @@ void main() {
             if (loc != null) {
               final l = p.location!;
               expect(
-                [l.latE7, l.lonE7, l.accuracy, l.mode.index, l.minutesLeft],
+                [
+                  l.latE7,
+                  l.lonE7,
+                  l.accuracy,
+                  l.mode.index,
+                  l.minutesLeft,
+                  l.untilStopped,
+                ],
                 [
                   loc['lat_e7'],
                   loc['lon_e7'],
                   loc['accuracy'],
                   loc['mode'],
                   loc['minutes_left'],
+                  loc['until_stopped'] ?? false,
                 ],
               );
               reencoded = InnerPlaintext.location(

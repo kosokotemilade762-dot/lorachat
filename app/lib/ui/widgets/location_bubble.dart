@@ -41,7 +41,9 @@ class LocationBubbleContent extends StatelessWidget {
         LocationKind.pin => 'You shared your location',
         LocationKind.live =>
           active
-              ? 'Sharing live · ${formatTimeLeft(l.liveUntil!.difference(now))}'
+              ? (l.untilStopped
+                    ? 'Sharing live · until you stop'
+                    : 'Sharing live · ${formatTimeLeft(l.liveUntil!.difference(now))}')
               : 'Live location ended',
         LocationKind.sos => active ? 'Your SOS' : 'Your SOS (cancelled)',
       };

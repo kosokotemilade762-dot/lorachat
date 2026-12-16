@@ -905,6 +905,24 @@
         }
       },
       {
+        "name": "inner location live until stopped",
+        "frame_type": "INNER",
+        "hex": "86bcbc56690e88f0fa1eb2633cffecfbd20c01ff",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1762560240,
+          "text": "",
+          "location": {
+            "lat_e7": 515007292,
+            "lon_e7": -1246254,
+            "accuracy": 12,
+            "mode": 1,
+            "minutes_left": 255,
+            "until_stopped": true
+          }
+        }
+      },
+      {
         "name": "inner location live end, extremes",
         "frame_type": "INNER",
         "hex": "4b0eea0d00000000faca5b17006b49d200000200",

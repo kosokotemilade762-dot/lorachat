@@ -97,8 +97,10 @@ class HowItWorksScreen extends StatelessWidget {
       AppIcons.sos,
       'Map, Find and SOS',
       [
-        'Share your location with a chat, see friends on the map, and use '
-            'Find to get a compass arrow and distance to them.',
+        'Share your location with a chat: a one-time pin, live for an hour, '
+            'or live until you stop it. A pin icon in the top bar shows while '
+            'you are sharing live. See friends on the map and use Find for a '
+            'compass arrow and distance to them.',
         'Hold SOS for 3 seconds to alert everyone nearby.',
         'The map works offline for areas you save with the download button. '
             'That download is the only time LoRaChat uses the internet.',

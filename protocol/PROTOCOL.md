@@ -214,7 +214,7 @@ Both bodies carry a position as two signed 32-bit integers in units of 10⁻⁷ 
 | 13 | 4 | `lon_e7` | −1 800 000 000 … 1 800 000 000 |
 | 17 | 1 | `accuracy` | GPS accuracy in metres, 1–254; 255 = 255 m or worse; 0 = unknown |
 | 18 | 1 | `mode` | 0 = `PIN` (one-off), 1 = `LIVE` (an update of a live share), 2 = `LIVE_END` (the live share stopped; the position is the last one) |
-| 19 | 1 | `minutes_left` | `LIVE`: minutes until the share ends, 1–255. `PIN` and `LIVE_END`: 0 |
+| 19 | 1 | `minutes_left` | `LIVE`: minutes until the share ends, 1–254; **255 = until the sender stops it** (DECISIONS #83). `PIN` and `LIVE_END`: 0 |
 
 Invalid if: not exactly 20 bytes; latitude or longitude out of range; `mode` > 2; `LIVE` with
 `minutes_left` = 0; `PIN` or `LIVE_END` with `minutes_left` ≠ 0.
@@ -222,7 +222,10 @@ Invalid if: not exactly 20 bytes; latitude or longitude out of range; `mode` > 2
 - A LOCATION can be sent in any room or DM; only that conversation's members can read it.
   In DMs it is ACKed and retried like any DM (§5.8).
 - Live sharing sends one `LIVE` update every **2 minutes** for up to **60 minutes** (the user
-  can extend it), then one `LIVE_END`. A newer `LIVE` update makes the previous one
+  can extend it), then one `LIVE_END`. With `minutes_left` = 255 it goes on until the sender
+  taps Stop. Receivers show "until stopped", and treat such a share as ended if **no update
+  arrives for 10 minutes** (sender out of range, app closed or phone off). Older apps read
+  255 as "4 h 15 min left", which each update renews. A newer `LIVE` update makes the previous one
   obsolete, so the sender stops retrying the older one.
 - A receiver shows one bubble per live share: a `LIVE` from a sender whose previous live share in
   that conversation hasn't ended updates that bubble instead of adding a new one.

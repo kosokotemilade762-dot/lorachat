@@ -248,8 +248,15 @@ class LocationBody {
   final int accuracy;
   final LocationMode mode;
 
-  /// LIVE: minutes until the share ends (1–255). Otherwise 0.
+  /// LIVE: minutes until the share ends (1–254), or [untilStoppedMinutes].
+  /// Otherwise 0.
   final int minutesLeft;
+
+  /// `minutes_left` = 255: the share runs until the sender stops it
+  /// (PROTOCOL.md §3.6.2, DECISIONS #83).
+  static const untilStoppedMinutes = 255;
+  bool get untilStopped =>
+      mode == LocationMode.live && minutesLeft == untilStoppedMinutes;
 
   void _check() {
     _checkPosition(latE7, lonE7);
