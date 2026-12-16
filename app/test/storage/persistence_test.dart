@@ -324,6 +324,8 @@ void main() {
       await db.execute('ALTER TABLE messages DROP COLUMN location');
       await db.execute('ALTER TABLE messages DROP COLUMN image_offer');
       await db.execute('ALTER TABLE messages DROP COLUMN image_bytes');
+      await db.execute('ALTER TABLE messages DROP COLUMN sent_at_ms');
+      await db.execute('ALTER TABLE messages DROP COLUMN heard_by');
       await db.setVersion(3);
       await db.close();
 
@@ -408,6 +410,8 @@ void main() {
       final db = await databaseFactoryFfi.openDatabase(path);
       await db.execute('ALTER TABLE messages DROP COLUMN image_offer');
       await db.execute('ALTER TABLE messages DROP COLUMN image_bytes');
+      await db.execute('ALTER TABLE messages DROP COLUMN sent_at_ms');
+      await db.execute('ALTER TABLE messages DROP COLUMN heard_by');
       await db.setVersion(4);
       await db.close();
 
@@ -489,6 +493,76 @@ void main() {
       expect(mine.bytes!.length, 300);
       expect(mine.bytes![0], 0x52);
       expect([mine.width, mine.height], [64, 48]);
+      await repo.close();
+      await dir.delete(recursive: true);
+    },
+  );
+
+  test(
+    'SQLite: send times and "heard by" survive a restart; v5 upgrades (v6)',
+    () async {
+      sqfliteFfiInit();
+      final dir = await Directory.systemTemp.createTemp('lorachat_db6');
+      final path = '${dir.path}/lorachat.db';
+      var repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      await repo.close();
+      final db = await databaseFactoryFfi.openDatabase(path);
+      await db.execute('ALTER TABLE messages DROP COLUMN sent_at_ms');
+      await db.execute('ALTER TABLE messages DROP COLUMN heard_by');
+      await db.setVersion(5);
+      await db.close();
+
+      repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      final store = ChatStore(
+        me: const LocalUser(userId: 1, nickname: 'You'),
+        repo: repo,
+      );
+      store.ensureRoom('room:#mesh', '#mesh', 0x1234);
+      final sent = DateTime.fromMillisecondsSinceEpoch(1797457260000);
+      store.addMessage(
+        'room:#mesh',
+        ChatMessage(
+          msgId: 1,
+          text: 'late',
+          outgoing: false,
+          at: sent.add(const Duration(minutes: 11)),
+          senderUserId: 9,
+          senderName: 'Ada',
+          status: DeliveryStatus.delivered,
+          sentAt: sent,
+        ),
+      );
+      store.addMessage(
+        'room:#mesh',
+        ChatMessage(
+          msgId: 2,
+          text: 'mine',
+          outgoing: true,
+          at: sent,
+          senderUserId: 1,
+          senderName: 'You',
+          status: DeliveryStatus.delivered,
+          heardBy: 3,
+        ),
+      );
+      await store.flush();
+      await repo.close();
+
+      repo = await SqliteChatRepository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      final msgs = (await repo.load()).conversations.single.messages;
+      final theirs = msgs.firstWhere((x) => x.msgId == 1);
+      expect(theirs.sentAt, sent);
+      expect(theirs.delayed, isTrue);
+      expect(msgs.firstWhere((x) => x.msgId == 2).heardBy, 3);
       await repo.close();
       await dir.delete(recursive: true);
     },

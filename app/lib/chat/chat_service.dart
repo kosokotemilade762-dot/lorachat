@@ -34,8 +34,12 @@ class _Pending {
     this.peerUserId,
     this.repeat = false,
     this.imageOffer = false,
+    this.roomAck = false,
   });
   final String conversationId;
+
+  /// A room text: wait for a ROOM_ACK and retry (PROTOCOL.md §5.11).
+  final bool roomAck;
   final bool isDm;
 
   /// An IMG_OFFER: sent, ACKed and retried exactly like a DM (PROTOCOL §3.8.2).
@@ -139,6 +143,20 @@ class ChatService {
   /// A peer heard below this (dBm) is on a weak link: DM retries wait
   /// [weakLinkWaitFactor] times longer, so a slow ACK coming back over
   /// relays isn't crowded out by our own retry (DECISIONS #66).
+  /// Room texts without a ROOM_ACK are sent again after these waits, then
+  /// left "on air" (PROTOCOL.md §5.11).
+  static const roomAckWaits = [Duration(seconds: 15), Duration(seconds: 30)];
+
+  /// A receiver ACKs a room text after a random wait in this window ...
+  static const roomAckMinDelay = Duration(seconds: 1);
+  static const roomAckMaxDelay = Duration(seconds: 6);
+
+  /// ... unless it has already heard this many ROOM_ACKs for it from others.
+  static const roomAckEnough = 2;
+
+  /// A failed DM is sent again when its recipient announces within this time.
+  static const resendFailedWithin = Duration(hours: 1);
+
   static const weakLinkDbm = -110;
   static const weakLinkWaitFactor = 1.5;
 
@@ -153,6 +171,15 @@ class ChatService {
   late final StreamSubscription<BleMessage> _sub;
   final Map<int, _Pending> _pending = {};
   final Set<int> _seen = {}; // src * 2^32 + msgId of frames already handled
+
+  /// ROOM_ACKers heard per acked room message, "src:msgId" -> node ids.
+  final Map<String, Set<int>> _roomAckers = {};
+
+  /// Our pending ROOM_ACKs (random delay running), by "src:msgId".
+  final Map<String, Timer> _roomAckTimers = {};
+
+  /// Failed DMs already re-sent once when their recipient announced.
+  final Set<int> _autoResent = {};
   final Set<String> _seenDmCopies =
       {}; // "src:msgId:nonce" of DMs already ACKed
   LinkState _lastState = LinkState.idle;
@@ -302,7 +329,7 @@ class ChatService {
       text: trimmed,
       replyTo: replyTo,
     ).encode();
-    await _queue(msgId, conv!, peer, nodeId!, inner);
+    await _queue(msgId, conv!, peer, nodeId!, inner, roomAck: peer == null);
     return null;
   }
 
@@ -701,6 +728,7 @@ class ChatService {
     int? ttl,
     bool repeat = false,
     bool imageOffer = false,
+    bool roomAck = false,
   }) async {
     final pending = _Pending(
       conversationId: conv.id,
@@ -711,6 +739,7 @@ class ChatService {
       ttl: ttl ?? this.ttl,
       repeat: repeat && peer == null,
       imageOffer: imageOffer && peer != null,
+      roomAck: roomAck && peer == null,
     );
     _pending[msgId] = pending;
     if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
@@ -771,6 +800,11 @@ class ChatService {
       );
       p.sent = send;
       await link.send(send);
+      // The board has it ("handed to board"); the store never moves a
+      // message backwards, so a retry of one already on air stays on air.
+      if (_pending[msgId] == p) {
+        store.setStatus(p.bubbleId, DeliveryStatus.handed);
+      }
     } catch (_) {
       _fail(msgId);
     }
@@ -783,6 +817,18 @@ class ChatService {
     p.ackTimer = null;
     final conv = store.conversation(p.conversationId);
     final nodeId = link.nodeInfo?.nodeId;
+    if (p.roomAck) {
+      // No ROOM_ACK: try again, or stop and leave it "on air".
+      if (p.attempts > roomAckWaits.length ||
+          conv == null ||
+          link.state != LinkState.connected ||
+          nodeId == null) {
+        _pending.remove(msgId);
+        return;
+      }
+      _transmit(msgId, p, conv, nodeId);
+      return;
+    }
     if (p.attempts >= ackWaits.length ||
         conv == null ||
         link.state != LinkState.connected ||
@@ -901,6 +947,13 @@ class ChatService {
       var wait = ackWaits[p.attempts - 1];
       if (_weakLink(p.peerUserId)) wait *= weakLinkWaitFactor;
       p.ackTimer = Timer(wait, () => _onAckWaitOver(t.msgId));
+    } else if (p.roomAck && p.attempts <= roomAckWaits.length) {
+      p.ackTimer = Timer(
+        roomAckWaits[p.attempts - 1],
+        () => _onAckWaitOver(t.msgId),
+      );
+    } else if (p.roomAck) {
+      _pending.remove(t.msgId); // last try is on air: no more retries
     } else {
       _pending.remove(t.msgId);
       if (p.repeat && t.status == TxStatus.sent) {
@@ -948,7 +1001,8 @@ class ChatService {
     // dedupe).
     if (!isPeerReplay &&
         f.type != FrameType.dm &&
-        f.type != FrameType.imgOffer) {
+        f.type != FrameType.imgOffer &&
+        f.type != FrameType.roomMsg) {
       final key =
           f.src * 0x100000000 +
           f.msgId; // not `<< 32`: web ints are 32-bit for shifts
@@ -965,6 +1019,8 @@ class ChatService {
           await _onDm(f, rssi);
         case FrameType.dmAck:
           await _onDmAck(f);
+        case FrameType.roomAck:
+          if (!isPeerReplay) await _onRoomAck(f);
         case FrameType.imgOffer:
           if (!isPeerReplay) await _onImgOffer(f, rssi);
         case FrameType.imgChunk:
@@ -1004,6 +1060,107 @@ class ChatService {
         keyChangedFrom: replaced?.userId,
       ),
     );
+    if (ageS == 0) _onPeerHeard(uid);
+  }
+
+  /// [userId] just announced: DMs waiting for their ACK go again now, and a
+  /// DM that failed in the last hour is sent once more (PROTOCOL.md §5.11).
+  void _onPeerHeard(int userId) {
+    final conv = store.conversation('dm:$userId');
+    final nodeId = link.nodeInfo?.nodeId;
+    if (conv == null || nodeId == null || link.state != LinkState.connected) {
+      return;
+    }
+    for (final e in _pending.entries.toList()) {
+      final p = e.value;
+      if (!p.isDm || p.peerUserId != userId || p.ackTimer == null) continue;
+      if (p.attempts >= ackWaits.length) continue; // the last wait runs out
+      p.ackTimer!.cancel();
+      p.ackTimer = null;
+      _transmit(e.key, p, conv, nodeId);
+    }
+    final since = link.now().subtract(resendFailedWithin);
+    final peer = store.peer(userId);
+    for (final m in conv.messages.toList()) {
+      if (!m.outgoing ||
+          m.status != DeliveryStatus.failed ||
+          m.location != null ||
+          m.image != null ||
+          m.at.isBefore(since) ||
+          !_autoResent.add(m.msgId)) {
+        continue;
+      }
+      final inner = InnerPlaintext(
+        sender: store.me.userId,
+        sentAt: m.at.millisecondsSinceEpoch ~/ 1000, // the original time
+        text: m.text,
+        replyTo: m.replyTo,
+      ).encode();
+      store.setStatus(m.msgId, DeliveryStatus.queued);
+      _queue(m.msgId, conv, peer, nodeId, inner);
+    }
+  }
+
+  // ---------------------------------------------------------------- room ACKs
+
+  static String _ackKey(int src, int msgId) => '$src:$msgId';
+
+  /// We showed a room text: ACK it after a random 1–6 s, unless two others
+  /// did first (PROTOCOL.md §5.11).
+  void _scheduleRoomAck(Conversation conv, Frame f) {
+    final key = _ackKey(f.src, f.msgId);
+    if (_roomAckTimers.containsKey(key)) return;
+    final spanMs =
+        roomAckMaxDelay.inMilliseconds - roomAckMinDelay.inMilliseconds;
+    final wait =
+        roomAckMinDelay + Duration(milliseconds: _rng.nextInt(spanMs + 1));
+    _roomAckTimers[key] = Timer(wait, () async {
+      _roomAckTimers.remove(key);
+      if ((_roomAckers[key]?.length ?? 0) >= roomAckEnough) return;
+      if (link.state != LinkState.connected) return;
+      final mac = await cipher.roomAckMac(conv.id, f.src, f.msgId);
+      if (mac == null || conv.roomTag == null) return;
+      await link.send(
+        BleSend(
+          type: FrameType.roomAck,
+          dst: broadcastId,
+          ttl: ttl,
+          msgId: _rng.nextInt(0xFFFFFFFF) + 1,
+          payload: RoomAckPayload(
+            roomTag: conv.roomTag!,
+            ackedSrc: f.src,
+            ackedMsgId: f.msgId,
+            mac: mac,
+          ).encode(),
+        ),
+      );
+    });
+  }
+
+  Future<void> _onRoomAck(Frame f) async {
+    final a = RoomAckPayload.decode(f.payload);
+    for (final conv in store.allConversations.toList()) {
+      if (conv.kind != ConversationKind.room || conv.roomTag != a.roomTag) {
+        continue;
+      }
+      final expected = await cipher.roomAckMac(
+        conv.id,
+        a.ackedSrc,
+        a.ackedMsgId,
+      );
+      if (expected == null || !_equal(expected, a.mac)) continue;
+      final key = _ackKey(a.ackedSrc, a.ackedMsgId);
+      final ackers = _roomAckers.putIfAbsent(key, () => <int>{})..add(f.src);
+      if (_roomAckers.length > 512) _roomAckers.remove(_roomAckers.keys.first);
+      if (a.ackedSrc == link.nodeInfo?.nodeId) {
+        final p = _pending.remove(a.ackedMsgId);
+        p?.ackTimer?.cancel();
+        final bubble = p?.bubbleId ?? a.ackedMsgId;
+        store.setStatus(bubble, DeliveryStatus.delivered);
+        store.setHeardBy(bubble, ackers.length);
+      }
+      return;
+    }
   }
 
   // ---------------------------------------------------------------- verify
@@ -1058,7 +1215,16 @@ class ChatService {
           inner.reaction!,
         );
       } else {
-        store.addMessage(conv.id, _incoming(f, inner, rssi));
+        // A retry (same msg_id, fresh nonce) is shown once but ACKed again:
+        // our first ACK may have been lost (PROTOCOL.md §5.11).
+        final already = conv.messages.any(
+          (m) =>
+              !m.outgoing &&
+              m.msgId == f.msgId &&
+              m.senderUserId == inner.sender,
+        );
+        if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi));
+        _scheduleRoomAck(conv, f);
       }
       return;
     }
@@ -1156,6 +1322,7 @@ class ChatService {
             senderName: peer.nickname,
             status: DeliveryStatus.delivered,
             rssi: rssi,
+            sentAt: _sentAt(offer.sentAt),
             image: SharedImage(
               offer: plain,
               width: offer.width,
@@ -1217,8 +1384,14 @@ class ChatService {
       status: DeliveryStatus.delivered,
       rssi: rssi,
       replyTo: inner.replyTo,
+      sentAt: _sentAt(inner.sentAt),
     );
   }
+
+  /// `sent_at` as a time, or null when 0 (unknown).
+  static DateTime? _sentAt(int unixSeconds) => unixSeconds == 0
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(unixSeconds * 1000);
 
   ChatMessage _incomingLocation(Frame f, InnerPlaintext inner, int rssi) {
     final now = link.now();
@@ -1264,6 +1437,7 @@ class ChatService {
       status: base.status,
       rssi: rssi,
       location: loc,
+      sentAt: base.sentAt,
     );
   }
 
@@ -1287,6 +1461,9 @@ class ChatService {
     link.removeListener(_onLinkChanged);
     for (final p in _pending.values) {
       p.ackTimer?.cancel();
+    }
+    for (final t in _roomAckTimers.values) {
+      t.cancel();
     }
     for (final t in _repeatTimers.values) {
       t.cancel();

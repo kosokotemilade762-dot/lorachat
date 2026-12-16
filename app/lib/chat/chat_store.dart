@@ -501,13 +501,31 @@ class ChatStore extends ChangeNotifier {
     return null;
   }
 
+  /// A room message of yours was ACKed by [count] members (ROOM_ACK).
+  void setHeardBy(int msgId, int count) {
+    final found = findOutgoing(msgId);
+    if (found == null) return;
+    final (c, m) = found;
+    if (m.heardBy >= count) return;
+    m.heardBy = count;
+    _persist(() => repo.upsertMessage(c.id, m));
+    notifyListeners();
+  }
+
   void setStatus(int msgId, DeliveryStatus status) {
     final found = findOutgoing(msgId);
     if (found == null) return;
     final (c, m) = found;
     if (m.status == status) return;
-    // Never move backwards (e.g. a late TX_DONE after the ACK).
+    // Never move backwards (e.g. a late TX_DONE after the ACK, or "handed"
+    // again for a retry that's already on air). Failing is always allowed
+    // until delivered.
     if (m.status == DeliveryStatus.delivered) return;
+    if (m.status != DeliveryStatus.failed &&
+        status != DeliveryStatus.failed &&
+        status.index < m.status.index) {
+      return;
+    }
     m.status = status;
     _persist(() => repo.upsertMessage(c.id, m));
     if (status == DeliveryStatus.delivered) {

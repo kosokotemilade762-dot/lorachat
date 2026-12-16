@@ -347,6 +347,34 @@ class DemoWorld {
         DemoPeer member() =>
             _named(room.members[_rng.nextInt(room.members.length)]);
         final out = <DemoReaction>[];
+        // Up to two members ACK a room text (PROTOCOL.md §5.11); each ACK
+        // may get lost like a DM_ACK.
+        if (got.location == null) {
+          final ackers = room.members.take(2).map(_named).toList();
+          for (final a in ackers) {
+            if (_rng.nextDouble() < ackLossRate) continue;
+            out.add((
+              delay: Duration(milliseconds: 1500 + _rng.nextInt(3500)),
+              frame: Frame(
+                type: FrameType.roomAck,
+                ttl: _rng.nextInt(3),
+                src: a.nodeId,
+                dst: broadcastId,
+                msgId: randomMsgId(),
+                payload: RoomAckPayload(
+                  roomTag: room.tag,
+                  ackedSrc: sent.src,
+                  ackedMsgId: sent.msgId,
+                  mac: await MeshCrypto.roomAckMac(
+                    room.key,
+                    sent.src,
+                    sent.msgId,
+                  ),
+                ).encode(),
+              ),
+            ));
+          }
+        }
         if (_rng.nextDouble() < reactRate) {
           final fan = member();
           out.add((

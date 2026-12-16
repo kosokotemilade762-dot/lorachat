@@ -187,9 +187,11 @@ class _MessageBubbleState extends State<MessageBubble>
           const SizedBox(height: 4),
           Text(
             m.rssi == null
-                ? formatTime(m.at)
-                : '${formatTime(m.at)} · ${m.rssi} dBm',
-            style: text.labelMedium?.copyWith(color: AppColors.textSecondary),
+                ? formatMessageTimes(m)
+                : '${formatMessageTimes(m)} · ${m.rssi} dBm',
+            style: text.labelMedium?.copyWith(
+              color: m.delayed ? AppColors.warning : AppColors.textSecondary,
+            ),
           ),
         ],
       ),
@@ -245,7 +247,7 @@ class _MessageBubbleState extends State<MessageBubble>
                 const SizedBox(width: AppSizes.gap),
               ] else
                 Text(
-                  formatTime(m.at),
+                  formatOutgoingTimes(m),
                   style: text.labelMedium?.copyWith(
                     color: AppColors.bubbleText,
                   ),

@@ -8,7 +8,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 
 /// The small status glyph at the corner of an outgoing bubble:
-/// queued = shrunken arrow, transmitted = arrow, delivered = arrow rotates into a
+/// queued = small faded arrow, handed to board = small arrow, on air = arrow, delivered = arrow rotates into a
 /// check over a spring-expanding circle, failed = retry arrow in error color.
 class DeliveryStatusIndicator extends StatefulWidget {
   const DeliveryStatusIndicator({super.key, required this.status});
@@ -52,8 +52,9 @@ class _DeliveryStatusIndicatorState extends State<DeliveryStatusIndicator>
   }
 
   static String label(DeliveryStatus s) => switch (s) {
-    DeliveryStatus.queued => 'Sending to board',
-    DeliveryStatus.transmitted => 'Sent over radio',
+    DeliveryStatus.queued => 'Waiting for the board',
+    DeliveryStatus.handed => 'With the board',
+    DeliveryStatus.transmitted => 'On air',
     DeliveryStatus.delivered => 'Delivered',
     DeliveryStatus.failed => 'Not delivered',
   };
@@ -63,7 +64,9 @@ class _DeliveryStatusIndicatorState extends State<DeliveryStatusIndicator>
     final reduced = AppMotion.reduced(context);
     final s = widget.status;
     final (icon, color, key) = switch (s) {
-      DeliveryStatus.queued || DeliveryStatus.transmitted => (
+      DeliveryStatus.queued ||
+      DeliveryStatus.handed ||
+      DeliveryStatus.transmitted => (
         AppIcons.send,
         AppColors.bubbleText,
         'send',
@@ -96,7 +99,11 @@ class _DeliveryStatusIndicatorState extends State<DeliveryStatusIndicator>
               ),
             ),
             AnimatedScale(
-              scale: s == DeliveryStatus.queued ? 0.8 : 1.0,
+              scale: switch (s) {
+                DeliveryStatus.queued => 0.7,
+                DeliveryStatus.handed => 0.85,
+                _ => 1.0,
+              },
               duration: AppMotion.adaptive(context),
               curve: AppMotion.standard,
               child: AnimatedSwitcher(

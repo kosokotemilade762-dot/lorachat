@@ -16,7 +16,7 @@ class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._db);
   final Database _db;
 
-  static const _version = 5;
+  static const _version = 6;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -136,6 +136,7 @@ class SqliteChatRepository implements ChatRepository {
         sender_name TEXT NOT NULL, status TEXT NOT NULL, rssi INTEGER,
         reply_to INTEGER, reactions TEXT, location TEXT,
         image_offer BLOB, image_bytes BLOB,
+        sent_at_ms INTEGER, heard_by INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(conversation_id, sender_user_id, msg_id))''');
     await db.execute(
       'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
@@ -172,6 +173,13 @@ class SqliteChatRepository implements ChatRepository {
       // image once it's complete.
       await db.execute('ALTER TABLE messages ADD COLUMN image_offer BLOB');
       await db.execute('ALTER TABLE messages ADD COLUMN image_bytes BLOB');
+    }
+    if (from < 6) {
+      // v6 (fix 4, DECISIONS #76): the sender's send time, room ACK count.
+      await db.execute('ALTER TABLE messages ADD COLUMN sent_at_ms INTEGER');
+      await db.execute(
+        'ALTER TABLE messages ADD COLUMN heard_by INTEGER NOT NULL DEFAULT 0',
+      );
     }
   }
 
@@ -254,6 +262,10 @@ class SqliteChatRepository implements ChatRepository {
     reactions: _decodeReactions(r['reactions'] as String?),
     location: _decodeLocation(r['location'] as String?),
     image: _decodeImage(r['image_offer'], r['image_bytes']),
+    sentAt: r['sent_at_ms'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(r['sent_at_ms'] as int),
+    heardBy: (r['heard_by'] as int?) ?? 0,
   );
 
   /// A thumbnail from its stored offer (null when missing or unreadable).
@@ -326,6 +338,8 @@ class SqliteChatRepository implements ChatRepository {
         'image_bytes': m.image?.state == ImageState.complete
             ? m.image!.bytes
             : null,
+        'sent_at_ms': m.sentAt?.millisecondsSinceEpoch,
+        'heard_by': m.heardBy,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override

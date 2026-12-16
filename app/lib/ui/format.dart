@@ -1,5 +1,6 @@
 // Pure formatting helpers (no widgets) so they're easy to unit-test.
 
+import '../chat/models.dart';
 import '../protocol/ble_message.dart';
 import '../theme/app_motion.dart';
 
@@ -36,6 +37,52 @@ String formatAgo(Duration d) {
 
 String formatTime(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+/// The time line of an incoming message (PROTOCOL.md §3.6): just the receive
+/// time when it arrived within a minute, otherwise when it was sent and when
+/// it was received, starting with "delayed · " after 2 minutes. A send time
+/// on another day gets its date.
+String formatMessageTimes(ChatMessage m) {
+  final sent = m.sentAt;
+  final delay = m.delay;
+  if (sent == null || delay == null || delay.inSeconds < 60) {
+    return formatTime(m.at);
+  }
+  final sameDay =
+      sent.year == m.at.year &&
+      sent.month == m.at.month &&
+      sent.day == m.at.day;
+  final sentText = sameDay
+      ? formatTime(sent)
+      : '${formatDay(sent)} ${formatTime(sent)}';
+  final both = 'sent $sentText · received ${formatTime(m.at)}';
+  return m.delayed ? 'delayed · $both' : both;
+}
+
+/// "16 Dec".
+String formatDay(DateTime t) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${t.day} ${months[t.month - 1]}';
+}
+
+/// The time line of an outgoing message: the time, plus "heard by N" for a
+/// room message members ACKed (PROTOCOL.md §3.9).
+String formatOutgoingTimes(ChatMessage m) => m.heardBy > 0
+    ? '${formatTime(m.at)} · heard by ${m.heardBy}'
+    : formatTime(m.at);
 
 String hex4(int v) => v.toRadixString(16).toUpperCase().padLeft(4, '0');
 

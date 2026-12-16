@@ -125,21 +125,57 @@ void main() {
     });
   });
 
-  test('#mesh message: queued -> transmitted (rooms have no ACK)', () {
-    fakeAsync((fake) {
-      final h = Harness(fake, world, identity);
-      h.connect(fake);
-      h.service.sendText(ChatService.meshRoomId, 'hello venue');
-      fake.flushMicrotasks();
-      final msg = h.store.conversation(ChatService.meshRoomId)!.messages.last;
-      expect(msg.status, DeliveryStatus.queued);
-      fake.elapse(const Duration(seconds: 1));
-      expect(msg.status, DeliveryStatus.transmitted);
-      fake.elapse(const Duration(seconds: 30));
-      expect(msg.status, DeliveryStatus.transmitted);
-      expect(h.events.map((e) => e.kind), contains(ChatEventKind.firstSuccess));
-    });
-  });
+  test(
+    '#mesh message: handed -> on air -> delivered, heard by 2 (ROOM_ACK)',
+    () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        h.service.sendText(ChatService.meshRoomId, 'hello venue');
+        fake.flushMicrotasks();
+        final msg = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+        expect(msg.status, DeliveryStatus.handed);
+        fake.elapse(const Duration(seconds: 1));
+        expect(msg.status, DeliveryStatus.transmitted);
+        expect(
+          h.events.map((e) => e.kind),
+          contains(ChatEventKind.firstSuccess),
+        );
+        fake.elapse(const Duration(seconds: 8));
+        expect(msg.status, DeliveryStatus.delivered);
+        expect(msg.heardBy, 2);
+        // ACKed: never retried.
+        fake.elapse(const Duration(seconds: 60));
+        expect(h.link.sent.where((s) => s.msgId == msg.msgId), hasLength(1));
+      });
+    },
+  );
+
+  test(
+    '#mesh message nobody ACKs: retried after 15 s and 30 s, stays on air',
+    () {
+      fakeAsync((fake) {
+        final h = Harness(fake, lossyWorld, identity);
+        h.connect(fake);
+        h.service.sendText(ChatService.meshRoomId, 'anyone?');
+        fake.flushMicrotasks();
+        final msg = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+        fake.elapse(const Duration(minutes: 2));
+        final sends = h.link.sent.where((s) => s.msgId == msg.msgId).toList();
+        expect(sends, hasLength(3)); // first + 2 retries
+        expect(sends.map((s) => s.payload.length).toSet(), hasLength(1));
+        // fresh nonce each time
+        expect(
+          sends
+              .map((s) => RoomMsgPayload.decode(s.payload).nonce.join())
+              .toSet(),
+          hasLength(3),
+        );
+        expect(msg.status, DeliveryStatus.transmitted); // never "failed"
+        expect(msg.heardBy, 0);
+      });
+    },
+  );
 
   test('encrypted DM to in-range peer: queued -> transmitted -> delivered', () {
     fakeAsync((fake) {
@@ -150,7 +186,7 @@ void main() {
       h.service.sendText(convId, 'where are you?');
       fake.flushMicrotasks();
       final msg = h.store.conversation(convId)!.messages.first;
-      expect(msg.status, DeliveryStatus.queued);
+      expect(msg.status, DeliveryStatus.handed); // the BLE write succeeded
       fake.elapse(const Duration(milliseconds: 900));
       expect(msg.status, DeliveryStatus.transmitted);
       fake.elapse(const Duration(seconds: 3));
@@ -199,7 +235,7 @@ void main() {
       final msgs = h.store.conversation(convId)!.messages;
       expect(msgs, hasLength(1));
       expect(msgs.single.msgId, isNot(msg.msgId));
-      expect(msgs.single.status, DeliveryStatus.queued);
+      expect(msgs.single.status, DeliveryStatus.handed);
     });
   });
 
@@ -289,6 +325,235 @@ void main() {
       });
     },
   );
+
+  group('room ACKs (PROTOCOL.md §5.11)', () {
+    /// A #mesh text from Ada's board, sealed with the #mesh key.
+    Frame meshText(Harness h, FakeAsync fake, int msgId, {int nonceByte = 1}) {
+      final ada = h.peerNamed('Ada');
+      final key = h.keys.room(MeshCrypto.meshRoomName)!;
+      final tag = h.store.conversation(ChatService.meshRoomId)!.roomTag!;
+      final inner = InnerPlaintext(
+        sender: ada.userId,
+        sentAt: 1797457260,
+        text: 'front left',
+      ).encode();
+      final nonce = Uint8List(nonceLength)..fillRange(0, 12, nonceByte);
+      Frame shell(Uint8List ct) => Frame(
+        type: FrameType.roomMsg,
+        ttl: 2,
+        src: ada.nodeId,
+        dst: broadcastId,
+        msgId: msgId,
+        payload: RoomMsgPayload(
+          roomTag: tag,
+          nonce: nonce,
+          ciphertext: ct,
+        ).encode(),
+      );
+      late Uint8List ct;
+      MeshCrypto.seal(
+        key,
+        nonce,
+        inner,
+        shell(Uint8List(inner.length + macTagLength)).associatedData(),
+      ).then((v) => ct = v);
+      fake.flushMicrotasks();
+      fake.elapse(const Duration(milliseconds: 1));
+      return shell(ct);
+    }
+
+    Frame ackFrom(Harness h, FakeAsync fake, int fromNode, Frame acked) {
+      final key = h.keys.room(MeshCrypto.meshRoomName)!;
+      late Uint8List mac;
+      MeshCrypto.roomAckMac(key, acked.src, acked.msgId).then((v) => mac = v);
+      fake.flushMicrotasks();
+      fake.elapse(const Duration(milliseconds: 1));
+      return Frame(
+        type: FrameType.roomAck,
+        ttl: 2,
+        src: fromNode,
+        dst: broadcastId,
+        msgId: 0x0A000000 + fromNode,
+        payload: RoomAckPayload(
+          roomTag: h.store.conversation(ChatService.meshRoomId)!.roomTag!,
+          ackedSrc: acked.src,
+          ackedMsgId: acked.msgId,
+          mac: mac,
+        ).encode(),
+      );
+    }
+
+    List<BleSend> acksSent(Harness h) =>
+        h.link.sent.where((s) => s.type == FrameType.roomAck).toList();
+
+    test(
+      'a received room text is ACKed once within 1-6 s, with a valid MAC',
+      () {
+        fakeAsync((fake) {
+          final h = Harness(fake, world, identity);
+          h.connect(fake);
+          final f = meshText(h, fake, 0x51000001);
+          h.link.hearFrame(f);
+          fake.elapse(const Duration(milliseconds: 900));
+          expect(acksSent(h), isEmpty, reason: 'waits at least 1 s');
+          fake.elapse(const Duration(seconds: 6));
+          final acks = acksSent(h);
+          expect(acks, hasLength(1));
+          expect(acks.single.dst, broadcastId);
+          final a = RoomAckPayload.decode(acks.single.payload);
+          expect([a.ackedSrc, a.ackedMsgId], [f.src, f.msgId]);
+          late Uint8List mac;
+          MeshCrypto.roomAckMac(
+            h.keys.room(MeshCrypto.meshRoomName)!,
+            f.src,
+            f.msgId,
+          ).then((v) => mac = v);
+          fake.flushMicrotasks();
+          expect(a.mac, mac);
+          // The message shows its send time from sent_at.
+          final m = h.store
+              .conversation(ChatService.meshRoomId)!
+              .messages
+              .firstWhere((m) => m.msgId == f.msgId);
+          expect(m.sentAt, DateTime.fromMillisecondsSinceEpoch(1797457260000));
+          h.link.disconnect();
+          h.service.dispose();
+        });
+      },
+    );
+
+    test('two ACKs from others heard first: no ACK of our own', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        final f = meshText(h, fake, 0x51000002);
+        h.link.hearFrame(f);
+        h.link.hearFrame(ackFrom(h, fake, 0x0C01, f));
+        h.link.hearFrame(ackFrom(h, fake, 0x0C02, f));
+        fake.elapse(const Duration(seconds: 10));
+        expect(acksSent(h), isEmpty);
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    });
+
+    test('one ACK heard is not enough: we still ACK', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        final f = meshText(h, fake, 0x51000003);
+        h.link.hearFrame(f);
+        h.link.hearFrame(ackFrom(h, fake, 0x0C01, f));
+        fake.elapse(const Duration(seconds: 10));
+        expect(acksSent(h), hasLength(1));
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    });
+
+    test('a retry (same msg_id, new nonce) is shown once and ACKed again', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        h.link.hearFrame(meshText(h, fake, 0x51000004, nonceByte: 1));
+        fake.elapse(const Duration(seconds: 7));
+        h.link.hearFrame(meshText(h, fake, 0x51000004, nonceByte: 2));
+        fake.elapse(const Duration(seconds: 7));
+        final shown = h.store
+            .conversation(ChatService.meshRoomId)!
+            .messages
+            .where((m) => m.msgId == 0x51000004);
+        expect(shown, hasLength(1));
+        expect(acksSent(h), hasLength(2));
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    });
+
+    test('a forged ROOM_ACK (bad MAC) does not mark our message delivered', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, lossyWorld, identity);
+        h.connect(fake);
+        h.service.sendText(ChatService.meshRoomId, 'mine');
+        fake.elapse(const Duration(seconds: 1));
+        final msg = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+        h.link.hearFrame(
+          Frame(
+            type: FrameType.roomAck,
+            ttl: 1,
+            src: 0x0BAD,
+            dst: broadcastId,
+            msgId: 77,
+            payload: RoomAckPayload(
+              roomTag: h.store.conversation(ChatService.meshRoomId)!.roomTag!,
+              ackedSrc: h.link.nodeInfo!.nodeId,
+              ackedMsgId: msg.msgId,
+              mac: Uint8List(8),
+            ).encode(),
+          ),
+        );
+        fake.elapse(const Duration(milliseconds: 100));
+        expect(msg.status, DeliveryStatus.transmitted);
+        expect(msg.heardBy, 0);
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    });
+  });
+
+  test(
+    'DM waiting for its ACK goes again at once when the recipient announces',
+    () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        h.connect(fake);
+        final samPeer = h.peerNamed('Sam'); // out of range: no ACK
+        final sam = h.store.peer(samPeer.userId)!;
+        final convId = h.service.openDirect(sam);
+        h.service.sendText(convId, 'you there?');
+        fake.elapse(const Duration(seconds: 2));
+        final msg = h.store.conversation(convId)!.messages.first;
+        expect(h.service.attemptsFor(msg.msgId), 1);
+        // Sam's announce is heard 2 s in, long before the 8 s wait ends.
+        h.link.hearFrame(h.world.announceFrame(samPeer));
+        fake.elapse(const Duration(seconds: 1));
+        expect(h.service.attemptsFor(msg.msgId), 2);
+        h.link.disconnect();
+        h.service.dispose();
+      });
+    },
+  );
+
+  test('a DM that failed is sent once more when the recipient announces, '
+      'keeping its original send time', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      final samPeer = h.peerNamed('Sam');
+      final sam = h.store.peer(samPeer.userId)!;
+      final convId = h.service.openDirect(sam);
+      h.service.sendText(convId, 'meet at gate B');
+      fake.elapse(const Duration(minutes: 3));
+      final msg = h.store.conversation(convId)!.messages.first;
+      expect(msg.status, DeliveryStatus.failed);
+      final before = h.link.sent.where((s) => s.msgId == msg.msgId).length;
+      h.link.hearFrame(h.world.announceFrame(samPeer));
+      fake.elapse(const Duration(seconds: 1));
+      final sends = h.link.sent.where((s) => s.msgId == msg.msgId).toList();
+      expect(sends.length, before + 1);
+      expect(msg.status, isNot(DeliveryStatus.failed));
+      // Only once: a second announce doesn't resend it again after it fails.
+      fake.elapse(const Duration(minutes: 3));
+      h.link.hearFrame(h.world.announceFrame(samPeer));
+      fake.elapse(const Duration(seconds: 1));
+      expect(
+        h.link.sent.where((s) => s.msgId == msg.msgId).length,
+        sends.length + 3, // the resend's own 3 retries, nothing more
+      );
+      h.link.disconnect();
+      h.service.dispose();
+    });
+  });
 
   test(
     'crosstalk (fix 7): other groups and forged frames are never shown',

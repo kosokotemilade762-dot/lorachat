@@ -5,7 +5,9 @@ import '../geo/geo.dart';
 
 /// Outgoing message lifecycle (UI_GUIDELINES.md §1, PLAN.md §8).
 /// Room messages end at [transmitted]; only DMs reach [delivered] (DECISIONS #18).
-enum DeliveryStatus { queued, transmitted, delivered, failed }
+/// Ticks of an outgoing message (PROTOCOL.md §5.11), in order. `handed` =
+/// the BLE write to the board succeeded; `transmitted` = on air (TX_DONE).
+enum DeliveryStatus { queued, handed, transmitted, delivered, failed }
 
 enum ConversationKind { room, direct }
 
@@ -69,6 +71,8 @@ class ChatMessage {
     Map<int, int>? reactions,
     this.location,
     this.image,
+    this.sentAt,
+    this.heardBy = 0,
   }) : reactions = reactions ?? {};
   final int msgId;
   final String text;
@@ -93,6 +97,27 @@ class ChatMessage {
   /// it loads.
   final SharedImage? image;
 
+  /// When the sender wrote it, by the sender's clock (`sent_at`, PROTOCOL.md
+  /// §3.6). Null for your own messages (they use [at]) or when unknown.
+  /// For incoming messages [at] is when this phone received it.
+  final DateTime? sentAt;
+
+  /// Room messages you sent: how many members ACKed it (ROOM_ACK, §3.9).
+  int heardBy;
+
+  /// How long an incoming message took to arrive, or null if unknown.
+  /// A sender clock ahead of ours counts as no delay.
+  Duration? get delay {
+    final s = sentAt;
+    if (outgoing || s == null) return null;
+    final d = at.difference(s);
+    return d.isNegative ? Duration.zero : d;
+  }
+
+  /// Received more than 2 minutes after it was sent (PROTOCOL.md §3.6).
+  bool get delayed => (delay ?? Duration.zero) > delayedAfter;
+  static const delayedAfter = Duration(minutes: 2);
+
   ChatMessage copy() => ChatMessage(
     msgId: msgId,
     text: text,
@@ -106,6 +131,8 @@ class ChatMessage {
     reactions: Map.of(reactions),
     location: location?.copy(),
     image: image?.copy(),
+    sentAt: sentAt,
+    heardBy: heardBy,
   );
 }
 

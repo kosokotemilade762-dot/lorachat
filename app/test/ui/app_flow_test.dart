@@ -85,9 +85,12 @@ void main() {
       await tester.pump(); // send button enables on the next frame
       await tester.tap(find.bySemanticsLabel('Send'));
       await tester.pump(const Duration(milliseconds: 50));
-      expect(find.bySemanticsLabel(RegExp('Sending to board')), findsWidgets);
+      expect(
+        find.bySemanticsLabel(RegExp('With the board|Waiting for the board')),
+        findsWidgets,
+      );
       await tester.pump(const Duration(seconds: 1));
-      expect(find.bySemanticsLabel(RegExp('Sent over radio')), findsWidgets);
+      expect(find.bySemanticsLabel(RegExp('On air|Delivered')), findsWidgets);
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text("You're on the air"), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));
