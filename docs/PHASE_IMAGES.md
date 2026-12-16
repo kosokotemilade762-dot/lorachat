@@ -22,7 +22,8 @@ How it works, in short:
 ## Setup
 
 1. **Firmware:** Actions → latest green **Firmware** run on the `photo-thumbnails` branch →
-   `lorachat-fw-merged`. Flash both boards at **0x0** (https://esptool.spacehuhn.com).
+   `lorachat-fw-merged` (on later branches the E220 image is called **`lorachat-fw-e220`**;
+   never flash `lorachat-fw-rak3172` onto an E220 board). Flash both boards at **0x0** (https://esptool.spacehuhn.com).
    After RESET the serial monitor shows `fw 0.5.0`. Type `info`: it should say
    `air rate 2.4 kbps` (your boards keep the rate they had, 2.4 by default).
 2. **App:** the APK (`lorachat-apk`) from the same branch's **Android app** run. Install it over

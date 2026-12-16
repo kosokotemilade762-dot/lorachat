@@ -596,6 +596,21 @@ bandwidth behind each setting, so the firmware's numbers are estimates until the
 runs at 9600 baud (~1 ms per byte), so handing a 200-byte frame to the module takes ~210 ms on
 top of the airtime. At 19.2 kbps the UART, not the radio, is the slower step.
 
+#### RAK3172 (board v2, DECISIONS #71)
+
+On a RAK3172 board the same four `air_rate` codes select **LoRa presets** (SX1262, LoRa P2P,
+915.125 MHz, coding rate 4/5, preamble 8, explicit header, CRC on). Airtime is the Semtech
+time-on-air formula. STATUS `radio` = 2 tells the app which table applies.
+
+| `air_rate` | Preset | LoRa bit rate | Airtime, 200-byte frame |
+|---|---|---|---|
+| 0 | SF9 / 125 kHz | ~1.8 kbps | 1005 ms |
+| 1 | SF8 / 125 kHz | ~3.1 kbps | 564 ms |
+| **2 (default)** | SF7 / 125 kHz | ~5.5 kbps | 318 ms |
+| 3 | SF7 / 250 kHz | ~10.9 kbps | 159 ms |
+
+The C3 hands frames to the RAK3172 as hex at 115200 baud (~35 ms for 200 bytes).
+
 ### 6.2 Firmware scheduling of image frames
 
 Boards look only at the frame `type` (never the payload):

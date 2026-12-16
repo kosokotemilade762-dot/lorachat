@@ -155,7 +155,7 @@ class ThumbnailSheet extends StatelessWidget {
     final status = service.boardStatus.value;
     final rate = status == null
         ? 'at the board\'s rate'
-        : 'at ${airRateLabel(status.airRate)}';
+        : 'at ${airRateLabel(status.airRate, status.radio)}';
     final packets = imageChunkCount(t.size);
     final time = formatAbout(service.images.estimateSendTime(t.size));
     final messenger = ScaffoldMessenger.of(context);
@@ -195,8 +195,9 @@ class ThumbnailSheet extends StatelessWidget {
         if (status != null && status.airRate == AirRate.kbps2_4) ...[
           const SizedBox(height: AppSizes.gap),
           Text(
-            'Your board is on the slowest rate, 2.4 kbps: this takes a while '
-            'and keeps the channel busy.',
+            'Your board is on the slowest rate, '
+            '${airRateLabel(status.airRate, status.radio)}: this takes a '
+            'while and keeps the channel busy.',
             textAlign: TextAlign.center,
             style: text.bodyMedium?.copyWith(color: AppColors.warning),
           ),

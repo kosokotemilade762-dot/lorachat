@@ -41,6 +41,18 @@ abstract final class AirRate {
     kbps19_2 => 19200,
     _ => null,
   };
+
+  /// Bits per second for a code on a given radio. On a RAK3172 the four codes
+  /// are LoRa presets (PROTOCOL.md §6.1): SF9/125, SF8/125, SF7/125, SF7/250.
+  static int? bpsFor(int radio, int code) => radio == RadioKind.rak3172
+      ? switch (code) {
+          0 => 1758,
+          1 => 3125,
+          2 => 5469,
+          3 => 10938,
+          _ => null,
+        }
+      : bps(code);
 }
 
 const int maxAirRateCode = AirRate.kbps19_2;

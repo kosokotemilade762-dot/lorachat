@@ -58,19 +58,38 @@ RadioProfile e220Profile(uint8_t code) {
   return p;
 }
 
-RadioProfile rak3172Profile() {
+uint8_t rakBandwidthIndex(uint32_t bwHz) {
+  if (bwHz >= 500000) return 2;
+  if (bwHz >= 250000) return 1;
+  return 0;
+}
+
+RadioProfile rak3172Profile(uint8_t preset) {
   RadioProfile p;
   p.kind = RadioKind::Rak3172;
-  p.airRateCode = kAirRateUnknown;  // the RAK uses SF/BW, not E220 rate codes
+  if (preset > kAirRate19k2) preset = kRakPresetDefault;
+  p.airRateCode = preset;
   p.maxFrame = 200;
-  p.loraSf = 7;
-  p.loraBwHz = 125000;
-  p.loraCr = 1;
+  static const uint8_t kSf[] = {9, 8, 7, 7};
+  static const uint32_t kBw[] = {125000, 125000, 125000, 250000};
+  p.loraSf = kSf[preset];
+  p.loraBwHz = kBw[preset];
+  p.loraCr = 1;  // 4/5
   p.loraPreamble = 8;
-  // AT commands carry hex at 115200 baud: 2 chars per byte, ~87 µs per char.
+  // AT+PSEND carries hex at 115200 baud: 2 chars per byte, ~87 µs per char.
   p.uartUsPerByte = 174;
   p.rxGapMs = 5;
   return p;
+}
+
+uint16_t airRateTenthsKbps(RadioKind kind, uint8_t code) {
+  if (kind != RadioKind::Rak3172) return airRateTenthsKbps(code);
+  if (code > kAirRate19k2) return 0;
+  const RadioProfile p = rak3172Profile(code);
+  // LoRa bit rate = SF * BW / 2^SF * 4/(4+CR)
+  const double bps = p.loraSf * static_cast<double>(p.loraBwHz) / std::ldexp(1.0, p.loraSf) * 4.0 /
+                     (4.0 + p.loraCr);
+  return static_cast<uint16_t>(bps / 100.0 + 0.5);
 }
 
 }  // namespace mesh

@@ -1,13 +1,23 @@
 // LoRaChat node firmware.
-// Phase 4: E220 radio + mesh_core relay + BLE link to the phone + USB serial console.
+// Radio: RAK3172 (board v2, board_pins.h) by default; build with -DLORACHAT_E220 for
+// the first E220 boards (DECISIONS #71). Both are a mesh::Radio, so the rest is shared.
+// mesh_core relay + BLE link to the phone + USB serial console.
 // Arduino-specific code lives here; portable logic lives in src/mesh_core (no Arduino calls).
 // Console (115200 baud, newline): help, info, stats, ble, peers, send <text>, ping [id], ttl <n>,
-// log on|off, rate <kbps>, bench ... (air-rate bench test: docs/BENCH_IMAGES.md)
+// log on|off, rate <code>, power <dBm>, bench ... (air-rate bench test: docs/BENCH_IMAGES.md)
 
 #include <Arduino.h>
 
 #include "ble_phone.h"
+#if defined(LORACHAT_E220)
 #include "radio_e220.h"
+using RadioImpl = E220;
+#define RADIO_NAME "E220"
+#else
+#include "radio_rak3172.h"
+using RadioImpl = RAK3172;
+#define RADIO_NAME "RAK3172"
+#endif
 #include "src/mesh_core/mesh_node.h"
 #include "src/mesh_core/node_id.h"
 #include "src/mesh_core/version.h"
@@ -125,7 +135,11 @@ class ConsoleObserver : public mesh::MeshObserver {
   }
 };
 
-E220 radio;
+#if defined(LORACHAT_E220)
+RadioImpl radio;
+#else
+RadioImpl radio(Serial1);
+#endif
 BlePhone phone;
 EspRng rng;
 ConsoleObserver observer;
@@ -151,7 +165,12 @@ void printHelp() {
       "  ping [id]       ping all nodes in range, or one node (hex id, e.g. ping 1A2B)\n"
       "  ttl <1-7>       default hop limit\n"
       "  log on|off      print every frame heard / sent\n"
+#if defined(LORACHAT_E220)
       "  rate <kbps>     air rate 2.4 | 4.8 | 9.6 | 19.2 (ALL boards must match; saved)\n"
+#else
+      "  rate <0-3>      LoRa preset 0=SF9 1=SF8 2=SF7 (default) 3=SF7/250 (ALL boards must match)\n"
+      "  power <5-22>    transmit power in dBm (saved)\n"
+#endif
       "  bench tx <n> [bytes] [gap_ms]   send n test frames (default 100 x 200 B)\n"
       "  bench rx        clear the receive counters (run on the other board first)\n"
       "  bench report    print what was received / sent");
@@ -160,12 +179,13 @@ void printHelp() {
 void printInfo() {
   char id[5];
   mesh::formatNodeId(nodeId, id);
-  const uint16_t r = mesh::airRateTenthsKbps(radio.airRateCode());
-  Serial.printf("LoRaChat fw %s | protocol v%d | node %s | ttl %u | queue %u | radio %s | "
-                "air rate %u.%u kbps (200 B frame ~%lu ms on air) | uptime %lus\n",
+  const uint16_t r = mesh::airRateTenthsKbps(radio.profile().kind, radio.airRateCode());
+  Serial.printf("LoRaChat fw %s | protocol v%d | node %s | ttl %u | queue %u | radio %s %s | "
+                "air rate %u.%u kbps (code %u, 200 B frame ~%lu ms on air) | %d dBm | uptime %lus\n",
                 mesh::kFirmwareVersion, mesh::kProtocolVersion, id, node->defaultTtl(),
-                (unsigned)node->queueDepth(), radio.configOk() ? "OK" : "CONFIG FAILED", r / 10,
-                r % 10, (unsigned long)radio.airtimeMs(200), (unsigned long)(millis() / 1000));
+                (unsigned)node->queueDepth(), RADIO_NAME, radio.configOk() ? "OK" : "CONFIG FAILED",
+                r / 10, r % 10, radio.airRateCode(), (unsigned long)radio.airtimeMs(200),
+                radio.txPowerDbm(), (unsigned long)(millis() / 1000));
 }
 
 void printStats() {
@@ -219,7 +239,7 @@ void benchReport() {
   } else {
     Serial.println("[BENCH RX] nothing received (did the other board run 'bench tx'?)");
   }
-  const E220::TxTiming& t = radio.txTiming();
+  const auto& t = radio.txTiming();
   if (t.count > 0) {
     Serial.printf(
         "[BENCH TX] %u frames measured | write to AUX HIGH avg %lu ms, max %lu ms | "
@@ -264,6 +284,13 @@ void benchStep(uint32_t now) {
 }
 
 bool parseRate(const String& s, uint8_t& code) {
+#if !defined(LORACHAT_E220)
+  if (s.length() == 1 && s[0] >= '0' && s[0] <= '3') {
+    code = s[0] - '0';
+    return true;
+  }
+  return false;
+#endif
   if (s == "2.4") code = mesh::kAirRate2k4;
   else if (s == "4.8") code = mesh::kAirRate4k8;
   else if (s == "9.6") code = mesh::kAirRate9k6;
@@ -311,13 +338,24 @@ void handleLine(String line) {
   } else if (line.startsWith("rate ")) {
     uint8_t code;
     if (!parseRate(line.substring(5), code)) {
+#if defined(LORACHAT_E220)
       Serial.println("rate must be 2.4, 4.8, 9.6 or 19.2");
+#else
+      Serial.println("rate must be 0, 1, 2 or 3 (0 = longest range, 3 = fastest)");
+#endif
     } else if (radio.setAirRate(code)) {
       Serial.printf("air rate set and saved. Set EVERY other board to the same rate.\n");
       node->sendStatus();
       printInfo();
     } else {
-      Serial.println("could not set the air rate (config read-back failed); old rate kept");
+      Serial.println("could not set the air rate; old rate kept");
+    }
+  } else if (line.startsWith("power ")) {
+    const int dbm = line.substring(6).toInt();
+    if (radio.setTxPower((int8_t)dbm)) {
+      node->sendStatus();
+    } else {
+      Serial.println("power must be 5-22 dBm (RAK3172 only)");
     }
   } else if (line.startsWith("bench tx")) {
     // bench tx <n> [bytes] [gap_ms]

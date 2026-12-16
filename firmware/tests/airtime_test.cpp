@@ -47,6 +47,26 @@ TEST_CASE("rak3172 profile uses the Semtech LoRa formula") {
   CHECK(slow.airtimeMs(10) == 992);
 }
 
+TEST_CASE("rak3172 presets: SF/BW per code, default SF7/125, bit-rate labels") {
+  CHECK(rak3172Profile().airRateCode == kRakPresetDefault);
+  CHECK(rak3172Profile(0).loraSf == 9);
+  CHECK(rak3172Profile(1).loraSf == 8);
+  CHECK(rak3172Profile(2).loraSf == 7);
+  CHECK(rak3172Profile(3).loraBwHz == 250000);
+  CHECK(rak3172Profile(9).airRateCode == kRakPresetDefault);  // unknown -> default
+  // Each step is faster than the one before.
+  CHECK(rak3172Profile(0).airtimeMs(200) > rak3172Profile(1).airtimeMs(200));
+  CHECK(rak3172Profile(1).airtimeMs(200) > rak3172Profile(2).airtimeMs(200));
+  CHECK(rak3172Profile(2).airtimeMs(200) > rak3172Profile(3).airtimeMs(200));
+  CHECK(airRateTenthsKbps(RadioKind::Rak3172, 0) == 18);
+  CHECK(airRateTenthsKbps(RadioKind::Rak3172, 1) == 31);
+  CHECK(airRateTenthsKbps(RadioKind::Rak3172, 2) == 55);
+  CHECK(airRateTenthsKbps(RadioKind::Rak3172, 3) == 109);
+  CHECK(airRateTenthsKbps(RadioKind::E220, kAirRate9k6) == 96);
+  CHECK(rakBandwidthIndex(125000) == 0);
+  CHECK(rakBandwidthIndex(250000) == 1);
+}
+
 namespace {
 
 struct RateRadio : Radio {

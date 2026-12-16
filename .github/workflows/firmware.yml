@@ -43,20 +43,38 @@ jobs:
       - name: Compile and merge sketches
         run: |
           mkdir -p out
-          for sketch in lorachat_fw phase0_test; do
-            arduino-cli compile --fqbn "$FQBN" --warnings default \
-              --output-dir "build/$sketch" "firmware/$sketch"
-            tools/merge_bin.sh "build/$sketch" "$sketch" "out/$sketch.merged.bin"
-          done
+          # RAK3172 (board v2) is the default build; -DLORACHAT_E220 builds the
+          # first E220 boards (DECISIONS #71).
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --output-dir build/rak3172 firmware/lorachat_fw
+          tools/merge_bin.sh build/rak3172 lorachat_fw out/lorachat_fw_rak3172.merged.bin
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --build-property "compiler.cpp.extra_flags=-DLORACHAT_E220" \
+            --output-dir build/e220 firmware/lorachat_fw
+          tools/merge_bin.sh build/e220 lorachat_fw out/lorachat_fw_e220.merged.bin
+          # Fail if the flag didn't reach the sketch (both images would be RAK3172).
+          if strings build/e220/lorachat_fw.ino.bin | grep -q "AT+NWM=0"; then
+            echo "E220 build contains the RAK3172 driver"; exit 1
+          fi
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --output-dir build/phase0_test firmware/phase0_test
+          tools/merge_bin.sh build/phase0_test phase0_test out/phase0_test.merged.bin
 
-      - name: Upload lorachat_fw (flash at 0x0)
+      - name: Upload firmware for RAK3172 boards (v2) (flash at 0x0)
         uses: actions/upload-artifact@v7
         with:
-          name: lorachat-fw-merged
-          path: out/lorachat_fw.merged.bin
+          name: lorachat-fw-rak3172
+          path: out/lorachat_fw_rak3172.merged.bin
           retention-days: 30
 
-      - name: Upload phase0_test (flash at 0x0)
+      - name: Upload firmware for E220 boards (flash at 0x0)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lorachat-fw-e220
+          path: out/lorachat_fw_e220.merged.bin
+          retention-days: 30
+
+      - name: Upload phase0_test (E220 bring-up, flash at 0x0)
         uses: actions/upload-artifact@v7
         with:
           name: phase0-test-merged

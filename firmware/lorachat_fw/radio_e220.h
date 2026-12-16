@@ -26,6 +26,8 @@ class E220 : public mesh::Radio {
   const mesh::RadioProfile& profile() const override { return profile_; }
   // Rewrites REG0 only, reads it back, saves the rate in flash if it worked.
   bool setAirRate(uint8_t code) override;
+  // The E220-900T22D is set to 22 dBm (REG1) and that stays fixed.
+  int8_t txPowerDbm() const override { return 22; }
 
   // Call every loop. Returns true when a whole packet has arrived: `n` frame bytes
   // in `out` (RSSI byte stripped) and its RSSI in dBm.

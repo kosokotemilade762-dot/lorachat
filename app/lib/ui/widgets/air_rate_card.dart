@@ -53,11 +53,11 @@ class AirRateCard extends StatelessWidget {
                     children: [
                       for (final code in codes)
                         ChoiceChip(
-                          label: Text(airRateLabel(code)),
+                          label: Text(airRateLabel(code, status.radio)),
                           selected: status.airRate == code,
                           onSelected: (_) {
                             if (status.airRate != code) {
-                              _confirm(context, service, code);
+                              _confirm(context, service, code, status.radio);
                             }
                           },
                         ),
@@ -102,13 +102,14 @@ class AirRateCard extends StatelessWidget {
     BuildContext context,
     ChatService service,
     int code,
+    int radio,
   ) async {
     AppHaptics.selection();
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         backgroundColor: AppColors.surfaceRaised,
-        title: Text('Switch to ${airRateLabel(code)}?'),
+        title: Text('Switch to ${airRateLabel(code, radio)}?'),
         content: const Text(
           'Boards on a different rate won\'t hear this one. Change every '
           'board in your group to the same rate.',

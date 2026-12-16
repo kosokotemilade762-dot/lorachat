@@ -59,10 +59,12 @@ String formatBytes(int n) =>
     n < 1000 ? '$n B' : '${(n / 1000).toStringAsFixed(1)} KB';
 
 /// LoRa air rate for a SET_RADIO / STATUS code: "9.6 kbps" (PROTOCOL §6.1).
-String airRateLabel(int code) {
-  final bps = AirRate.bps(code);
+String airRateLabel(int code, [int radio = RadioKind.e220]) {
+  final bps = AirRate.bpsFor(radio, code);
   // Non-breaking space: "9.6 kbps" never wraps between number and unit.
-  return bps == null ? 'unknown rate' : '${bps / 1000}\u00A0kbps';
+  return bps == null
+      ? 'unknown rate'
+      : '${(bps / 100).round() / 10}\u00A0kbps';
 }
 
 /// "~4 s", "~1 min 10 s" (rounded up; for estimates).

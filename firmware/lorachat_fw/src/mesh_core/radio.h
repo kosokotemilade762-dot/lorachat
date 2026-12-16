@@ -1,6 +1,6 @@
 // mesh_core: pure C++ — no Arduino headers allowed in this folder.
-// The radio interface every LoRa module driver implements (E220 now, RAK3172
-// later), plus a RadioProfile: the numbers that say how long a packet holds the
+// The radio interface every LoRa module driver implements (RAK3172 on board
+// v2, E220 on the first boards), plus a RadioProfile: the numbers that say how long a packet holds the
 // channel. Spec: protocol/PROTOCOL.md §6.
 //
 // An E220 board and a RAK3172 board can't talk to each other (different modems
@@ -58,10 +58,21 @@ struct RadioProfile {
 RadioProfile e220Profile(uint8_t airRateCode);
 // The E220 REG0 byte for an air-rate code (UART 9600 8N1 + the rate).
 uint8_t e220Reg0(uint8_t airRateCode);
-// RAK3172 (SX1262) in LoRa P2P: SF7 / 125 kHz / 4/5 / preamble 8.
-RadioProfile rak3172Profile();
-// Air rate in kbps × 10 for printing (24, 48, 96, 192), 0 if unknown.
+// RAK3172 (SX1262) in LoRa P2P. The four air-rate codes are LoRa presets
+// (PROTOCOL.md §6.1), all 125/250 kHz, coding rate 4/5, preamble 8:
+//   0 = SF9/125 (~1.8 kbps, longest range)   1 = SF8/125 (~3.1 kbps)
+//   2 = SF7/125 (~5.5 kbps, default)          3 = SF7/250 (~10.9 kbps)
+constexpr uint8_t kRakPresetDefault = 2;
+constexpr int8_t kRakTxPowerDefault = 22;  // dBm; RUI3 AT+PTP accepts 5-22
+constexpr int8_t kRakTxPowerMin = 5;
+constexpr int8_t kRakTxPowerMax = 22;
+RadioProfile rak3172Profile(uint8_t preset = kRakPresetDefault);
+// RUI3 AT+PBW index for a bandwidth (0 = 125 kHz, 1 = 250, 2 = 500).
+uint8_t rakBandwidthIndex(uint32_t bwHz);
+// E220 air rate in kbps × 10 for printing (24, 48, 96, 192), 0 if unknown.
 uint16_t airRateTenthsKbps(uint8_t airRateCode);
+// The same for any radio: the E220 rate, or the RAK preset's LoRa bit rate.
+uint16_t airRateTenthsKbps(RadioKind kind, uint8_t airRateCode);
 
 // A LoRa module. ready() = idle, a frame may be handed over now (E220: AUX
 // HIGH). transmit() hands over one whole frame and returns false if it can't.
@@ -78,6 +89,10 @@ class Radio {
   virtual const RadioProfile& profile() const { return defaultProfile_; }
   // Switches the air rate (and saves it); false if not supported or it failed.
   virtual bool setAirRate(uint8_t /*code*/) { return false; }
+  // Transmit power in dBm (and saves it); false if not supported or out of range.
+  virtual bool setTxPower(int8_t /*dbm*/) { return false; }
+  // Current transmit power in dBm, 0 if unknown.
+  virtual int8_t txPowerDbm() const { return 0; }
 
   bool isBusy() { return !ready(); }
   uint32_t airtimeMs(size_t n) const { return profile().airtimeMs(n); }
