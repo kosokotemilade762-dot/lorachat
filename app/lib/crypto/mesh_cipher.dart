@@ -72,6 +72,16 @@ class MeshCipher implements PayloadCipher {
   }
 
   @override
+  Future<Uint8List?> roomAckMac(
+    String keyId,
+    int ackedSrc,
+    int ackedMsgId,
+  ) async {
+    final k = await _key(keyId);
+    return k == null ? null : MeshCrypto.roomAckMac(k, ackedSrc, ackedMsgId);
+  }
+
+  @override
   Future<Uint8List?> imageKey(String keyId, Uint8List keySalt) async {
     final k = await _key(keyId);
     return k == null ? null : MeshCrypto.imageKey(k, keySalt);

@@ -40,10 +40,8 @@ class ThumbnailBubbleContent extends StatelessWidget {
         child: AnimatedSwitcher(
           duration: AppMotion.adaptive(context),
           // Fill the tile (the default layout would centre a 64-px image).
-          layoutBuilder: (current, previous) => Stack(
-            fit: StackFit.expand,
-            children: [...previous, ?current],
-          ),
+          layoutBuilder: (current, previous) =>
+              Stack(fit: StackFit.expand, children: [...previous, ?current]),
           child: KeyedSubtree(
             key: ValueKey(img.state),
             child: _tile(context, img),
@@ -55,8 +53,7 @@ class ThumbnailBubbleContent extends StatelessWidget {
     final tappable =
         !message.outgoing &&
         onLoad != null &&
-        (img.state == ImageState.offered ||
-            img.state == ImageState.incomplete);
+        (img.state == ImageState.offered || img.state == ImageState.incomplete);
     return Column(
       crossAxisAlignment: message.outgoing
           ? CrossAxisAlignment.end
@@ -76,11 +73,7 @@ class ThumbnailBubbleContent extends StatelessWidget {
             ),
           )
         else
-          Semantics(
-            image: true,
-            label: _semanticLabel(img),
-            child: tile,
-          ),
+          Semantics(image: true, label: _semanticLabel(img), child: tile),
         const SizedBox(height: 4),
         Text(
           'Thumbnail · ${formatBytes(img.size)}',

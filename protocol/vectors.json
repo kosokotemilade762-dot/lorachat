@@ -82,11 +82,11 @@
         }
       },
       {
-        "name": "unknown type 9 still decodes",
-        "hex": "19201234ffff0badf00d0201026cf4",
+        "name": "unknown type 10 still decodes",
+        "hex": "1a201234ffff0badf00d020102a351",
         "fields": {
           "ver": 1,
-          "type": 9,
+          "type": 10,
           "ttl": 2,
           "flags": 0,
           "src": 4660,
@@ -608,6 +608,47 @@
         }
       },
       {
+        "name": "room ack",
+        "frame_type": "ROOM_ACK",
+        "hex": "beef2e110a0b0c0d59f4fa42c41bcbda",
+        "fields": {
+          "room_tag": 48879,
+          "acked_src": 11793,
+          "acked_msg_id": 168496141,
+          "mac_hex": "59f4fa42c41bcbda"
+        }
+      },
+      {
+        "name": "inner sent_at 0 (unknown)",
+        "frame_type": "INNER",
+        "hex": "86bcbc56000000006869",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 0,
+          "text": "hi"
+        }
+      },
+      {
+        "name": "inner sent_at max (2106)",
+        "frame_type": "INNER",
+        "hex": "4b0eea0dffffffff6c617465",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 4294967295,
+          "text": "late"
+        }
+      },
+      {
+        "name": "inner sent_at 2026-12-16 21:41:00 UTC",
+        "frame_type": "INNER",
+        "hex": "86bcbc566b23056c64656c617965643f",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1797457260,
+          "text": "delayed?"
+        }
+      },
+      {
         "name": "ping request",
         "frame_type": "PING",
         "hex": "",
@@ -1073,6 +1114,18 @@
         "error": "INVALID"
       },
       {
+        "name": "room ack 15 bytes",
+        "frame_type": "ROOM_ACK",
+        "hex": "000100020000000359f4fa42c41bcb",
+        "error": "INVALID"
+      },
+      {
+        "name": "room ack 17 bytes",
+        "frame_type": "ROOM_ACK",
+        "hex": "000100020000000359f4fa42c41bcbda00",
+        "error": "INVALID"
+      },
+      {
         "name": "ping 3 bytes",
         "frame_type": "PING",
         "hex": "010203",
@@ -1289,6 +1342,14 @@
     "dm_ack": {
       "acked_msg_id": 287454020,
       "mac_hex": "0b9cd96e9e07655f"
+    },
+    "room_ack": {
+      "room": "#crew",
+      "password": "backstage",
+      "acked_src": 11793,
+      "acked_msg_id": 168496141,
+      "mac_hex": "2833fee8072e9fe7",
+      "frame_hex": "19305a0cffff0e0f10111007eb2e110a0b0c0d2833fee8072e9fe7f94f"
     },
     "image": {
       "from": "alice",

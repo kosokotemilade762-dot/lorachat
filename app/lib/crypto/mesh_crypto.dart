@@ -212,6 +212,22 @@ abstract final class MeshCrypto {
 
   // ---- DM_ACK (§5.5) ----
 
+  /// ROOM_ACK MAC (PROTOCOL.md §5.10).
+  static Future<Uint8List> roomAckMac(
+    List<int> roomKey,
+    int ackedSrc,
+    int ackedMsgId,
+  ) async {
+    final b = ByteData(6)
+      ..setUint16(0, ackedSrc)
+      ..setUint32(2, ackedMsgId);
+    final mac = await _hmac.calculateMac([
+      ...utf8.encode('room-ack'),
+      ...b.buffer.asUint8List(),
+    ], secretKey: SecretKey(roomKey));
+    return Uint8List.fromList(mac.bytes.sublist(0, 8));
+  }
+
   static Future<Uint8List> ackMac(List<int> dmKey, int ackedMsgId) async {
     final id = ByteData(4)..setUint32(0, ackedMsgId);
     final mac = await _hmac.calculateMac([

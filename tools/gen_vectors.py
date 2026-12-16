@@ -20,7 +20,7 @@ MAX_FRAME = 200
 MAX_PAYLOAD = MAX_FRAME - FRAME_OVERHEAD  # 187
 BROADCAST = 0xFFFF
 TYPES = {"ANNOUNCE": 1, "ROOM_MSG": 2, "DM": 3, "DM_ACK": 4, "PING": 5,
-         "IMG_OFFER": 6, "IMG_CHUNK": 7, "IMG_REQ": 8}
+         "IMG_OFFER": 6, "IMG_CHUNK": 7, "IMG_REQ": 8, "ROOM_ACK": 9}
 
 # Images (PROTOCOL.md §3.8)
 IMG_MAX_BYTES = 3072
@@ -103,6 +103,12 @@ def dm(to_user: int, nonce: bytes, ct: bytes) -> bytes:
 def dm_ack(to_user: int, acked: int, mac: bytes) -> bytes:
     assert len(mac) == 8
     return to_user.to_bytes(4, "big") + acked.to_bytes(4, "big") + mac
+
+
+def room_ack(room_tag: int, acked_src: int, acked: int, mac: bytes) -> bytes:
+    assert len(mac) == 8
+    return (room_tag.to_bytes(2, "big") + acked_src.to_bytes(2, "big") + acked.to_bytes(4, "big")
+            + mac)
 
 
 def img_chunk_count(size: int) -> int:
@@ -231,6 +237,19 @@ def payload_vectors():
         {"name": "dm ack", "frame_type": "DM_ACK",
          "hex": dm_ack(uid_a, 0xDEADBEEF, mac).hex(),
          "fields": {"to_user": uid_a, "acked_msg_id": 0xDEADBEEF, "mac_hex": mac.hex()}},
+        {"name": "room ack", "frame_type": "ROOM_ACK",
+         "hex": room_ack(0xBEEF, 0x2E11, 0x0A0B0C0D, mac).hex(),
+         "fields": {"room_tag": 0xBEEF, "acked_src": 0x2E11, "acked_msg_id": 0x0A0B0C0D,
+                    "mac_hex": mac.hex()}},
+        {"name": "inner sent_at 0 (unknown)", "frame_type": "INNER",
+         "hex": inner(uid_a, 0, "hi").hex(),
+         "fields": {"sender": uid_a, "sent_at": 0, "text": "hi"}},
+        {"name": "inner sent_at max (2106)", "frame_type": "INNER",
+         "hex": inner(uid_b, 0xFFFFFFFF, "late").hex(),
+         "fields": {"sender": uid_b, "sent_at": 0xFFFFFFFF, "text": "late"}},
+        {"name": "inner sent_at 2026-12-16 21:41:00 UTC", "frame_type": "INNER",
+         "hex": inner(uid_a, 1797457260, "delayed?").hex(),
+         "fields": {"sender": uid_a, "sent_at": 1797457260, "text": "delayed?"}},
         {"name": "ping request", "frame_type": "PING", "hex": "", "fields": {"reply_to": None}},
         {"name": "ping reply", "frame_type": "PING", "hex": "12345678",
          "fields": {"reply_to": 0x12345678}},
@@ -362,6 +381,10 @@ def payload_vectors():
         {"name": "dm 31 bytes", "frame_type": "DM", "hex": dm(1, nonce, ct[:16]).hex()[:-2]},
         {"name": "dm ack 15 bytes", "frame_type": "DM_ACK", "hex": dm_ack(1, 2, mac).hex()[:-2]},
         {"name": "dm ack 17 bytes", "frame_type": "DM_ACK", "hex": dm_ack(1, 2, mac).hex() + "00"},
+        {"name": "room ack 15 bytes", "frame_type": "ROOM_ACK",
+         "hex": room_ack(1, 2, 3, mac).hex()[:-2]},
+        {"name": "room ack 17 bytes", "frame_type": "ROOM_ACK",
+         "hex": room_ack(1, 2, 3, mac).hex() + "00"},
         {"name": "ping 3 bytes", "frame_type": "PING", "hex": "010203"},
         {"name": "inner 7 bytes", "frame_type": "INNER", "hex": "00000001000000"},
         {"name": "inner text 141 bytes", "frame_type": "INNER",
@@ -422,7 +445,7 @@ def frame_vectors():
                     BROADCAST, 0xFFFFFFFF, big),
         valid_frame("unicast dm, ttl 0, src 0x0000", TYPES["DM"], 0, 0x0000, 0x0C0D, 0x7F000001,
                     det_bytes("dm-payload", 48)),
-        valid_frame("unknown type 9 still decodes", 9, 2, 0x1234, BROADCAST, 0x0BADF00D, b"\x01\x02"),
+        valid_frame("unknown type 10 still decodes", 10, 2, 0x1234, BROADCAST, 0x0BADF00D, b"\x01\x02"),
         valid_frame("reserved flags preserved", TYPES["PING"], 1, 0x1234, 0x5678, 0x00000002, b"",
                     flags=0x5),
     ]
@@ -638,6 +661,12 @@ def sealed_frame(type_, ttl, src, dst, msg_id, key, nonce, inner_pt, prefix: byt
     return frame(type_, ttl, src, dst, msg_id, prefix + nonce + ct), ct
 
 
+def room_ack_mac(key: bytes, acked_src: int, acked: int) -> bytes:
+    import hmac
+    return hmac.new(key, b"room-ack" + acked_src.to_bytes(2, "big") + acked.to_bytes(4, "big"),
+                    hashlib.sha256).digest()[:8]
+
+
 def img_key(k_dm: bytes, key_salt: bytes) -> bytes:
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -736,6 +765,12 @@ def crypto_vectors():
                        "inner_hex": dm_inner.hex(), "ciphertext_hex": dm_ct.hex(),
                        "frame_hex": dm_frame.hex()},
         "dm_ack": {"acked_msg_id": 0x11223344, "mac_hex": ack_mac(k_ab, 0x11223344).hex()},
+        # Bob (node 0x5A0C) ACKs Alice's #crew message above (room_message).
+        "room_ack": {"room": "#crew", "password": "backstage", "acked_src": 0x2E11,
+                     "acked_msg_id": 0x0A0B0C0D, "mac_hex": room_ack_mac(crew, 0x2E11, 0x0A0B0C0D).hex(),
+                     "frame_hex": frame(TYPES["ROOM_ACK"], 3, 0x5A0C, BROADCAST, 0x0E0F1011,
+                                        room_ack(room_tag(crew), 0x2E11, 0x0A0B0C0D,
+                                                 room_ack_mac(crew, 0x2E11, 0x0A0B0C0D))).hex()},
         "image": image_vectors(k_ab, uid_a, uid_b),
     }
 

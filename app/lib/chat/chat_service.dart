@@ -6,6 +6,7 @@ import '../crypto/key_ring.dart';
 import '../crypto/mesh_crypto.dart';
 import '../crypto/verify_code.dart';
 import '../geo/geo.dart';
+
 import 'package:flutter/foundation.dart';
 
 import '../link/node_link.dart';
@@ -78,16 +79,17 @@ class ChatService {
     this.announceJitter = const Duration(minutes: 2),
     Random? random,
   }) : _rng = random ?? Random.secure() {
-    images = ImageTransfers(
-      cipher: cipher,
-      send: link.send,
-      myUserId: () => store.me.userId,
-      now: link.now,
-      random: _rng,
-      ttl: ttl,
-    )
-      ..onIncomingChanged = _onIncomingImage
-      ..onOutgoingChanged = _onOutgoingImage;
+    images =
+        ImageTransfers(
+            cipher: cipher,
+            send: link.send,
+            myUserId: () => store.me.userId,
+            now: link.now,
+            random: _rng,
+            ttl: ttl,
+          )
+          ..onIncomingChanged = _onIncomingImage
+          ..onOutgoingChanged = _onOutgoingImage;
     _sub = link.messages.listen(_onMessage);
     link.addListener(_onLinkChanged);
   }
@@ -246,7 +248,10 @@ class ChatService {
     _announceTimer?.cancel();
     final peers = recentPeerCount;
     final every = adaptiveAnnounceInterval(announceEvery, peers);
-    final jitterMs = adaptiveAnnounceInterval(announceJitter, peers).inMilliseconds;
+    final jitterMs = adaptiveAnnounceInterval(
+      announceJitter,
+      peers,
+    ).inMilliseconds;
     final wait =
         every +
         Duration(

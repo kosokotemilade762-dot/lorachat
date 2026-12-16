@@ -244,6 +244,18 @@ void main() {
               nonce: unhex(f['nonce_hex']),
               ciphertext: unhex(f['ciphertext_hex']),
             ).encode();
+          case 'ROOM_ACK':
+            final p = RoomAckPayload.decode(raw);
+            expect(
+              [p.roomTag, p.ackedSrc, p.ackedMsgId, hex(p.mac)],
+              [f['room_tag'], f['acked_src'], f['acked_msg_id'], f['mac_hex']],
+            );
+            reencoded = RoomAckPayload(
+              roomTag: f['room_tag'],
+              ackedSrc: f['acked_src'],
+              ackedMsgId: f['acked_msg_id'],
+              mac: unhex(f['mac_hex']),
+            ).encode();
           case 'DM_ACK':
             final p = DmAckPayload.decode(raw);
             expect(
@@ -430,6 +442,7 @@ void main() {
           'ROOM_MSG' => RoomMsgPayload.decode,
           'DM' => DmPayload.decode,
           'DM_ACK' => DmAckPayload.decode,
+          'ROOM_ACK' => RoomAckPayload.decode,
           'PING' => PingPayload.decode,
           'INNER' => InnerPlaintext.decode,
           'IMG_OFFER' => ImgOfferPayload.decode,

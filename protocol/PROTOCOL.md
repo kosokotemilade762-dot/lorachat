@@ -78,7 +78,8 @@ The encoder refuses `len` > 187, `ttl` > 7, `type` > 15, and `flags` > 15.
 | 6 | `IMG_OFFER` | recipient's node | §3.8.2 (DECISIONS #67) |
 | 7 | `IMG_CHUNK` | recipient's node | §3.8.3 |
 | 8 | `IMG_REQ` | the image sender's node | §3.8.4 |
-| 9–14 | reserved | | |
+| 9 | `ROOM_ACK` | `0xFFFF` | §3.9 (DECISIONS #76) |
+| 10–14 | reserved | | |
 | 15 | `DEBUG` | `0xFFFF` | Plain ASCII text from a node's serial console (Phase 3 radio tests, DECISIONS #51). Not encrypted. Apps ignore it. |
 
 ---
@@ -150,6 +151,14 @@ Invalid if:
 - the plaintext is shorter than 8 bytes;
 - the text is longer than 140 bytes;
 - the text isn't valid UTF-8.
+
+`sent_at` is the sender's clock when the message was first written; a retry keeps it. The
+receiver shows both times (DECISIONS #76):
+- received less than 1 minute after `sent_at`: one time;
+- otherwise "sent 9:41 PM · received 9:52 PM";
+- more than **2 minutes** later, the label starts with "delayed ·".
+A `sent_at` later than the receive time (the sender's clock is ahead) counts as "now".
+`sent_at` 0 means unknown: only the receive time is shown.
 
 #### 3.6.1 Replies and reactions (Phase 6b, DECISIONS #46)
 
@@ -241,6 +250,22 @@ Size check: LOCATION in a DM payload is 4 + 12 + 20 + 16 = 52 bytes (65-byte fra
 largest SOS is 2 + 12 + 119 + 16 = 149 bytes (162-byte frame). Both fit in 187.
 
 Older apps treat `0xFA`/`0xFB` as reserved (invalid) and ignore them, as §3.6.1 intended.
+
+### 3.9 ROOM_ACK (DECISIONS #76)
+
+Tells a room message's sender that someone in the room got it. Broadcast, so the other members'
+apps hear it too and hold back their own ACK (§5.11).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `room_tag` (of the acked message's room) |
+| 2 | 2 | `acked_src`: the acked ROOM_MSG frame's `src` node |
+| 4 | 4 | `acked_msg_id` |
+| 8 | 8 | `mac` = the first 8 bytes of HMAC-SHA256(room_key, `"room-ack"` ‖ acked_src ‖ acked_msg_id) |
+
+Invalid unless the payload is exactly 16 bytes. The ACKer is the frame's own `src` node: the
+sender counts distinct ones ("heard by 3"). Boards relay it like any frame (priority ACK,
+§6.4).
 
 ### 3.7 Associated data (AD) for encryption
 
@@ -566,6 +591,36 @@ Defined in PLAN.md §7.2; timing in DECISIONS #37.
 - It has a fresh random nonce, so its ciphertext differs from the first copy.
 - Receivers show a DM once per `(src, msg_id)`. They send a DM_ACK for each copy with a nonce
   they haven't seen yet.
+
+### 5.10 ROOM_ACK MAC
+
+`mac` = the first 8 bytes of **HMAC-SHA256**(`room_key`, `"room-ack"` ‖ acked_src as 2 bytes
+big-endian ‖ acked_msg_id as 4 bytes big-endian). Only members (who have the room key) can make
+one; in #mesh that is everyone.
+
+### 5.11 Delivery ticks, room ACKs and retries (DECISIONS #76)
+
+App-side states of an outgoing message:
+
+| State | When |
+|---|---|
+| queued | written, not yet handed to the board |
+| handed to board | the BLE write succeeded |
+| on air | the board's `TX_DONE` with status `sent` |
+| delivered | DM: a valid DM_ACK. Room: the first valid ROOM_ACK ("heard by N" counts distinct ACKers) |
+| failed | DM only: no ACK after the last retry, or the board refused the first send |
+
+Room text messages (not reactions, locations or SOS, which repeat on their own):
+- Each receiver that shows the message waits a random **1–6 s**, then sends one ROOM_ACK,
+  unless it has already heard **2** valid ROOM_ACKs for the same (`acked_src`, `acked_msg_id`)
+  from other nodes. A copy that arrives again (a retry) is ACKed the same way.
+- The sender retries with the same `msg_id`, the same `sent_at` and a fresh nonce after **15 s**
+  and **30 s** without a ROOM_ACK, then stops. A room message with no ACK stays "on air"; it
+  never becomes "failed" (maybe nobody else is in the room).
+- Receivers show a room message once per (sender, `msg_id`).
+
+DMs (§5.8) are also retried **at once** when the recipient's ANNOUNCE is heard while the DM
+waits for its ACK, and a DM that failed in the last hour is sent again automatically then.
 
 ### 5.9 Image keys and request MACs
 

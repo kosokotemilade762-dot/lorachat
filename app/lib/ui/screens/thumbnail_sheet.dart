@@ -21,7 +21,10 @@ import '../format.dart';
 /// Android only for now: iOS has no WebP encoder we can use without
 /// CocoaPods (DECISIONS #68). Demo mode (and the web preview) offers a sample
 /// thumbnail instead of a photo.
-Future<void> showThumbnailSheet(BuildContext context, String conversationId) async {
+Future<void> showThumbnailSheet(
+  BuildContext context,
+  String conversationId,
+) async {
   AppHaptics.selection();
   final messenger = ScaffoldMessenger.of(context);
   final isDemo = context.read<NodeLink>().isDemo;

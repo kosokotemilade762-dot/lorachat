@@ -39,11 +39,7 @@ Widget host(ChatMessage m, {VoidCallback? onLoad, bool reduced = false}) =>
         child: child!,
       ),
       home: Scaffold(
-        body: MessageBubble(
-          message: m,
-          status: m.status,
-          onLoadImage: onLoad,
-        ),
+        body: MessageBubble(message: m, status: m.status, onLoadImage: onLoad),
       ),
     );
 

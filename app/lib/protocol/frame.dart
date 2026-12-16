@@ -23,6 +23,8 @@ abstract final class FrameType {
   static const int imgOffer = 6;
   static const int imgChunk = 7;
   static const int imgReq = 8;
+  // Room delivery receipt (PROTOCOL.md §3.9).
+  static const int roomAck = 9;
 }
 
 /// Names match the `error` strings in protocol/vectors.json.

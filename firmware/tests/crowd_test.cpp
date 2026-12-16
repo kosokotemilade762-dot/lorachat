@@ -202,3 +202,16 @@ TEST_CASE("two boards alone: no relay; a third node turns relaying on") {
   CHECK(n.radio.sent.size() == 1);
   CHECK(n.node.stats().relayAlone == 2);
 }
+
+TEST_CASE("ROOM_ACK is sent with ACK priority (PROTOCOL.md §3.9)") {
+  CHECK(priorityOf(static_cast<uint8_t>(FrameType::RoomAck)) == TxPriority::Ack);
+  Node n;
+  n.radio.isReady = false;
+  n.meetOthers();
+  n.hear(frame(kRoom, 0x0C0D, 1));
+  n.hear(frame(static_cast<uint8_t>(FrameType::RoomAck), 0x0E0F, 2));
+  n.radio.isReady = true;
+  n.run(400);
+  REQUIRE(n.radio.sent.size() >= 1);
+  CHECK(decoded(n.radio.sent[0]).type == static_cast<uint8_t>(FrameType::RoomAck));
+}

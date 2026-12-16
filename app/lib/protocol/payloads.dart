@@ -125,6 +125,42 @@ class DmPayload {
   }
 }
 
+/// PROTOCOL.md §3.9: a room member got the message (`ackedSrc`, `ackedMsgId`).
+class RoomAckPayload {
+  RoomAckPayload({
+    required this.roomTag,
+    required this.ackedSrc,
+    required this.ackedMsgId,
+    required this.mac,
+  });
+  final int roomTag;
+  final int ackedSrc;
+  final int ackedMsgId;
+  final Uint8List mac;
+
+  static RoomAckPayload decode(Uint8List b) {
+    if (b.length != 8 + ackMacLength) _bad('room ack length ${b.length}');
+    return RoomAckPayload(
+      roomTag: readU16(b, 0),
+      ackedSrc: readU16(b, 2),
+      ackedMsgId: readU32(b, 4),
+      mac: Uint8List.fromList(b.sublist(8)),
+    );
+  }
+
+  Uint8List encode() {
+    if (mac.length != ackMacLength) _bad('mac must be 8 bytes');
+    if (roomTag < 0 || roomTag > 0xFFFF) _bad('room tag $roomTag');
+    if (ackedSrc < 0 || ackedSrc > 0xFFFF) _bad('acked src $ackedSrc');
+    final out = BytesBuilder(copy: false);
+    writeU16(out, roomTag);
+    writeU16(out, ackedSrc);
+    writeU32(out, ackedMsgId);
+    out.add(mac);
+    return out.toBytes();
+  }
+}
+
 class DmAckPayload {
   DmAckPayload({
     required this.toUser,

@@ -172,6 +172,25 @@ void main() {
     expect(hex(mac), c['dm_ack']['mac_hex']);
   });
 
+  test('ROOM_ACK mac and frame (PROTOCOL.md §3.9, §5.10)', () async {
+    final v = c['room_ack'];
+    final key = await MeshCrypto.roomKey(v['room'], v['password']);
+    final mac = await MeshCrypto.roomAckMac(
+      key,
+      v['acked_src'],
+      v['acked_msg_id'],
+    );
+    expect(hex(mac), v['mac_hex']);
+    final f = Frame.decode(unhex(v['frame_hex']));
+    expect(f.type, FrameType.roomAck);
+    final p = RoomAckPayload.decode(f.payload);
+    expect(p.roomTag, MeshCrypto.roomTag(key));
+    expect(
+      [p.ackedSrc, p.ackedMsgId, hex(p.mac)],
+      [v['acked_src'], v['acked_msg_id'], v['mac_hex']],
+    );
+  });
+
   group('images (PROTOCOL.md §3.8)', () {
     final img = c['image'] as Map<String, dynamic>;
     final dmKey = unhex(c['dm']['dm_key_hex']);

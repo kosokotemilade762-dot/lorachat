@@ -140,8 +140,7 @@ class SharedImage {
     ImageState? state,
     int? received,
   }) : state =
-           state ??
-           (bytes != null ? ImageState.complete : ImageState.offered),
+           state ?? (bytes != null ? ImageState.complete : ImageState.offered),
        received = received ?? (bytes != null ? chunks : 1);
 
   /// The offer's plaintext (ImageOfferInner), kept so an image can still be

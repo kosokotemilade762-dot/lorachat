@@ -15,7 +15,8 @@ bool atOrAfter(uint32_t a, uint32_t b) { return static_cast<int32_t>(a - b) >= 0
 
 TxPriority priorityOf(uint8_t type) {
   switch (static_cast<FrameType>(type)) {
-    case FrameType::DmAck: return TxPriority::Ack;
+    case FrameType::DmAck:
+    case FrameType::RoomAck: return TxPriority::Ack;
     case FrameType::Dm: return TxPriority::Dm;
     case FrameType::RoomMsg: return TxPriority::Room;
     case FrameType::ImgOffer:

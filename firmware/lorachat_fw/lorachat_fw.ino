@@ -39,6 +39,7 @@ const char* typeName(uint8_t t) {
     case 6: return "IMG_OFFR";
     case 7: return "IMG_CHNK";
     case 8: return "IMG_REQ";
+    case 9: return "ROOM_ACK";
     case mesh::kTypeDebug: return "DEBUG";
     default: return "TYPE?";
   }

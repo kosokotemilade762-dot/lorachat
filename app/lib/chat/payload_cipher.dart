@@ -26,6 +26,10 @@ abstract class PayloadCipher {
   /// 8-byte DM_ACK MAC (PROTOCOL.md §3.4), or null if there's no key for [keyId].
   Future<Uint8List?> ackMac(String keyId, int ackedMsgId);
 
+  /// 8-byte ROOM_ACK MAC (PROTOCOL.md §5.10) with the room key [keyId], or
+  /// null if there's no key.
+  Future<Uint8List?> roomAckMac(String keyId, int ackedSrc, int ackedMsgId);
+
   /// The key for one DM image (PROTOCOL.md §3.8.1), derived from the DM key
   /// [keyId] and the offer's [keySalt]. Null if there's no key for [keyId].
   Future<Uint8List?> imageKey(String keyId, Uint8List keySalt);

@@ -62,9 +62,7 @@ String formatBytes(int n) =>
 String airRateLabel(int code, [int radio = RadioKind.e220]) {
   final bps = AirRate.bpsFor(radio, code);
   // Non-breaking space: "9.6 kbps" never wraps between number and unit.
-  return bps == null
-      ? 'unknown rate'
-      : '${(bps / 100).round() / 10}\u00A0kbps';
+  return bps == null ? 'unknown rate' : '${(bps / 100).round() / 10}\u00A0kbps';
 }
 
 /// "~4 s", "~1 min 10 s" (rounded up; for estimates).
@@ -73,4 +71,3 @@ String formatAbout(Duration d) {
   if (s < 60) return '~$s s';
   return s % 60 == 0 ? '~${s ~/ 60} min' : '~${s ~/ 60} min ${s % 60} s';
 }
-

@@ -22,6 +22,8 @@ enum class FrameType : uint8_t {
   ImgOffer = 6,
   ImgChunk = 7,
   ImgReq = 8,
+  // Room delivery receipt (PROTOCOL.md §3.9): broadcast, scheduled like DM_ACK.
+  RoomAck = 9,
 };
 
 // True for IMG_OFFER, IMG_CHUNK and IMG_REQ.

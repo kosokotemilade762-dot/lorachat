@@ -23,9 +23,8 @@ void main() {
   late Identity identity;
 
   setUp(() async {
-    identity = await IdentityStore(
-      MemorySecretStore(),
-    ).loadOrCreate(random: Random(9));
+    identity = await IdentityStore(MemorySecretStore())
+        .loadOrCreate(random: Random(9));
   });
 
   Future<DemoWorld> world({double imageLoss = 0}) => DemoWorld.create(
@@ -41,71 +40,77 @@ void main() {
     height: 48,
   );
 
-  test('sending: offer is ACKed, the chunks asked for go out, peer says done', () async {
-    final w = await world();
-    fakeAsync((fake) {
-      final h = Harness(fake, w, identity);
-      h.connect(fake);
-      final ada = h.store.peer(h.peerNamed('Ada').userId)!;
-      final conv = h.service.openDirect(ada);
-      String? error = 'pending';
-      h.service.sendImage(conv, thumb).then((e) => error = e);
-      fake.flushMicrotasks();
-      expect(error, isNull);
-      final msg = h.store.conversation(conv)!.messages.single;
-      expect(msg.image!.state, ImageState.complete); // your own: always whole
-      expect(msg.image!.chunks, 5);
-      expect(msg.text, SharedImage.previewText);
+  test(
+    'sending: offer is ACKed, the chunks asked for go out, peer says done',
+    () async {
+      final w = await world();
+      fakeAsync((fake) {
+        final h = Harness(fake, w, identity);
+        h.connect(fake);
+        final ada = h.store.peer(h.peerNamed('Ada').userId)!;
+        final conv = h.service.openDirect(ada);
+        String? error = 'pending';
+        h.service.sendImage(conv, thumb).then((e) => error = e);
+        fake.flushMicrotasks();
+        expect(error, isNull);
+        final msg = h.store.conversation(conv)!.messages.single;
+        expect(msg.image!.state, ImageState.complete); // your own: always whole
+        expect(msg.image!.chunks, 5);
+        expect(msg.text, SharedImage.previewText);
 
-      final offers = h.link.sent.where((s) => s.type == FrameType.imgOffer);
-      expect(offers, hasLength(1));
-      expect(offers.single.msgId, msg.msgId);
-      expect(offers.single.dst, ada.nodeId);
+        final offers = h.link.sent.where((s) => s.type == FrameType.imgOffer);
+        expect(offers, hasLength(1));
+        expect(offers.single.msgId, msg.msgId);
+        expect(offers.single.dst, ada.nodeId);
 
-      fake.elapse(const Duration(seconds: 30));
-      expect(msg.status, DeliveryStatus.delivered); // DM_ACK for the offer
-      final chunks = h.link.sent.where((s) => s.type == FrameType.imgChunk);
-      expect(
-        chunks.map((s) => ImgChunkPayload.decode(s.payload).idx).toSet(),
-        {1, 2, 3, 4},
-      );
-      expect(msg.image!.chunksSent, 4);
-      // Ada got it all and said "done": the sender forgot the image.
-      expect(h.service.images.outgoing(ada.userId, msg.msgId), isNull);
-      h.service.dispose();
-    });
-  });
+        fake.elapse(const Duration(seconds: 30));
+        expect(msg.status, DeliveryStatus.delivered); // DM_ACK for the offer
+        final chunks = h.link.sent.where((s) => s.type == FrameType.imgChunk);
+        expect(
+          chunks.map((s) => ImgChunkPayload.decode(s.payload).idx).toSet(),
+          {1, 2, 3, 4},
+        );
+        expect(msg.image!.chunksSent, 4);
+        // Ada got it all and said "done": the sender forgot the image.
+        expect(h.service.images.outgoing(ada.userId, msg.msgId), isNull);
+        h.service.dispose();
+      });
+    },
+  );
 
-  test('receiving: tap to load, lost chunks are asked for again, image arrives', () async {
-    final w = await world(imageLoss: 0.5);
-    fakeAsync((fake) {
-      final h = Harness(fake, w, identity);
-      h.connect(fake);
-      final adaPeer = h.peerNamed('Ada');
-      h.link.simulateImageLater(delay: const Duration(seconds: 1));
-      fake.elapse(const Duration(seconds: 3));
-      final conv = 'dm:${adaPeer.userId}';
-      final msg = h.store.conversation(conv)!.messages.single;
-      final img = msg.image!;
-      expect(img.state, ImageState.offered);
-      expect([img.width, img.height, img.size, img.chunks], [64, 48, 306, 3]);
-      expect(h.events.map((e) => e.kind), contains(ChatEventKind.incoming));
-      // The offer was ACKed like a DM.
-      expect(h.link.sent.where((s) => s.type == FrameType.dmAck), isNotEmpty);
+  test(
+    'receiving: tap to load, lost chunks are asked for again, image arrives',
+    () async {
+      final w = await world(imageLoss: 0.5);
+      fakeAsync((fake) {
+        final h = Harness(fake, w, identity);
+        h.connect(fake);
+        final adaPeer = h.peerNamed('Ada');
+        h.link.simulateImageLater(delay: const Duration(seconds: 1));
+        fake.elapse(const Duration(seconds: 3));
+        final conv = 'dm:${adaPeer.userId}';
+        final msg = h.store.conversation(conv)!.messages.single;
+        final img = msg.image!;
+        expect(img.state, ImageState.offered);
+        expect([img.width, img.height, img.size, img.chunks], [64, 48, 306, 3]);
+        expect(h.events.map((e) => e.kind), contains(ChatEventKind.incoming));
+        // The offer was ACKed like a DM.
+        expect(h.link.sent.where((s) => s.type == FrameType.dmAck), isNotEmpty);
 
-      h.service.loadImage(conv, msg.msgId);
-      fake.flushMicrotasks();
-      expect(img.state, ImageState.loading);
-      fake.elapse(const Duration(seconds: 90));
-      expect(img.state, ImageState.complete);
-      expect(img.bytes, demoThumbnail);
-      final reqs = h.link.sent.where((s) => s.type == FrameType.imgReq);
-      // At least the first request and the final "done".
-      expect(reqs.length, greaterThanOrEqualTo(2));
-      expect(ImgReqPayload.decode(reqs.last.payload).isDone, isTrue);
-      h.service.dispose();
-    });
-  });
+        h.service.loadImage(conv, msg.msgId);
+        fake.flushMicrotasks();
+        expect(img.state, ImageState.loading);
+        fake.elapse(const Duration(seconds: 90));
+        expect(img.state, ImageState.complete);
+        expect(img.bytes, demoThumbnail);
+        final reqs = h.link.sent.where((s) => s.type == FrameType.imgReq);
+        // At least the first request and the final "done".
+        expect(reqs.length, greaterThanOrEqualTo(2));
+        expect(ImgReqPayload.decode(reqs.last.payload).isDone, isTrue);
+        h.service.dispose();
+      });
+    },
+  );
 
   test('loading after a restart uses the saved offer', () async {
     final w = await world();
@@ -162,28 +167,29 @@ void main() {
       fake.flushMicrotasks();
       expect(error, 'Connect a board to send');
       h.connect(fake);
-      h.service
-          .sendImage(ChatService.meshRoomId, thumb)
-          .then((e) => error = e);
+      h.service.sendImage(ChatService.meshRoomId, thumb).then((e) => error = e);
       fake.flushMicrotasks();
       expect(error, 'Thumbnails can only be sent in direct messages');
       h.service.dispose();
     });
   });
 
-  test('board STATUS is asked for on connect, and the air rate can be set', () async {
-    final w = await world();
-    fakeAsync((fake) {
-      final h = Harness(fake, w, identity);
-      h.connect(fake);
-      final s = h.service.boardStatus.value!;
-      expect(s.airRate, AirRate.kbps2_4);
-      expect(s.airtimeMs, 696);
-      h.service.setAirRate(AirRate.kbps9_6);
-      fake.flushMicrotasks();
-      expect(h.service.boardStatus.value!.airRate, AirRate.kbps9_6);
-      expect(h.service.images.frameTime.inMilliseconds, 196 + 250);
-      h.service.dispose();
-    });
-  });
+  test(
+    'board STATUS is asked for on connect, and the air rate can be set',
+    () async {
+      final w = await world();
+      fakeAsync((fake) {
+        final h = Harness(fake, w, identity);
+        h.connect(fake);
+        final s = h.service.boardStatus.value!;
+        expect(s.airRate, AirRate.kbps2_4);
+        expect(s.airtimeMs, 696);
+        h.service.setAirRate(AirRate.kbps9_6);
+        fake.flushMicrotasks();
+        expect(h.service.boardStatus.value!.airRate, AirRate.kbps9_6);
+        expect(h.service.images.frameTime.inMilliseconds, 196 + 250);
+        h.service.dispose();
+      });
+    },
+  );
 }
