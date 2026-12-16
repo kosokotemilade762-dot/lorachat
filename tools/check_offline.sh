@@ -31,8 +31,8 @@ fi
 
 # 3. Android permissions.
 check_manifest() {
-  local m="$1"
-  for perm in ACCESS_NETWORK_STATE ACCESS_WIFI_STATE CHANGE_WIFI_STATE CHANGE_NETWORK_STATE; do
+  local m="$1" perms="${2:-ACCESS_NETWORK_STATE ACCESS_WIFI_STATE CHANGE_WIFI_STATE CHANGE_NETWORK_STATE}"
+  for perm in $perms; do
     if grep -q "android.permission.$perm" "$m"; then bad "$m asks for $perm"; fi
   done
 }
@@ -44,7 +44,16 @@ if grep -q "android.permission.INTERNET" "$src"; then
     bad "INTERNET permission without the offline-map comment in $src"
 fi
 if [ "${1:-}" != "" ]; then
-  if [ -f "$1" ]; then check_manifest "$1"; else bad "merged manifest $1 not found"; fi
+  # A library (likely ML Kit's log uploader, DECISIONS #81) adds the read-only
+  # ACCESS_NETWORK_STATE; stripping it can crash that library on Android 14+.
+  # Everything else that changes or opens networks stays forbidden.
+  if [ -f "$1" ]; then
+    check_manifest "$1" "ACCESS_WIFI_STATE CHANGE_WIFI_STATE CHANGE_NETWORK_STATE"
+    grep -q "android.permission.ACCESS_NETWORK_STATE" "$1" &&
+      echo "note: a library adds ACCESS_NETWORK_STATE (read-only; see DECISIONS #81)"
+  else
+    bad "merged manifest $1 not found"
+  fi
 fi
 
 # 4. Firmware never turns WiFi on.
