@@ -93,6 +93,8 @@ struct Rig {
     c.nodeId = 0x1A2B;
     c.relaySlots = 0;     // relays wait exactly relayDelayMinMs (200 ms)
     c.backoffMaxMs = 0;   // ZeroRng: no random backoff
+    c.othersWindowMs = 0;  // crowd limits: crowd_test.cpp
+    c.relayBurst = 255;
     return c;
   }
   explicit Rig(MeshConfig c = config()) : cfg(c), node(cfg, radio, rng, &phone) {}

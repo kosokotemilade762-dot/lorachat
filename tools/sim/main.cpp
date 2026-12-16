@@ -1,6 +1,7 @@
 // LoRaChat mesh simulator (PLAN.md §10 Phase 3).
 //
-// Runs N copies of the real mesh_core MeshNode against a simulated E220 radio:
+// Runs N copies of the real mesh_core MeshNode against a simulated radio
+// (RAK3172 LoRa presets by default, or the E220 with --radio e220):
 // - nodes on a range graph (random placement or a line);
 // - airtime from packet size (2.4 kbps air rate), half duplex;
 // - collisions: two packets overlapping at a receiver are both lost (no capture);
@@ -11,7 +12,13 @@
 //   optionally thumbnail images in DMs (PROTOCOL.md §3.8): offer (ACKed and
 //   retried like a DM), the receiver asks for chunks by bitmap, re-asks for
 //   missing ones, gives up after 2 minutes;
-// - the air rate (and so every airtime) comes from the firmware's RadioProfile.
+// - the air rate (and so every airtime) comes from the firmware's RadioProfile;
+// - phones ANNOUNCE on start and then every 10 min, slower when many peers are
+//   heard (the app's adaptive interval, DECISIONS #72);
+// - --groups G splits the phones into G groups: room messages and DMs stay in
+//   a group, the app drops other groups' messages, boards relay everything.
+// Crowd checks (fix 2/5/6/7): --max-tx-per-msg, --max-busy, --max-relays,
+// --min-dm.
 // --compare runs the same seed with and without images and checks that text
 // delivery and latency stay within budget.
 // Reports delivery rate, latency and airtime, and exits 1 below the thresholds
@@ -59,9 +66,16 @@ struct Options {
   int relayMaxMs = static_cast<int>(MeshConfig{}.relayDelayMaxMs);
   int backoffMaxMs = static_cast<int>(MeshConfig{}.backoffMaxMs);
   int relaySlots = MeshConfig{}.relaySlots;
-  bool lbt = true;          // model E220 listen-before-talk (REG3 bit 4; on since DECISIONS #53)
+  std::string radio = "rak";  // rak (RAK3172 presets) | e220
+  int lbt = 1;  // listen-before-talk: E220 LBT (DECISIONS #53), RAK3172 AT+CAD=1 (#72)
+  int groups = 1;             // phones split into this many groups
+  bool announce = true;       // phones send ANNOUNCE
+  double maxTxPerMsg = 0;     // fail if transmissions per originated frame exceed (0 = off)
+  double maxBusy = 0;         // fail if the busiest node hears the channel busy more (%)
+  int maxRelays = -1;         // fail if more relays were queued (-1 = off)
+  double minDm = 0;           // fail if DM delivery (first copy) is lower
   // Air rate and images (DECISIONS #67).
-  uint8_t rateCode = kAirRate2k4;
+  int rateCode = -1;  // -1 = the radio's default (E220 2.4 kbps, RAK SF7/125)
   bool shrinkRange = false;  // higher rates hear less far: range x0.8 per doubling
   double imgEverySec = 0;    // per node, mean (0 = no images)
   int imgBytes = 900;
@@ -168,6 +182,11 @@ struct World {
   uint32_t now = 0;
   uint64_t airtimeTotal = 0;
   std::vector<uint64_t> airtimeByNode;
+  std::vector<uint64_t> heardAirByNode;  // airtime of neighbours' transmissions
+  std::vector<int> groupOf;              // phone -> group
+  uint32_t crossDropped = 0;   // other groups' room messages the app dropped
+  uint32_t crossRelayed = 0;   // frames relayed for another group
+  uint32_t announces = 0;
   uint32_t collisions = 0;
   uint32_t lost = 0;
 
@@ -183,6 +202,7 @@ struct World {
     airtimeTotal += air;
     if (isImageType(d[0] & 0x0F)) imageAirtime += air;
     airtimeByNode[from] += air;
+    for (int to : neighbours[from]) heardAirByNode[to] += air;
     // Half duplex: anything we were receiving is lost.
     for (Reception& r : receptions) {
       if (r.to == from && !r.corrupt) {
@@ -231,7 +251,7 @@ struct World {
 
 bool SimRadio::ready() {
   if (world->now < txUntil || world->now < busyUntil) return false;
-  if (world->opt.lbt) {
+  if (world->opt.lbt == 1) {
     // LBT: the module holds off while it can hear someone transmitting.
     for (const Reception& r : world->receptions) {
       if (r.to == index && r.end > world->now) return false;
@@ -247,6 +267,25 @@ bool SimRadio::transmit(const uint8_t* d, size_t n) {
   txUntil = world->now + world->airtimeMs(n);
   world->startTx(index, d, n);
   return true;
+}
+
+// Counts relays done for another group's frames (fix 7: boards relay them all).
+struct SimObserver : MeshObserver {
+  World* world;
+  int index;
+  SimObserver(World* w, int i) : world(w), index(i) {}
+  void onTransmit(const Frame& f, bool relay, uint32_t) override {
+    if (!relay) return;
+    const int from = world->indexOf(f.src);
+    if (from >= 0 && world->groupOf[from] != world->groupOf[index]) world->crossRelayed++;
+  }
+};
+
+// The app's adaptive ANNOUNCE interval (DECISIONS #72): 10 min with up to 10
+// peers, then 1 min more per extra peer, at most 30 min.
+uint32_t announceIntervalMs(size_t peers) {
+  const double f = std::min(3.0, std::max(1.0, peers / 10.0));
+  return static_cast<uint32_t>(600000 * f);
 }
 
 // ---------------------------------------------------------------- phone (app traffic)
@@ -265,6 +304,9 @@ struct SimPhone : PhoneLink {
   };
   std::vector<Pending> pending;
   std::set<uint32_t> seenDms;
+  std::set<uint16_t> peersHeard;  // nodes whose ANNOUNCE we got
+  uint32_t nextAnnounceAt = 0;
+  std::mt19937 annRand;  // own generator: announces don't disturb other traffic
 
   // ---- images (the app's ImageTransfers, PROTOCOL.md §3.8.5)
   struct OutImg {
@@ -300,7 +342,10 @@ struct SimPhone : PhoneLink {
   static constexpr uint32_t kCacheMs = 600000;
   static constexpr uint32_t kWaits[4] = {8000, 20000, 45000, 45000};
 
-  SimPhone(World* w, int i) : world(w), index(i) {}
+  SimPhone(World* w, int i) : world(w), index(i), annRand(w->opt.seed * 7727 + i) {
+    // Phones announce when they connect: spread over the first 10 s.
+    nextAnnounceAt = annRand() % 10000;
+  }
   bool connected() const override { return true; }
 
   void send(uint8_t type, uint16_t dst, uint32_t msgId, const std::vector<uint8_t>& payload) {
@@ -493,6 +538,15 @@ struct SimPhone : PhoneLink {
       pump();
       return;
     }
+    if (type == FrameType::Announce) {
+      peersHeard.insert(f.src);
+      return;
+    }
+    if (type == FrameType::RoomMsg && f.len >= 2 &&
+        (f.payload[0] << 8 | f.payload[1]) != world->groupOf[index] + 1) {
+      world->crossDropped++;  // wrong room tag: never shown (fix 7)
+      return;
+    }
     if (type == FrameType::RoomMsg && it != world->sent.end()) {
       if (it->second.gotBy.insert(index).second) {
         it->second.latency[index] = world->now - it->second.sentAt;
@@ -528,8 +582,23 @@ struct SimPhone : PhoneLink {
     std::uniform_int_distribution<int> text(10, 100);
     const uint32_t id = world->nodes[index]->randomMsgId();
     world->sent[id] = SentMsg{index, static_cast<uint8_t>(FrameType::RoomMsg), -1, world->now, {}, {}, false};
-    send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, id,
-         randomBytes(2 + 12 + 8 + text(world->rng) + 16));
+    std::vector<uint8_t> payload = randomBytes(2 + 12 + 8 + text(world->rng) + 16);
+    const int tag = world->groupOf[index] + 1;  // the room tag (PROTOCOL §3.2)
+    payload[0] = static_cast<uint8_t>(tag >> 8);
+    payload[1] = static_cast<uint8_t>(tag);
+    send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, id, payload);
+  }
+
+  void announceIfDue() {
+    if (!world->opt.announce || world->now < nextAnnounceAt) return;
+    std::uniform_real_distribution<double> jitter(0.8, 1.2);
+    nextAnnounceAt = world->now +
+                     static_cast<uint32_t>(announceIntervalMs(peersHeard.size()) * jitter(annRand));
+    world->announces++;
+    std::vector<uint8_t> payload(32 + 8);  // public key + nickname
+    for (auto& b : payload) b = static_cast<uint8_t>(annRand());
+    send(static_cast<uint8_t>(FrameType::Announce), kBroadcastId, world->nodes[index]->randomMsgId(),
+         payload);
   }
 
   void sendImage(int to) {
@@ -568,6 +637,7 @@ struct SimPhone : PhoneLink {
   }
 
   void tick() {
+    announceIfDue();
     for (Pending& p : pending) {
       if (world->now < p.retryAt) continue;
       if (p.attempts >= 4) {
@@ -681,9 +751,13 @@ void usage() {
       "  --min-room F       (0)        --min-dm-ack F (0)   fail (exit 1) below these\n"
       "  tuning (defaults = firmware): --suppress N --relay-min MS --relay-max MS --backoff MS\n"
       "                              --slots N (0 = continuous random delay)\n"
-      "  --no-lbt           model the radio without listen-before-talk (the old config)\n"
+      "  --radio rak|e220   (rak)      RAK3172 LoRa presets, or the E220\n"
+      "  --lbt / --no-lbt              listen-before-talk (default on: E220 LBT, RAK CAD)\n"
+      "  --no-announce                 phones don't ANNOUNCE\n"
+      "  --groups G         (1)        split phones into G groups (fix 7)\n"
+      "  crowd checks (exit 1): --max-tx-per-msg F  --max-busy PCT  --max-relays N  --min-dm F\n"
       "  images (DECISIONS #67):\n"
-      "  --rate KBPS        (2.4)      E220 air rate: 2.4 | 4.8 | 9.6 | 19.2\n"
+      "  --rate R           E220: 2.4 | 4.8 | 9.6 | 19.2 (2.4); RAK preset 0-3 (2 = SF7/125)\n"
       "  --shrink-range                higher rates hear less far (range x0.8 per doubling)\n"
       "  --img-every S      (0 = off)  per node, average; each to a random node\n"
       "  --img-bytes B      (900)      thumbnail size\n"
@@ -707,9 +781,14 @@ bool parse(int argc, char** argv, Options& o) {
       usage();
       std::exit(0);
     } else if (a == "--lbt") {
-      o.lbt = true;  // the default; kept so old command lines still work
+      o.lbt = 1;
     } else if (a == "--no-lbt") {
-      o.lbt = false;
+      o.lbt = 0;
+    } else if (a == "--no-announce") {
+      o.announce = false;
+    } else if (a == "--radio" && i + 1 < argc) {
+      o.radio = argv[++i];
+      if (o.radio != "rak" && o.radio != "e220") return false;
     } else if (a == "--topology" && i + 1 < argc) {
       o.topology = argv[++i];
     } else if (a == "--shrink-range") {
@@ -718,7 +797,8 @@ bool parse(int argc, char** argv, Options& o) {
       o.compare = true;
     } else if (a == "--rate" && i + 1 < argc) {
       const std::string r = argv[++i];
-      if (r == "2.4") o.rateCode = kAirRate2k4;
+      if (r.size() == 1 && r[0] >= '0' && r[0] <= '3') o.rateCode = r[0] - '0';  // RAK preset
+      else if (r == "2.4") o.rateCode = kAirRate2k4;
       else if (r == "4.8") o.rateCode = kAirRate4k8;
       else if (r == "9.6") o.rateCode = kAirRate9k6;
       else if (r == "19.2") o.rateCode = kAirRate19k2;
@@ -747,12 +827,22 @@ bool parse(int argc, char** argv, Options& o) {
       else if (a == "--img-busy") o.imgBusyPermille = static_cast<int>(v);
       else if (a == "--img-suppress") o.imgSuppress = static_cast<int>(v);
       else if (a == "--img-budget") o.imgBudget = static_cast<int>(v);
+      else if (a == "--groups") o.groups = static_cast<int>(v);
+      else if (a == "--max-tx-per-msg") o.maxTxPerMsg = v;
+      else if (a == "--max-busy") o.maxBusy = v;
+      else if (a == "--max-relays") o.maxRelays = static_cast<int>(v);
+      else if (a == "--min-dm") o.minDm = v;
       else return false;
     } else {
       return false;
     }
   }
-  return o.nodes >= 2 && o.ttl >= 0 && o.ttl <= 7 && o.imgBytes >= 1 &&
+  if (o.rateCode < 0) {
+    o.rateCode = o.radio == "rak" ? kRakPresetDefault : static_cast<uint8_t>(kAirRate2k4);
+  }
+  // Each group needs at least 2 phones.
+  return o.nodes >= 2 && o.groups >= 1 && (o.groups == 1 || o.groups <= o.nodes / 2) &&
+         o.ttl >= 0 && o.ttl <= 7 && o.imgBytes >= 1 &&
          o.imgBytes <= static_cast<int>(kMaxImageBytes);
 }
 
@@ -774,13 +864,17 @@ struct Results {
   MeshStats sum;
   uint32_t collisions = 0, lost = 0;
   double degree = 0;
+  double txPerMsg = 0;   // transmissions per originated frame (storm check)
+  double busyPct = 0;    // the busiest node: share of time the channel it hears is busy
+  uint32_t crossDropped = 0, crossRelayed = 0, announces = 0;
 };
 
 Results runOnce(const Options& opt) {
   Results res;
   World w;
   w.opt = opt;
-  w.profile = e220Profile(opt.rateCode);
+  w.profile = opt.radio == "rak" ? rak3172Profile(static_cast<uint8_t>(opt.rateCode))
+                                 : e220Profile(static_cast<uint8_t>(opt.rateCode));
   if (opt.shrinkRange) {
     // ~3 dB less sensitivity per doubling of the rate; with a path-loss
     // exponent of ~3 that's ~0.8x the range.
@@ -796,6 +890,9 @@ Results runOnce(const Options& opt) {
   res.ok = true;
   const int n = w.opt.nodes;
   w.airtimeByNode.assign(n, 0);
+  w.heardAirByNode.assign(n, 0);
+  for (int i = 0; i < n; i++) w.groupOf.push_back(i % w.opt.groups);
+  std::vector<std::unique_ptr<SimObserver>> observers;
   for (int i = 0; i < n; i++) {
     uint8_t mac[6] = {0x02, 0, 0, 0, static_cast<uint8_t>(0x10 + i), static_cast<uint8_t>(i * 7 + 1)};
     w.ids.push_back(nodeIdFromMac(mac));
@@ -817,7 +914,9 @@ Results runOnce(const Options& opt) {
     cfg.imageBusyPermille = static_cast<uint16_t>(w.opt.imgBusyPermille);
     cfg.imageSuppressAfter = static_cast<uint8_t>(w.opt.imgSuppress);
     cfg.imageBudgetFrames = static_cast<uint8_t>(w.opt.imgBudget);
-    w.nodes.push_back(std::make_unique<MeshNode>(cfg, *w.radios[i], *w.rngs[i], w.phones[i].get()));
+    observers.push_back(std::make_unique<SimObserver>(&w, i));
+    w.nodes.push_back(std::make_unique<MeshNode>(cfg, *w.radios[i], *w.rngs[i], w.phones[i].get(),
+                                                 observers.back().get()));
   }
 
   // Poisson traffic; the last minute only drains (images: the last 3 minutes,
@@ -857,14 +956,14 @@ Results runOnce(const Options& opt) {
         }
         if (w.now >= nextDm[i]) {
           int to = pick(sched);
-          while (to == i) to = pick(sched);
+          while (to == i || w.groupOf[to] != w.groupOf[i]) to = pick(sched);
           w.phones[i]->sendDm(to);
           nextDm[i] += dmGap(sched);
         }
       }
       if (images && w.now < stopImages && w.now >= nextImg[i]) {
         int to = static_cast<int>(imgRng() % n);
-        while (to == i) to = static_cast<int>(imgRng() % n);
+        while (to == i || w.groupOf[to] != w.groupOf[i]) to = static_cast<int>(imgRng() % n);
         w.phones[i]->sendImage(to);
         nextImg[i] += imgGap(imgRng);
       }
@@ -881,7 +980,8 @@ Results runOnce(const Options& opt) {
     const SentMsg& s = kv.second;
     if (s.type == static_cast<uint8_t>(FrameType::RoomMsg)) {
       res.rooms++;
-      roomExpected += n - 1;
+      // Everyone else in the sender's group should get it.
+      roomExpected += std::count(w.groupOf.begin(), w.groupOf.end(), w.groupOf[s.from]) - 1;
       roomGot += s.gotBy.size();
       for (const auto& l : s.latency) roomLat.push_back(l.second);
     } else if (s.type == static_cast<uint8_t>(FrameType::Dm)) {
@@ -916,7 +1016,23 @@ Results runOnce(const Options& opt) {
     res.sum.imageBudgetDrops += s.imageBudgetDrops;
     res.sum.imageQueueDrops += s.imageQueueDrops;
     res.sum.imageBusyDrops += s.imageBusyDrops;
+    res.sum.relayQueued += s.relayQueued;
+    res.sum.rxFrames += s.rxFrames;
+    res.sum.relayRateDrops += s.relayRateDrops;
+    res.sum.relayAlone += s.relayAlone;
+    res.sum.evicted += s.evicted;
   }
+  uint64_t busiestHeard = 0;
+  for (int i = 0; i < n; i++) {
+    busiestHeard = std::max(busiestHeard, w.heardAirByNode[i] + w.airtimeByNode[i]);
+  }
+  res.busyPct = 100.0 * busiestHeard / end;
+  res.txPerMsg = res.sum.originated
+                     ? static_cast<double>(res.sum.originated + res.sum.relayed) / res.sum.originated
+                     : 0;
+  res.crossDropped = w.crossDropped;
+  res.crossRelayed = w.crossRelayed;
+  res.announces = w.announces;
   int degreeSum = 0;
   for (const auto& nb : w.neighbours) degreeSum += static_cast<int>(nb.size());
   auto avg = [](const std::vector<uint32_t>& v) {
@@ -955,10 +1071,22 @@ const char* rateName(uint8_t code) {
 }
 
 void report(const Options& o, const Results& r, const char* label) {
-  std::printf("LoRaChat mesh sim%s | fw %s | %d nodes (%s, avg %.1f neighbours) | ttl %d | %s kbps"
+  const bool rak = o.radio == "rak";
+  const RadioProfile prof = rak ? rak3172Profile(static_cast<uint8_t>(o.rateCode))
+                                : e220Profile(static_cast<uint8_t>(o.rateCode));
+  char rate[48];
+  if (rak) {
+    std::snprintf(rate, sizeof(rate), "RAK3172 SF%u/%lu", prof.loraSf,
+                  static_cast<unsigned long>(prof.loraBwHz / 1000));
+  } else {
+    std::snprintf(rate, sizeof(rate), "E220 %s kbps%s", rateName(static_cast<uint8_t>(o.rateCode)),
+                  o.lbt ? " LBT" : "");
+  }
+  std::printf("LoRaChat mesh sim%s | fw %s | %d nodes%s (%s, avg %.1f neighbours) | ttl %d | %s"
               " (200 B frame %u ms) | %d min | seed %u\n",
-              label, kFirmwareVersion, o.nodes, o.topology.c_str(), r.degree, o.ttl,
-              rateName(o.rateCode), e220Profile(o.rateCode).airtimeMs(200), o.minutes, o.seed);
+              label, kFirmwareVersion, o.nodes,
+              o.groups > 1 ? (" in " + std::to_string(o.groups) + " groups").c_str() : "",
+              o.topology.c_str(), r.degree, o.ttl, rate, prof.airtimeMs(200), o.minutes, o.seed);
   std::printf("  room messages : %u sent, reached %.1f%% of recipients, latency avg %.2f s, p95 %.2f s\n",
               r.rooms, 100 * r.roomRate, r.roomAvg, r.roomP95);
   std::printf("  DMs           : %u sent, delivered %.1f%%, ACK back %.1f%% (with app retries), latency avg %.2f s, p95 %.2f s\n",
@@ -973,8 +1101,21 @@ void report(const Options& o, const Results& r, const char* label) {
               r.airtimePct, r.busiestPct,
               r.imgs > 0 ? "" : "");
   if (r.imgs > 0) std::printf("                  %.1f%% of all airtime was image frames\n", r.imageAirPct);
-  std::printf("  mesh          : %u originated, %u relayed, %u relays suppressed, %u duplicates dropped\n",
-              r.sum.originated, r.sum.relayed, r.sum.suppressed, r.sum.rxDuplicate);
+  std::printf("                  busiest node hears the channel busy %.1f%% of the time\n", r.busyPct);
+  std::printf("  mesh          : %u originated (%u announces), %u relayed, %u relays suppressed, %u duplicates dropped\n",
+              r.sum.originated, r.announces, r.sum.relayed, r.sum.suppressed, r.sum.rxDuplicate);
+  std::printf("                  %.2f copies heard per new frame (density)\n",
+              r.sum.rxFrames > r.sum.rxDuplicate
+                  ? static_cast<double>(r.sum.rxFrames) / (r.sum.rxFrames - r.sum.rxDuplicate)
+                  : 0.0);
+  std::printf("                  %.2f transmissions per originated frame | relays: %u queued, %u rate-limited, "
+              "%u skipped (no one else around), %u evicted\n",
+              r.txPerMsg, r.sum.relayQueued, r.sum.relayRateDrops, r.sum.relayAlone, r.sum.evicted);
+  if (o.groups > 1) {
+    std::printf("  groups        : %u other-group room messages dropped by the app (never shown), "
+                "%u frames relayed for another group\n",
+                r.crossDropped, r.crossRelayed);
+  }
   std::printf("  losses        : %u collisions, %u random link losses, %u relays dropped (queue full), %u sends refused\n",
               r.collisions, r.lost, r.sum.queueDrops, r.sum.queueFull);
   if (r.imgs > 0) {
@@ -1035,7 +1176,31 @@ int main(int argc, char** argv) {
     std::printf("FAIL: DM ACK rate %.1f%% < %.1f%%\n", 100 * r.ackRate, 100 * opt.minDmAck);
     ok = false;
   }
-  const bool checked = opt.minRoom > 0 || opt.minDmAck > 0 || opt.maxTextDrop > 0 || opt.maxLatencyRise > 0;
+  if (opt.minDm > 0 && r.dmRate < opt.minDm) {
+    std::printf("FAIL: DM delivery %.1f%% < %.1f%%\n", 100 * r.dmRate, 100 * opt.minDm);
+    ok = false;
+  }
+  if (opt.maxTxPerMsg > 0 && r.txPerMsg > opt.maxTxPerMsg) {
+    std::printf("FAIL: broadcast storm: %.2f transmissions per frame > %.2f\n", r.txPerMsg,
+                opt.maxTxPerMsg);
+    ok = false;
+  }
+  if (opt.maxBusy > 0 && r.busyPct > opt.maxBusy) {
+    std::printf("FAIL: airtime over budget: busiest node hears %.1f%% > %.1f%%\n", r.busyPct,
+                opt.maxBusy);
+    ok = false;
+  }
+  if (opt.maxRelays >= 0 && r.sum.relayQueued > static_cast<uint32_t>(opt.maxRelays)) {
+    std::printf("FAIL: %u relays queued > %d\n", r.sum.relayQueued, opt.maxRelays);
+    ok = false;
+  }
+  if (opt.groups > 1 && r.crossRelayed == 0) {
+    std::printf("FAIL: no frames were relayed across groups (boards should relay everything)\n");
+    ok = false;
+  }
+  const bool checked = opt.minRoom > 0 || opt.minDmAck > 0 || opt.maxTextDrop > 0 ||
+                       opt.maxLatencyRise > 0 || opt.minDm > 0 || opt.maxTxPerMsg > 0 ||
+                       opt.maxBusy > 0 || opt.maxRelays >= 0 || opt.groups > 1;
   if (ok && checked) std::printf("PASS\n");
   return ok ? 0 : 1;
 }

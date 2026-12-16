@@ -32,7 +32,7 @@ MeshNode::MeshNode(const MeshConfig& cfg, Radio& radio, Rng& rng, PhoneLink* pho
 }
 
 void MeshNode::setDefaultTtl(uint8_t ttl) {
-  cfg_.defaultTtl = ttl < 1 ? 1 : (ttl > kMaxTtl ? kMaxTtl : ttl);
+  cfg_.defaultTtl = ttl < 1 ? 1 : (ttl > kTtlCap ? kTtlCap : ttl);
 }
 
 uint32_t MeshNode::randomIn(uint32_t lo, uint32_t hi) {
@@ -65,18 +65,111 @@ uint16_t MeshNode::payloadCrc(const Frame& f) { return crc16(f.payload, f.len); 
 
 // ------------------------------------------------------------------ dedupe
 
-bool MeshNode::seen(const DedupeKey& k) const {
-  for (size_t i = 0; i < dedupeCount_; i++) {
-    const DedupeKey& d = dedupe_[i];
-    if (d.src == k.src && d.msgId == k.msgId && d.payloadCrc == k.payloadCrc) return true;
+// 256 entries of (src, msg_id, payload CRC), each kept 10 minutes after it was
+// last heard; when full, the least recently heard entry makes room (LRU).
+bool MeshNode::seen(const DedupeKey& k, uint32_t nowMs) {
+  for (DedupeEntry& d : dedupe_) {
+    if (!d.used) continue;
+    if (nowMs - d.atMs >= cfg_.dedupeExpiryMs) {
+      d.used = false;  // expired
+      continue;
+    }
+    if (d.key.src == k.src && d.key.msgId == k.msgId && d.key.payloadCrc == k.payloadCrc) {
+      d.atMs = nowMs;  // heard again: keep it longer
+      return true;
+    }
   }
   return false;
 }
 
-void MeshNode::remember(const DedupeKey& k) {
-  dedupe_[dedupeNext_] = k;
-  dedupeNext_ = (dedupeNext_ + 1) % kDedupeCap;
-  if (dedupeCount_ < kDedupeCap) dedupeCount_++;
+void MeshNode::remember(const DedupeKey& k, uint32_t nowMs) {
+  DedupeEntry* slot = nullptr;
+  for (DedupeEntry& d : dedupe_) {
+    if (!d.used || nowMs - d.atMs >= cfg_.dedupeExpiryMs) {
+      slot = &d;
+      break;
+    }
+    if (slot == nullptr || nowMs - d.atMs > nowMs - slot->atMs) slot = &d;
+  }
+  slot->key = k;
+  slot->atMs = nowMs;
+  slot->used = true;
+}
+
+// ------------------------------------------------------------------ relay limits
+
+bool MeshNode::takeRelayToken(uint16_t src, uint32_t nowMs) {
+  const uint32_t cap = static_cast<uint32_t>(cfg_.relayBurst) * cfg_.relayIntervalMs;
+  RelaySource* slot = nullptr;
+  for (RelaySource& r : relaySources_) {
+    if (r.used && r.src == src) {
+      slot = &r;
+      break;
+    }
+  }
+  if (slot == nullptr) {
+    // A new source: take a free slot, or the one idle longest (it has had
+    // time to refill anyway).
+    for (RelaySource& r : relaySources_) {
+      if (!r.used) {
+        slot = &r;
+        break;
+      }
+      if (slot == nullptr || nowMs - r.atMs > nowMs - slot->atMs) slot = &r;
+    }
+    slot->used = true;
+    slot->src = src;
+    slot->budgetMs = cap;
+    slot->atMs = nowMs;
+  }
+  const uint32_t elapsed = nowMs - slot->atMs;
+  slot->atMs = nowMs;
+  slot->budgetMs = (cap - slot->budgetMs < elapsed) ? cap : slot->budgetMs + elapsed;
+  if (slot->budgetMs < cfg_.relayIntervalMs) return false;
+  slot->budgetMs -= cfg_.relayIntervalMs;
+  return true;
+}
+
+void MeshNode::noteSource(uint16_t src, uint32_t nowMs) {
+  RecentSource* slot = nullptr;
+  for (RecentSource& r : recent_) {
+    if (r.used && r.src == src) {
+      slot = &r;
+      break;
+    }
+  }
+  if (slot == nullptr) {
+    for (RecentSource& r : recent_) {
+      if (!r.used) {
+        slot = &r;
+        break;
+      }
+      if (slot == nullptr || nowMs - r.atMs > nowMs - slot->atMs) slot = &r;
+    }
+  }
+  slot->used = true;
+  slot->src = src;
+  slot->atMs = nowMs;
+}
+
+size_t MeshNode::recentPeers(uint32_t nowMs) const {
+  size_t count = 0;
+  for (const PeerEntry& p : peers_) {
+    if (p.used && nowMs - p.heardMs < cfg_.othersWindowMs) count++;
+  }
+  return count;
+}
+
+uint8_t MeshNode::textSuppressAfter(uint32_t nowMs) const {
+  return crowdMode(nowMs) ? cfg_.crowdSuppressAfter : cfg_.suppressAfter;
+}
+
+bool MeshNode::othersAround(uint16_t exceptSrc, uint32_t nowMs) const {
+  if (cfg_.othersWindowMs == 0) return true;
+  for (const RecentSource& r : recent_) {
+    if (r.used && r.src != exceptSrc && nowMs - r.atMs < cfg_.othersWindowMs) return true;
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ queue
@@ -105,12 +198,26 @@ bool MeshNode::enqueue(const TxItem& item) {
     }
   }
   if (queueLen_ == kQueueCap) {
-    // Full: the oldest relay makes room (PLAN §5).
+    // Full: the oldest relay of the lowest priority makes room (ACK > DM >
+    // ROOM_MSG > ANNOUNCE/other > images; DECISIONS #72). Our own frames stay.
     int oldestRelay = -1;
     for (size_t i = 0; i < queueLen_; i++) {
-      if (queue_[i].relay && (oldestRelay < 0 || queue_[i].seq < queue_[oldestRelay].seq)) {
+      if (!queue_[i].relay) continue;
+      if (oldestRelay < 0) {
+        oldestRelay = static_cast<int>(i);
+        continue;
+      }
+      const TxPriority p = priorityOf(queue_[i].type);
+      const TxPriority best = priorityOf(queue_[oldestRelay].type);
+      if (p < best || (p == best && queue_[i].seq < queue_[oldestRelay].seq)) {
         oldestRelay = static_cast<int>(i);
       }
+    }
+    // A relay less important than everything queued is the one dropped.
+    if (oldestRelay >= 0 && item.relay &&
+        priorityOf(item.type) < priorityOf(queue_[oldestRelay].type)) {
+      stats_.queueDrops++;
+      return false;
     }
     if (oldestRelay < 0) {
       // Only our own frames queued: a relay is dropped, an originated frame is refused.
@@ -123,6 +230,7 @@ bool MeshNode::enqueue(const TxItem& item) {
     }
     removeAt(static_cast<size_t>(oldestRelay));
     stats_.queueDrops++;
+    stats_.evicted++;
   }
   queue_[queueLen_] = item;
   queue_[queueLen_].seq = seq_++;
@@ -329,8 +437,9 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
     return;
   }
   stats_.rxFrames++;
+  if (f.src != cfg_.nodeId) noteSource(f.src, nowMs);
   const DedupeKey key{f.src, f.msgId, payloadCrc(f)};
-  if (f.src == cfg_.nodeId || seen(key)) {
+  if (f.src == cfg_.nodeId || seen(key, nowMs)) {
     // Our own frame echoed back, or a copy we already handled. A copy of a frame
     // we're about to relay means a neighbour relayed it: maybe we needn't.
     stats_.rxDuplicate++;
@@ -339,7 +448,7 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
       if (it.relay && it.src == key.src && it.msgId == key.msgId &&
           it.payloadCrc == key.payloadCrc) {
         const uint8_t limit =
-            isImageType(it.type) ? cfg_.imageSuppressAfter : cfg_.suppressAfter;
+            isImageType(it.type) ? cfg_.imageSuppressAfter : textSuppressAfter(nowMs);
         if (++it.heardCopies >= limit) {
           removeAt(i);
           stats_.suppressed++;
@@ -349,7 +458,7 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
     }
     return;
   }
-  remember(key);
+  remember(key, nowMs);
   if (observer_ != nullptr) observer_->onHeard(f, rssi, nowMs);
 
   if (f.type == static_cast<uint8_t>(FrameType::Announce)) cachePeer(data, n, f.src, rssi, nowMs);
@@ -374,9 +483,16 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
   }
 
   // Managed flood: anything not addressed only to us goes on, one hop less.
-  if (f.dst != cfg_.nodeId && f.ttl > 0) {
+  // Hops are capped at kTtlCap whatever the frame says.
+  const uint8_t ttlIn = f.ttl > kTtlCap ? kTtlCap : f.ttl;
+  if (f.dst != cfg_.nodeId && ttlIn > 0) {
+    // Two boards alone: nobody else could hear our copy (fix 5).
+    if (!othersAround(f.src, nowMs)) {
+      stats_.relayAlone++;
+      return;
+    }
     Frame out = f;
-    out.ttl = static_cast<uint8_t>(f.ttl - 1);
+    out.ttl = static_cast<uint8_t>(ttlIn - 1);
     TxItem item{};
     item.n = static_cast<uint8_t>(encodeFrame(out, item.bytes, sizeof(item.bytes)));
     if (item.n == 0) return;
@@ -388,6 +504,12 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
         return;
       }
       if (!imageAllowed(f.src, f.type, nowMs)) return;
+    } else if (f.type != static_cast<uint8_t>(FrameType::DmAck) &&
+               !takeRelayToken(f.src, nowMs)) {
+      // One source can't flood the mesh through us. ACKs are tiny and end a
+      // DM's retries, so they're always relayed.
+      stats_.relayRateDrops++;
+      return;
     }
     item.relay = true;
     item.fromPhone = false;
@@ -437,7 +559,7 @@ bool MeshNode::originate(uint8_t type, uint16_t dst, uint32_t msgId, const uint8
                          uint8_t len, uint32_t nowMs, uint8_t ttl) {
   Frame f;
   f.type = type;
-  f.ttl = ttl == 0xFF ? cfg_.defaultTtl : (ttl > kMaxTtl ? kMaxTtl : ttl);
+  f.ttl = ttl == 0xFF ? cfg_.defaultTtl : (ttl > kTtlCap ? kTtlCap : ttl);
   f.flags = 0;
   f.src = cfg_.nodeId;
   f.dst = dst;
@@ -465,7 +587,7 @@ bool MeshNode::originate(uint8_t type, uint16_t dst, uint32_t msgId, const uint8
   item.heardCopies = 0;
   if (!enqueue(item)) return false;
   // Our own frame relayed back to us must not be relayed again.
-  remember(DedupeKey{f.src, f.msgId, item.payloadCrc});
+  remember(DedupeKey{f.src, f.msgId, item.payloadCrc}, nowMs);
   return true;
 }
 
@@ -560,7 +682,7 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
   if (decodeBle(data, n, m) != BleError::Ok) return;  // ignore (PROTOCOL §4)
   switch (m.kind) {
     case BleKind::Send: {
-      const uint8_t ttl = m.ttl > kMaxTtl ? kMaxTtl : m.ttl;
+      const uint8_t ttl = m.ttl > kTtlCap ? kTtlCap : m.ttl;
       // The phone chooses the msg_id; TX_DONE goes back when the frame has left.
       if (m.type > 0x0F || m.dataLen > kMaxPayload) {
         txDone(m.msgId, TxStatus::Invalid);

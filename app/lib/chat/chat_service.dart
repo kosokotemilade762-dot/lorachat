@@ -141,7 +141,8 @@ class ChatService {
   static const weakLinkWaitFactor = 1.5;
 
   /// SOS goes as far as the mesh allows (PROTOCOL.md §3.6.2).
-  static const sosTtl = 7;
+  // Boards cap every frame at 4 hops (crowd safety, DECISIONS #72).
+  static const sosTtl = ttlCap;
 
   /// bubble msg_id -> msg_id of its newest frame (live shares and SOS).
   final Map<int, int> _latestFrame = {};
@@ -227,11 +228,27 @@ class ChatService {
     );
   }
 
+  /// The ANNOUNCE interval for [peers] people heard lately (DECISIONS #72):
+  /// [base] with up to 10 peers, then longer in proportion, at most 3 × base.
+  /// In a crowd, announces would otherwise use a big share of the airtime.
+  static Duration adaptiveAnnounceInterval(Duration base, int peers) {
+    final factor = (peers / 10).clamp(1.0, 3.0);
+    return base * factor;
+  }
+
+  /// Peers heard within the last 30 minutes.
+  int get recentPeerCount {
+    final since = link.now().subtract(const Duration(minutes: 30));
+    return store.peers.where((p) => p.lastSeen.isAfter(since)).length;
+  }
+
   void _scheduleAnnounce() {
     _announceTimer?.cancel();
-    final jitterMs = announceJitter.inMilliseconds;
+    final peers = recentPeerCount;
+    final every = adaptiveAnnounceInterval(announceEvery, peers);
+    final jitterMs = adaptiveAnnounceInterval(announceJitter, peers).inMilliseconds;
     final wait =
-        announceEvery +
+        every +
         Duration(
           milliseconds: jitterMs == 0
               ? 0

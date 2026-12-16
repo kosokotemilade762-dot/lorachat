@@ -8,6 +8,9 @@ const int frameOverhead = 13;
 const int maxFrame = 200;
 const int maxPayload = maxFrame - frameOverhead; // 187
 const int maxTtl = 7;
+
+/// Boards relay at most this many hops whatever a frame asks (DECISIONS #72).
+const int ttlCap = 4;
 const int broadcastId = 0xFFFF;
 
 abstract final class FrameType {

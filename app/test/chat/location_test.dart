@@ -350,7 +350,7 @@ void main() {
         );
 
         int sosFrames() => h.link.sent
-            .where((s) => s.type == FrameType.roomMsg && s.ttl == 7)
+            .where((s) => s.type == FrameType.roomMsg && s.ttl == ChatService.sosTtl)
             .length;
         final before = sosFrames();
         fake.elapse(const Duration(minutes: 3));

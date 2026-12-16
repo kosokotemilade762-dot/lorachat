@@ -90,6 +90,9 @@ struct Rig {
   static MeshConfig plain() {
     MeshConfig c;
     c.relaySlots = 0;
+    // The crowd limits (DECISIONS #72) have their own tests in crowd_test.cpp.
+    c.othersWindowMs = 0;
+    c.relayBurst = 255;
     return c;
   }
 
@@ -228,7 +231,7 @@ TEST_CASE("phone SEND: frame gets our src, TX_DONE comes after transmission") {
   REQUIRE(r.radio.sent.size() == 1);
   const Frame f = decoded(r.radio.sent[0]);
   CHECK(f.src == 0x1A2B);
-  CHECK(f.ttl == 7);
+  CHECK(f.ttl == kTtlCap);  // the phone asked for 7: capped at 4
   CHECK(f.flags == 0);
   CHECK(f.msgId == 0x11223344);
   auto done = r.phone.of(BleKind::TxDone);
@@ -332,8 +335,10 @@ TEST_CASE("GET_INFO, SET_TTL and GET_PEERS") {
   CHECK(std::string(info[0].fwVersion) == "0.2.0");
 
   r.phoneCmd(BleKind::SetTtl, 5);
-  CHECK(r.node.defaultTtl() == 5);
-  CHECK(r.phone.of(BleKind::NodeInfo).back().defaultTtl == 5);
+  CHECK(r.node.defaultTtl() == kTtlCap);  // 5 is above the cap
+  CHECK(r.phone.of(BleKind::NodeInfo).back().defaultTtl == kTtlCap);
+  r.phoneCmd(BleKind::SetTtl, 2);
+  CHECK(r.node.defaultTtl() == 2);
 
   Bytes ann(32, 0x42);
   const char* nick = "Ada";
@@ -400,7 +405,8 @@ TEST_CASE("bad frames are counted and ignored") {
 }
 
 TEST_CASE("slotted relays: a far (weak) node relays before a near (strong) one") {
-  MeshConfig c;  // firmware defaults: 8 slots
+  MeshConfig c = Rig::plain();
+  c.relaySlots = MeshConfig{}.relaySlots;  // firmware default: 8 slots
   Rig far(0x1A2B, c);
   Rig near(0x1A2B, c);
   const Bytes in = frameBytes(kRoom, 0x0C0D, kBroadcastId, 9, 3, kPayload);

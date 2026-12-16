@@ -163,6 +163,10 @@ bool RAK3172::applySettings() {
   ok = command(cmd) && ok;
   snprintf(cmd, sizeof(cmd), "AT+PTP=%d", txPower_);
   ok = command(cmd) && ok;
+  // Channel activity detection: PSEND waits until nobody else is transmitting
+  // (RUI3 manual, AT+CAD; our listen-before-talk, DECISIONS #72). Not fatal if
+  // an older RUI3 lacks it.
+  cadOn_ = command("AT+CAD=1");
   ok = command(kRxContinuous) && ok;
   return ok;
 }
@@ -202,9 +206,10 @@ bool RAK3172::begin(Stream& log) {
   }
   configOk_ = applySettings();
   const uint16_t r = mesh::airRateTenthsKbps(mesh::RadioKind::Rak3172, profile_.airRateCode);
-  log.printf("[RAK]  P2P %s: %.3f MHz SF%u BW%lu kHz %d dBm (~%u.%u kbps)\n",
+  log.printf("[RAK]  P2P %s: %.3f MHz SF%u BW%lu kHz %d dBm (~%u.%u kbps), CAD %s\n",
              configOk_ ? "ready" : "CONFIG FAILED", kFrequencyHz / 1e6, profile_.loraSf,
-             (unsigned long)(profile_.loraBwHz / 1000), txPower_, r / 10, r % 10);
+             (unsigned long)(profile_.loraBwHz / 1000), txPower_, r / 10, r % 10,
+             cadOn_ ? "on" : "NOT SUPPORTED");
   return configOk_;
 }
 
@@ -230,9 +235,15 @@ bool RAK3172::transmit(const uint8_t* data, size_t n) {
     cmd[k++] = kHex[data[i] & 0x0F];
   }
   cmd[k] = '\0';
+  // With CAD on, the module may wait for a clear channel before it sends, and
+  // the manual doesn't say whether "OK" comes before or after
+  // "+EVT:TXP2P DONE": mark busy first so a DONE seen inside command() counts.
   busySince_ = millis();
-  if (!command(cmd, 1000)) return false;  // AT_BUSY_ERROR etc.
   busy_ = true;
+  if (!command(cmd, 1000)) {  // AT_BUSY_ERROR etc.
+    busy_ = false;
+    return false;
+  }
   return true;
 }
 

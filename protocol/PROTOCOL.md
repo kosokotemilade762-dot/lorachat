@@ -44,6 +44,7 @@ decoder.
 Frame size is 13 + len, from 13 to **200** bytes.
 
 **Relaying:** a relay decrements `ttl`, recomputes `crc`, and leaves every other byte unchanged.
+Boards treat any `ttl` above **4** as 4 (crowd safety, §6.4), so a frame crosses at most 5 hops.
 
 ### 2.1 Decoding
 
@@ -228,7 +229,7 @@ Invalid if: shorter than 19 bytes; the note is longer than 100 bytes or isn't va
 `state` > 1; exactly one of `lat_e7` / `lon_e7` is `0x7FFFFFFF`; a known position is out of
 range.
 
-- SOS is sent **only in #mesh** (whose key everyone has) with **TTL 7**, so every app within
+- SOS is sent **only in #mesh** (whose key everyone has) with **TTL 4** (the boards' cap, §6.4), so every app within
   reach can read it.
 - While active, the sender repeats it every **60 seconds** with a new `msg_id` and the latest
   position. `CANCELLED` is sent twice, 15 seconds apart.
@@ -409,12 +410,12 @@ Kinds `0x01–0x7F` go phone → node; kinds `0x81–0xFF` go node → phone.
 | `0x01` | `SEND` | `type` (1), `dst` (2), `ttl` (1), `msg_id` (4), payload (0–187, the rest) |
 | `0x02` | `GET_INFO` | empty → the node replies with `NODE_INFO` |
 | `0x03` | `GET_PEERS` | empty → the node replies with one `PEER` per cached announce |
-| `0x04` | `SET_TTL` | `ttl` (1), range 1–7 |
+| `0x04` | `SET_TTL` | `ttl` (1), range 1–7 on the wire; the board keeps at most 4 (§6.4) |
 | `0x05` | `SET_RADIO` | `air_rate` (1): 0 = 2.4, 1 = 4.8, 2 = 9.6, 3 = 19.2 kbps. The node switches its radio, saves the choice, and answers with `STATUS`. |
 | `0x06` | `GET_STATUS` | empty → the node replies with `STATUS` |
 
 For `SEND`, the node builds the frame with `ver` = 1, `flags` = 0, and `src` = its own ID.
-It clamps `ttl` to the range 0–7, then always answers with `TX_DONE`.
+It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
 
 ### 4.2 Node → phone
 
@@ -639,6 +640,31 @@ These values come from the 20-node simulator (`tools/sim`, DECISIONS #69). With 
 thumbnail every ~2 minutes across the mesh at 9.6 kbps, text delivery stays within about 2
 points of the same run without images. At 2.4 kbps it drops about 3–5 points and fewer than
 half the thumbnails complete within 2 minutes.
+
+### 6.4 Crowd safety (DECISIONS #72)
+
+Every board applies these; none needs a wire change.
+
+| Rule | Value |
+|---|---|
+| Default TTL / hard cap | 3 / **4**: a frame or `SEND` asking for more is treated as 4 |
+| Duplicate filter | (src, msg_id, payload CRC-16), **256** entries, each kept **10 min** after it was last heard; when full, the least recently heard goes |
+| Relay delay | 200 ms + a slot (one frame's airtime + hand-off + 40 ms); weaker signal = earlier slot, 8 slots |
+| Relay cancel | after hearing **2** copies while waiting; **1** in crowd mode (≥ 24 peers announced in the last 30 min). Images: 1 |
+| Relay rate per source | token bucket: burst **8**, then **1 per 5 s**; DM_ACK exempt; images have their own budget (§6.2) |
+| Send order | ACK > DM > ROOM_MSG > ANNOUNCE / other > images |
+| Queue full (16) | the oldest relay of the lowest priority is dropped; an incoming relay less important than everything queued is dropped instead; the board's own frames are never dropped (`QUEUE_FULL` instead) |
+| Alone | no relaying unless some node other than the frame's source was heard in the last 30 min (two boards alone never relay) |
+| Listen before talk | E220: LBT (REG3); RAK3172: `AT+CAD=1` |
+
+The app sends ANNOUNCE every **10 min ± 2** with up to 10 peers heard in the last 30 min, then
+proportionally slower, at most every **30 min ± 6**. Text stays ≤ 140 bytes.
+
+Simulator (RAK3172 SF7/125, CAD, 1.5 km square, 600 m range, a room message per person every
+5 min and a DM every 10 min, 3 seeds): 20 people reach 93% of room recipients and 99% of DMs
+are ACKed, the busiest board hears the channel busy 15% of the time; 50 people 93% / 99% /
+43%, about 11 transmissions per message. CI checks ≥ 90% room, ≥ 95% DM, ≤ 15 transmissions
+per frame and ≤ 50% busy.
 
 ### 6.3 Regulatory note (US 915 MHz, FCC Part 15) — not legal advice
 

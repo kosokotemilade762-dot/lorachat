@@ -8,6 +8,7 @@
 //   AT+PRECV=65533      receive continuously, still allowing AT+PSEND
 //   AT+PSEND=<hex>      transmit; "OK" at once, "+EVT:TXP2P DONE" when sent
 //   +EVT:RXP2P:<rssi>:<snr>:<hex>   a received packet
+//   AT+CAD=1            channel activity detection before each send
 // Pins: board_pins.h (LoRa Node v2.0).
 #pragma once
 #include <Arduino.h>
@@ -64,6 +65,7 @@ class RAK3172 : public mesh::Radio {
   mesh::RadioProfile profile_ = mesh::rak3172Profile(mesh::kRakPresetDefault);
   int8_t txPower_ = mesh::kRakTxPowerDefault;
   bool configOk_ = false;
+  bool cadOn_ = false;  // AT+CAD=1 accepted
   bool busy_ = false;  // waiting for "+EVT:TXP2P DONE"
   uint32_t busySince_ = 0;
   uint32_t overflows_ = 0;

@@ -43,7 +43,7 @@ class MeshObserver {
 
 struct MeshConfig {
   uint16_t nodeId = 0;
-  uint8_t defaultTtl = 3;          // PLAN §5; SET_TTL changes it (1-7)
+  uint8_t defaultTtl = 3;          // PLAN §5; SET_TTL changes it (1..kTtlCap)
   uint32_t relayDelayMinMs = 200;  // random rebroadcast delay (relaySlots = 0)
   uint32_t relayDelayMaxMs = 1500;
   // Slotted relays (DECISIONS #52): wait relayDelayMinMs plus a whole number of
@@ -59,6 +59,18 @@ struct MeshConfig {
   uint32_t originIntervalMs = 2000;  // airtime guard: 1 originated packet per 2 s ...
   uint8_t originBurst = 3;           // ... with a burst of up to 3
   bool answerPings = true;           // PROTOCOL §3.5
+  // Crowd safety (PROTOCOL.md §6.4, DECISIONS #72).
+  uint32_t dedupeExpiryMs = 600000;   // a (src, msg_id) is remembered for 10 min
+  uint8_t relayBurst = 8;             // relays per source node: burst of 8 ...
+  uint32_t relayIntervalMs = 5000;    // ... then 1 per 5 s (12/min); DM_ACK exempt
+  // Relay only when we've heard some node other than the frame's source within
+  // this time: with two boards alone a relay can't help anyone (0 = always relay).
+  uint32_t othersWindowMs = 1800000;
+  // Crowd mode: with this many peers announced in the last othersWindowMs, a
+  // text relay is cancelled after crowdSuppressAfter copies instead of
+  // suppressAfter (simulator, DECISIONS #72). 0 = never.
+  uint8_t crowdPeers = 24;
+  uint8_t crowdSuppressAfter = 1;
   // Images (PROTOCOL.md §6.2). Image frames skip the origin guard above and
   // use these limits instead, so a thumbnail never eats the tokens text needs.
   uint8_t imageQueueCap = 4;              // IMG_* frames in the 16-frame queue
@@ -90,7 +102,14 @@ struct MeshStats {
   uint32_t imageBudgetDrops = 0;  // IMG_* frames over their source's budget
   uint32_t imageQueueDrops = 0;   // IMG_* frames refused or evicted: queue limits
   uint32_t imageBusyDrops = 0;    // IMG_* frames refused: channel too busy
+  uint32_t relayRateDrops = 0;    // relays refused: their source is over its rate
+  uint32_t relayAlone = 0;        // relays skipped: no other node around
+  uint32_t evicted = 0;           // queued frames pushed out by more important ones
 };
+
+// Hard cap on hops, whatever the frame or the phone asks for (crowd safety;
+// the header field itself can hold up to kMaxTtl = 7).
+constexpr uint8_t kTtlCap = 4;
 
 // Send order when several frames are due (PROTOCOL.md §6.2): higher first.
 enum class TxPriority : uint8_t { Image = 0, Other = 1, Room = 2, Dm = 3, Ack = 4 };
@@ -102,7 +121,9 @@ inline bool storeAndForwardAllowed(uint8_t frameType) { return !isImageType(fram
 class MeshNode {
  public:
   static constexpr size_t kQueueCap = 16;   // PLAN §5
-  static constexpr size_t kDedupeCap = 128; // PLAN §5
+  static constexpr size_t kDedupeCap = 256; // DECISIONS #72 (PLAN §5 said 128)
+  static constexpr size_t kRelaySourceCap = 32;
+  static constexpr size_t kRecentCap = 16;
   static constexpr size_t kPeerCap = 32;
 
   MeshNode(const MeshConfig& cfg, Radio& radio, Rng& rng, PhoneLink* phone = nullptr,
@@ -151,6 +172,11 @@ class MeshNode {
     uint8_t bytes[kMaxFrame] = {};
   };
   const PeerEntry* peers() const { return peers_; }
+  // Peers whose ANNOUNCE was heard within othersWindowMs (at most kPeerCap).
+  size_t recentPeers(uint32_t nowMs) const;
+  bool crowdMode(uint32_t nowMs) const {
+    return cfg_.crowdPeers > 0 && recentPeers(nowMs) >= cfg_.crowdPeers;
+  }
 
  private:
   struct TxItem {
@@ -171,6 +197,22 @@ class MeshNode {
     uint32_t msgId;
     uint16_t payloadCrc;
   };
+  struct DedupeEntry {
+    DedupeKey key;
+    uint32_t atMs;  // last heard
+    bool used;
+  };
+  struct RelaySource {  // per-source relay token bucket
+    bool used = false;
+    uint16_t src = 0;
+    uint32_t budgetMs = 0;
+    uint32_t atMs = 0;
+  };
+  struct RecentSource {  // nodes heard lately (for othersWindowMs)
+    bool used = false;
+    uint16_t src = 0;
+    uint32_t atMs = 0;
+  };
 
   struct ImageBudget {
     bool used = false;
@@ -185,8 +227,12 @@ class MeshNode {
   bool imageAllowed(uint16_t src, uint8_t type, uint32_t nowMs);
   void addAirtime(uint32_t nowMs, uint32_t ms);
   void maybeSendStatus(uint32_t nowMs);
-  bool seen(const DedupeKey& k) const;
-  void remember(const DedupeKey& k);
+  bool seen(const DedupeKey& k, uint32_t nowMs);
+  void remember(const DedupeKey& k, uint32_t nowMs);
+  bool takeRelayToken(uint16_t src, uint32_t nowMs);
+  void noteSource(uint16_t src, uint32_t nowMs);
+  bool othersAround(uint16_t exceptSrc, uint32_t nowMs) const;
+  uint8_t textSuppressAfter(uint32_t nowMs) const;
   bool enqueue(const TxItem& item);
   void removeAt(size_t i);
   int pickNext(uint32_t nowMs) const;
@@ -205,9 +251,9 @@ class MeshNode {
   MeshStats stats_;
   uint16_t batteryMv_ = 0;
 
-  DedupeKey dedupe_[kDedupeCap] = {};
-  size_t dedupeNext_ = 0;
-  size_t dedupeCount_ = 0;
+  DedupeEntry dedupe_[kDedupeCap] = {};
+  RelaySource relaySources_[kRelaySourceCap];
+  RecentSource recent_[kRecentCap];
 
   TxItem queue_[kQueueCap];
   size_t queueLen_ = 0;
