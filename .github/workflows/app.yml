@@ -47,6 +47,11 @@ jobs:
           keyPassword=$KEYSTORE_PW
           PROPS
 
+      # Image enhancer model (DECISIONS #87). If the download fails the APK is
+      # still built, and the enhancer uses its classic (non-AI) path.
+      - name: Download ESRGAN model
+        run: ../tools/fetch_sr_model.sh || echo "::warning::ESRGAN model not downloaded; APK will use the classic enhancer only"
+
       - run: flutter pub get
       - run: flutter build apk --release
 
