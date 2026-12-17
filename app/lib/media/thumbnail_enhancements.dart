@@ -17,13 +17,13 @@ class ThumbnailEnhancement {
 /// "Enhance" results for received thumbnails (DECISIONS #87), kept in memory
 /// for this app session only: they're cheap to remake and never sent.
 class ThumbnailEnhancements extends ChangeNotifier {
-  ThumbnailEnhancements({ImageEnhancer? enhancer}) : _enhancer = enhancer;
+  ThumbnailEnhancements({ImageEnhancer? enhancer})
+    : enhancer = enhancer ?? ImageEnhancer(); // the model loads on first use
 
   /// The one the chat screens use.
   static final instance = ThumbnailEnhancements();
 
-  ImageEnhancer? _enhancer;
-  ImageEnhancer get enhancer => _enhancer ??= ImageEnhancer();
+  final ImageEnhancer enhancer;
 
   final _items = <String, ThumbnailEnhancement>{};
 
