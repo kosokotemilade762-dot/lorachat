@@ -24,6 +24,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      # Image enhancer model (DECISIONS #87); optional, see app.yml.
+      - name: Download ESRGAN model
+        run: tools/fetch_sr_model.sh || echo "::warning::ESRGAN model not downloaded; IPA will use the classic enhancer only"
+
       - name: flutter pub get
         working-directory: app
         run: flutter pub get

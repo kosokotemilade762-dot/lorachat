@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../chat/models.dart';
+import '../../media/image_enhancer.dart';
+import '../../media/thumbnail_enhancements.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
@@ -14,9 +17,21 @@ import '../format.dart';
 /// - done: the picture;
 /// - incomplete: what's missing, and "Tap to try again".
 /// Always called a "thumbnail", never a photo: it's 64 pixels across.
+///
+/// A received thumbnail that's complete also gets "Enhance" (DECISIONS #87):
+/// it's upscaled on the phone, offline, and can be switched back to the
+/// original. The caption says when what you see is AI-enhanced.
 class ThumbnailBubbleContent extends StatelessWidget {
-  const ThumbnailBubbleContent({super.key, required this.message, this.onLoad});
+  const ThumbnailBubbleContent({
+    super.key,
+    required this.message,
+    this.onLoad,
+    this.enhancements,
+  });
   final ChatMessage message;
+
+  /// Where enhance results live; the app-wide one if null (tests pass their own).
+  final ThumbnailEnhancements? enhancements;
 
   /// Ask the sender for the chunks (tap on "load" or "try again").
   final VoidCallback? onLoad;
@@ -26,7 +41,26 @@ class ThumbnailBubbleContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final enh = enhancements ?? ThumbnailEnhancements.instance;
+    return ListenableBuilder(
+      listenable: enh,
+      builder: (context, _) => _content(context, enh),
+    );
+  }
+
+  Widget _content(BuildContext context, ThumbnailEnhancements enh) {
     final img = message.image!;
+    final canEnhance =
+        !message.outgoing &&
+        img.state == ImageState.complete &&
+        img.bytes != null;
+    final enhancement = canEnhance ? enh.of(message) : null;
+    final shown =
+        enhancement != null &&
+            enhancement.status == EnhanceStatus.done &&
+            enhancement.showEnhanced
+        ? enhancement.result
+        : null;
     final aspect = img.width / img.height;
     final w = aspect >= 1 ? displaySide : displaySide * aspect;
     final h = aspect >= 1 ? displaySide / aspect : displaySide;
@@ -43,8 +77,8 @@ class ThumbnailBubbleContent extends StatelessWidget {
           layoutBuilder: (current, previous) =>
               Stack(fit: StackFit.expand, children: [...previous, ?current]),
           child: KeyedSubtree(
-            key: ValueKey(img.state),
-            child: _tile(context, img),
+            key: ValueKey((img.state, shown != null)),
+            child: _tile(context, img, shown),
           ),
         ),
       ),
@@ -76,10 +110,64 @@ class ThumbnailBubbleContent extends StatelessWidget {
           Semantics(image: true, label: _semanticLabel(img), child: tile),
         const SizedBox(height: 4),
         Text(
-          'Thumbnail · ${formatBytes(img.size)}',
+          'Thumbnail · ${formatBytes(img.size)}${_enhancedTag(shown)}',
           style: text.labelMedium?.copyWith(color: AppColors.bubbleText),
         ),
+        if (canEnhance) _enhanceAction(context, enh, enhancement),
       ],
+    );
+  }
+
+  String _enhancedTag(EnhancedImage? shown) => switch (shown?.method) {
+    EnhanceMethod.ai => ' · AI enhanced',
+    EnhanceMethod.classic => ' · Enhanced',
+    null => '',
+  };
+
+  /// "Enhance" / "Enhancing…" / "Show original" / "Show enhanced".
+  Widget _enhanceAction(
+    BuildContext context,
+    ThumbnailEnhancements enh,
+    ThumbnailEnhancement? e,
+  ) {
+    final text = Theme.of(context).textTheme;
+    final String label;
+    VoidCallback? onTap;
+    switch (e?.status) {
+      case null:
+        label = 'Enhance';
+        onTap = () => enh.enhance(message);
+      case EnhanceStatus.working:
+        label = 'Enhancing…';
+      case EnhanceStatus.failed:
+        label = 'Couldn\'t enhance · Try again';
+        onTap = () => enh.enhance(message);
+      case EnhanceStatus.done:
+        label = e!.showEnhanced ? 'Show original' : 'Show enhanced';
+        onTap = () => enh.toggle(message);
+    }
+    final action = onTap;
+    final style = text.labelLarge?.copyWith(
+      color: action == null ? AppColors.bubbleText : AppColors.accent,
+    );
+    if (action == null) {
+      return Semantics(liveRegion: true, child: Text(label, style: style));
+    }
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          AppHaptics.selection();
+          action();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(label, style: style),
+        ),
+      ),
     );
   }
 
@@ -90,7 +178,15 @@ class ThumbnailBubbleContent extends StatelessWidget {
     _ => 'Thumbnail',
   };
 
-  Widget _tile(BuildContext context, SharedImage img) {
+  Widget _tile(BuildContext context, SharedImage img, EnhancedImage? shown) {
+    if (shown != null) {
+      return Image.memory(
+        shown.png,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.high,
+      );
+    }
     final bytes = img.bytes;
     if (img.state == ImageState.complete && bytes != null) {
       return Image.memory(

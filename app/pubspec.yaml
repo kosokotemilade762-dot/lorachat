@@ -53,6 +53,9 @@ dependencies:
   flutter_reactive_ble: ^5.6.0
   camera: ^0.12.2
   zxing2: ^0.2.4
+  # Image enhancer (DECISIONS #87): pure-Dart image codecs + on-device TFLite.
+  image: ^4.13.0
+  tflite_flutter: ^0.12.1
 
 dev_dependencies:
   flutter_test:
@@ -87,6 +90,11 @@ flutter:
     - family: PhosphorFill
       fonts:
         - asset: assets/fonts/phosphor/Phosphor-Fill.ttf
+
+  # ESRGAN super-resolution model, downloaded by CI (tools/fetch_sr_model.sh).
+  # The folder is declared rather than the file so builds without it still work.
+  assets:
+    - assets/models/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
