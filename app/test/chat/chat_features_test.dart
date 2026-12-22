@@ -1,4 +1,5 @@
 // Effects, disappearing messages, pins and polls (PROTOCOL.md §3.6.3).
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -16,6 +17,8 @@ import 'package:lorachat/notify/message_notifier.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/secret_store.dart';
+import 'package:lorachat/storage/sqlite_chat_repository.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'chat_service_test.dart' show Harness;
 import 'replies_reactions_test.dart' show FakeSink, openLastSend;
@@ -367,6 +370,68 @@ void main() {
     expect(c.room.timer, DisappearTimer.off);
     expect(c.room.pins, isEmpty);
     expect(c.room.messages.where((m) => m.poll != null), isEmpty);
+  });
+
+  test('SQLite keeps effects, timers, polls, pins and profiles', () async {
+    sqfliteFfiInit();
+    final dir = await Directory.systemTemp.createTemp('lorachat_big');
+    Future<SqliteChatRepository> open() => SqliteChatRepository.open(
+      factory: databaseFactoryFfi,
+      path: '${dir.path}/lorachat.db',
+    );
+    var repo = await open();
+    final c = Conversation.direct(id: 'dm:2', title: 'Ada', peerUserId: 2)
+      ..timer = DisappearTimer.hour
+      ..timerSetAt = 7;
+    await repo.upsertConversation(c);
+    await repo.upsertMessage(
+      'dm:2',
+      ChatMessage(
+        msgId: 1,
+        text: 'Q',
+        outgoing: false,
+        at: DateTime(2026),
+        senderUserId: 2,
+        senderName: 'Ada',
+        effect: MessageEffect.slam,
+        timer: DisappearTimer.hour,
+        readAt: DateTime(2026, 1, 1, 1),
+        poll: PollState(question: 'Q', choices: ['a', 'b'], votes: {2: (1, 5)}),
+      ),
+    );
+    await repo.upsertPeer(
+      Peer(
+        userId: 2,
+        nickname: 'Ada',
+        nodeId: 1,
+        publicKey: Uint8List(32),
+        lastSeen: DateTime(2026),
+        avatar: 0x01020304,
+        bio: 'hi',
+        pic: 3,
+        picHave: 3,
+        profileVersion: 9,
+        profileCode: 'abc=',
+        scannedMe: true,
+        sentVersion: 4,
+      ),
+    );
+    await repo.close();
+    repo = await open();
+    final d = await repo.load();
+    final m = d.conversations.single.messages.single;
+    expect(d.conversations.single.timer, DisappearTimer.hour);
+    expect([m.effect, m.timer], [MessageEffect.slam, DisappearTimer.hour]);
+    expect(m.readAt, DateTime(2026, 1, 1, 1));
+    expect(m.poll!.votes, {2: (1, 5)});
+    final p = d.peers.single;
+    expect(
+      [p.avatar, p.bio, p.pic, p.picHave, p.profileVersion, p.profileCode],
+      [0x01020304, 'hi', 3, 3, 9, 'abc='],
+    );
+    expect([p.scannedMe, p.sentVersion], [true, 4]);
+    await repo.close();
+    await dir.delete(recursive: true);
   });
 
   test('everything new survives the database round trip', () {

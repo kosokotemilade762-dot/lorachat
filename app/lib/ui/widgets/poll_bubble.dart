@@ -36,6 +36,7 @@ class PollBubbleContent extends StatelessWidget {
     final counts = p.counts;
     final total = counts.fold(0, (a, b) => a + b);
     final mine = p.votes[myUserId]?.$1;
+    final ink = _ink(style);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -43,11 +44,11 @@ class PollBubbleContent extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(AppIcons.poll, size: AppSizes.iconDense, color: style.accent),
+            Icon(AppIcons.poll, size: AppSizes.iconDense, color: ink),
             const SizedBox(width: 6),
             Text(
               p.closed ? 'Poll · closed' : 'Poll',
-              style: text.labelLarge?.copyWith(color: style.accent),
+              style: text.labelLarge?.copyWith(color: ink),
             ),
           ],
         ),
@@ -72,7 +73,7 @@ class PollBubbleContent extends StatelessWidget {
           TextButton(
             onPressed: onClose,
             style: TextButton.styleFrom(
-              foregroundColor: style.accent,
+              foregroundColor: ink,
               minimumSize: const Size(0, AppSizes.minTapTarget),
               padding: EdgeInsets.zero,
             ),
@@ -81,6 +82,10 @@ class PollBubbleContent extends StatelessWidget {
       ],
     );
   }
+
+  /// The accent is too close to your own bubbles' color to read.
+  Color _ink(BubbleStyle style) =>
+      message.outgoing ? style.text : style.accent;
 
   Widget _choice(
     BuildContext context,
@@ -111,7 +116,8 @@ class PollBubbleContent extends StatelessWidget {
                 onVote!(i);
               }
             : null,
-        child: ConstrainedBox(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 5),
           constraints: const BoxConstraints(minHeight: AppSizes.minTapTarget),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,7 +128,7 @@ class PollBubbleContent extends StatelessWidget {
                   Icon(
                     picked ? AppIcons.selected : AppIcons.unselected,
                     size: AppSizes.iconDense,
-                    color: style.accent,
+                    color: _ink(style),
                   ),
                   const SizedBox(width: 6),
                   Expanded(

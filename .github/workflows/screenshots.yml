@@ -28,26 +28,6 @@ jobs:
           mkdir -p /tmp/shots
           FLUTTER_ROOT="$(dirname "$(dirname "$(readlink -f "$(which flutter)")")")" \
             flutter test test_screens/big_update_shots_test.dart --dart-define=SHOTS=/tmp/shots
-      - name: Small previews in the log
-        run: |
-          pip install -q pillow --break-system-packages
-          python3 - <<'PY'
-          import base64, glob, io
-          from PIL import Image
-          fs = sorted(glob.glob('/tmp/shots/*.png'))
-          for k in range(0, len(fs), 4):
-              ims = [Image.open(f).convert('RGB') for f in fs[k:k + 4]]
-              ims = [i.resize((400, round(i.height * 400 / i.width))) for i in ims]
-              sheet = Image.new('RGB', (400 * len(ims), max(i.height for i in ims)))
-              for n, i in enumerate(ims):
-                  sheet.paste(i, (400 * n, 0))
-              b = io.BytesIO()
-              sheet.save(b, 'JPEG', quality=72)
-              s = base64.b64encode(b.getvalue()).decode()
-              print('SHEET', k // 4, [f.split('/')[-1] for f in fs[k:k + 4]])
-              for o in range(0, len(s), 1000):
-                  print('B64', k // 4, s[o:o + 1000])
-          PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:

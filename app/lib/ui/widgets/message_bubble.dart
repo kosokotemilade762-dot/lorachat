@@ -144,6 +144,7 @@ class _MessageBubbleState extends State<MessageBubble>
   List<Widget> _tail(BuildContext context) {
     final m = widget.message;
     final style = BubbleStyle.of(context);
+    final ink = m.outgoing ? style.text : style.accent;
     final canReplay =
         m.effect != MessageEffect.none && m.effect != MessageEffect.hidden;
     return [
@@ -172,14 +173,14 @@ class _MessageBubbleState extends State<MessageBubble>
                   Icon(
                     AppIcons.effect,
                     size: AppSizes.iconTiny,
-                    color: style.accent,
+                    color: ink,
                   ),
                   const SizedBox(width: 2),
                   Text(
                     'Replay',
                     style: Theme.of(
                       context,
-                    ).textTheme.labelMedium?.copyWith(color: style.accent),
+                    ).textTheme.labelMedium?.copyWith(color: ink),
                   ),
                 ],
               ),
