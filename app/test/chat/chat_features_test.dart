@@ -191,10 +191,10 @@ void main() {
     final m = c.room.messages.last;
     expect(m.concealed, isTrue);
     expect(sink.shown.last.body, isNot(contains('surprise')));
-    expect(ChatSearchResults.run(c.h.store, 'surprise').messages, isEmpty);
+    expect(ChatSearch.run(c.h.store, 'surprise').messages, isEmpty);
     c.h.store.setEffectSeen(crew, m);
     expect(m.preview, 'surprise party');
-    expect(ChatSearchResults.run(c.h.store, 'surprise').messages, hasLength(1));
+    expect(ChatSearch.run(c.h.store, 'surprise').messages, hasLength(1));
     n.dispose();
   });
 
