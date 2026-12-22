@@ -31,8 +31,8 @@ class DeleteAction extends MessageAction {
 }
 
 /// Start picking several messages.
-class SelectAction extends MessageAction {
-  const SelectAction();
+class PickMoreAction extends MessageAction {
+  const PickMoreAction();
 }
 
 typedef _Item = (IconData, String, MessageAction);
@@ -64,7 +64,7 @@ Future<MessageAction?> showMessageActions(
         if (canReply) (AppIcons.reply, 'Reply', const ReplyAction()),
         (AppIcons.copy, 'Copy', const CopyAction()),
         (AppIcons.delete, 'Delete', const DeleteAction()),
-        (AppIcons.select, 'Select', const SelectAction()),
+        (AppIcons.select, 'Select', const PickMoreAction()),
       ],
     ),
     transitionBuilder: (context, animation, _, child) {

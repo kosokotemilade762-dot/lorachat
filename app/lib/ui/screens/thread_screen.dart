@@ -414,7 +414,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         if (mounted) _toast(context, 'Copied');
       case DeleteAction():
         await _delete(convId, [m]);
-      case SelectAction():
+      case PickMoreAction():
         setState(() => _selected = {m.msgId});
       case null:
         break;
