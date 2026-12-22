@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:vibration/vibration.dart';
@@ -114,6 +116,27 @@ abstract final class AppHaptics {
       fallback: HapticFeedback.heavyImpact,
     );
   }
+
+  /// How often the SOS alarm repeats [sosPattern] (it lasts ~3.7 s).
+  static const sosAlarmEvery = Duration(milliseconds: 4500);
+  static Timer? _sosAlarm;
+
+  /// Someone's SOS is on screen and not acknowledged yet: buzz [sosPattern]
+  /// over and over until [stopSosAlarm] (DECISIONS #88).
+  static void startSosAlarm() {
+    if (_sosAlarm != null) return;
+    sos();
+    _sosAlarm = Timer.periodic(sosAlarmEvery, (_) => sos());
+  }
+
+  static void stopSosAlarm() {
+    _sosAlarm?.cancel();
+    _sosAlarm = null;
+    if (!_supported) return;
+    unawaited(Vibration.cancel().then((_) {}, onError: (Object _) {}));
+  }
+
+  static bool get sosAlarmRunning => _sosAlarm != null;
 
   static Future<void> arrived() async {
     if (!enabled) return;

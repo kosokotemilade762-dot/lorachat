@@ -600,8 +600,17 @@ A failed tag check means "not for me / not authentic", and the message is silent
 
 ### 5.6 ANNOUNCE schedule
 
-The app sends its ANNOUNCE (§3.1) when its board connects, when the nickname changes, and
-then every 10 min ± 2 min (uniform random jitter).
+The app sends its ANNOUNCE (§3.1):
+
+- when its board connects, and again 20 s later (in case the first one collided);
+- when the nickname changes;
+- 1–7 s after it hears a live ANNOUNCE from someone it didn't know, so a phone that joins later
+  also learns about everyone already there;
+- when the app comes back to the foreground;
+- every 10 min ± 2 min (uniform random jitter; slower in a crowd, §6.4).
+
+The "someone new" and "foreground" announces are skipped if the app announced in the last 60 s
+(DECISIONS #88).
 
 ### 5.7 Verification QR code
 
@@ -613,8 +622,9 @@ lorachat:v1:<base64url(X25519 public key), 43 characters, no '=' padding>
 
 That's 55 characters in total. A scanner accepts the code only if it has this prefix and decodes
 to exactly 32 bytes. Leading and trailing whitespace is ignored. The scanned key is accepted
-as verified only if it's **byte-for-byte equal** to the key already heard in that person's
-ANNOUNCE.
+as verified only if it's **byte-for-byte equal** to the key in that person's ANNOUNCE. If nobody
+with that key has been heard yet, the app saves the key and marks the person verified when their
+first ANNOUNCE with that exact key arrives (DECISIONS #88).
 
 ### 5.8 DM retries
 

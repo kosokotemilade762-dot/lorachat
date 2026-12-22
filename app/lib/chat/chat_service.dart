@@ -23,7 +23,16 @@ import 'payload_cipher.dart';
 import 'user_id.dart';
 
 /// Result of scanning someone's verification QR code.
-enum VerifyOutcome { verified, mismatch, unknown, yourOwn, notACode }
+enum VerifyOutcome {
+  verified,
+
+  /// We haven't heard this person yet: the key is saved and they become
+  /// verified as soon as their ANNOUNCE arrives (DECISIONS #88).
+  savedForLater,
+  mismatch,
+  yourOwn,
+  notACode,
+}
 
 class _Pending {
   _Pending({
@@ -82,6 +91,8 @@ class ChatService {
     this.roomRepeatAfter = const Duration(seconds: 20),
     this.announceEvery = const Duration(minutes: 10),
     this.announceJitter = const Duration(minutes: 2),
+    this.announceRepeat = const Duration(seconds: 20),
+    this.announceReplyWindow = const Duration(seconds: 6),
     Random? random,
   }) : _rng = random ?? Random.secure() {
     images =
@@ -118,6 +129,21 @@ class ChatService {
   final Duration announceEvery;
   final Duration announceJitter;
   Timer? _announceTimer;
+
+  /// A second announce this long after connecting, in case the first one
+  /// collided on the air (one lost announce used to mean a 10-minute wait).
+  final Duration announceRepeat;
+  Timer? _repeatTimer;
+
+  /// When we hear someone new announce live, we announce back within this
+  /// window (random delay), so they learn about us too (DECISIONS #88).
+  final Duration announceReplyWindow;
+  Timer? _replyTimer;
+  DateTime? _lastAnnounceAt;
+
+  /// Reply-announces and foreground announces are skipped if we announced
+  /// this recently.
+  static const announceMinGap = Duration(seconds: 60);
 
   /// PLAN.md §7.2: after each transmission of a DM, wait this long for the ACK.
   /// Waits 1–3 are followed by a retry (same msg_id, fresh nonce); after the
@@ -277,8 +303,12 @@ class ChatService {
   // ---------------------------------------------------------------- announce
 
   /// Broadcasts our nickname + public key (PROTOCOL.md §3.1, §5.6).
-  Future<void> announceNow() async {
-    if (link.state != LinkState.connected || store.me.nickname.isEmpty) return;
+  /// Returns false when there's no board connected (or no nickname yet).
+  Future<bool> announceNow() async {
+    if (link.state != LinkState.connected || store.me.nickname.isEmpty) {
+      return false;
+    }
+    _lastAnnounceAt = link.now();
     final payload = AnnouncePayload(
       publicKey: keys.identity.publicKey,
       nickname: store.me.nickname,
@@ -292,6 +322,24 @@ class ChatService {
         payload: payload,
       ),
     );
+    return true;
+  }
+
+  /// Announces unless we did so in the last [announceMinGap]
+  /// (app back in the foreground, or someone new just announced).
+  Future<void> announceIfStale() async {
+    final last = _lastAnnounceAt;
+    if (last != null && link.now().difference(last) < announceMinGap) return;
+    await announceNow();
+  }
+
+  void _scheduleReplyAnnounce() {
+    if (_replyTimer?.isActive ?? false) return;
+    final windowMs = announceReplyWindow.inMilliseconds;
+    final wait = Duration(
+      milliseconds: 1000 + (windowMs <= 0 ? 0 : _rng.nextInt(windowMs)),
+    );
+    _replyTimer = Timer(wait, announceIfStale);
   }
 
   /// The ANNOUNCE interval for [peers] people heard lately (DECISIONS #72):
@@ -952,8 +1000,12 @@ class ChatService {
       link.send(const BleGetStatus()); // older firmware just ignores it
       announceNow();
       _scheduleAnnounce();
+      _repeatTimer?.cancel();
+      _repeatTimer = Timer(announceRepeat, announceNow);
     } else if (wasConnected) {
       _announceTimer?.cancel();
+      _repeatTimer?.cancel();
+      _replyTimer?.cancel();
       images.onLinkLost();
       boardStatus.value = null;
       // Anything the board hadn't transmitted yet is lost with the link.
@@ -1072,7 +1124,7 @@ class ChatService {
     try {
       switch (f.type) {
         case FrameType.announce:
-          _onAnnounce(f, rssi, ageS);
+          _onAnnounce(f, rssi, ageS, live: !isPeerReplay);
         case FrameType.roomMsg:
           await _onRoomMsg(f, rssi, at, stored: stored);
         case FrameType.dm:
@@ -1099,10 +1151,14 @@ class ChatService {
     }
   }
 
-  void _onAnnounce(Frame f, int rssi, int ageS) {
+  void _onAnnounce(Frame f, int rssi, int ageS, {required bool live}) {
     final a = AnnouncePayload.decode(f.payload);
     final uid = userIdFromPublicKey(a.publicKey);
     if (uid == store.me.userId) return;
+    // Someone new is on the air: they may have connected after our last
+    // announce, so tell them about us (otherwise only one side could verify
+    // the other).
+    if (live && store.peer(uid) == null) _scheduleReplyAnnounce();
     // PLAN.md §7.4: a new key using a contact's nickname or board gets a warning.
     final replaced = store.keyChangeCandidate(
       userId: uid,
@@ -1250,9 +1306,11 @@ class ChatService {
       return VerifyOutcome.mismatch;
     }
     final peer = store.peer(uid);
-    if (peer == null || !_equal(peer.publicKey, pub)) {
-      return VerifyOutcome.unknown;
+    if (peer == null) {
+      store.addPreVerified(pub);
+      return VerifyOutcome.savedForLater;
     }
+    if (!_equal(peer.publicKey, pub)) return VerifyOutcome.mismatch;
     store.setVerified(uid, true);
     return VerifyOutcome.verified;
   }
@@ -1545,6 +1603,8 @@ class ChatService {
 
   void dispose() {
     _announceTimer?.cancel();
+    _repeatTimer?.cancel();
+    _replyTimer?.cancel();
     images.dispose();
     boardStatus.dispose();
     _sub.cancel();

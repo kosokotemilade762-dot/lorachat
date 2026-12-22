@@ -6,6 +6,10 @@ import 'dart:typed_data';
 abstract final class VerifyCode {
   static const _prefix = 'lorachat:v1:';
 
+  /// The scanner ignores the same code for this long (cameras report it
+  /// ~10x/s), then lets it be scanned again.
+  static const repeatScanAfter = Duration(seconds: 3);
+
   static String encode(Uint8List publicKey) =>
       _prefix + base64Url.encode(publicKey).replaceAll('=', '');
 

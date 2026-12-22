@@ -1,29 +1,61 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
 
+import '../theme/app_colors.dart';
 import '../theme/app_haptics.dart';
 import 'message_notifier.dart';
 import 'reply_port_stub.dart' if (dart.library.io) 'reply_port_io.dart';
 
 /// A notification tap or inline reply, in a form that can cross isolates.
 class NotificationTap {
-  const NotificationTap({this.conversationId, this.replyText});
+  const NotificationTap({
+    this.conversationId,
+    this.replyText,
+    this.sosMsgId,
+    this.action,
+  });
   final String? conversationId;
   final String? replyText;
 
-  Map<String, String?> toMap() => {'c': conversationId, 'r': replyText};
+  /// Set for an SOS alert: the SOS bubble's msg id.
+  final int? sosMsgId;
+
+  /// The action button used, if any (e.g. [PluginNotificationSink.sosAckAction]).
+  final String? action;
+
+  /// Payload of an SOS notification: "sos:<msg id>".
+  static const sosPrefix = 'sos:';
+
+  Map<String, String?> toMap() => {
+    'c': conversationId,
+    'r': replyText,
+    's': sosMsgId?.toString(),
+    'a': action,
+  };
   static NotificationTap fromMap(Map<dynamic, dynamic> m) => NotificationTap(
     conversationId: m['c'] as String?,
     replyText: m['r'] as String?,
+    sosMsgId: int.tryParse(m['s'] as String? ?? ''),
+    action: m['a'] as String?,
   );
 
-  static NotificationTap fromResponse(NotificationResponse r) =>
-      NotificationTap(
-        conversationId: r.payload,
-        replyText: r.actionId == PluginNotificationSink.replyAction
-            ? r.input
-            : null,
+  static NotificationTap fromResponse(NotificationResponse r) {
+    final p = r.payload;
+    if (p != null && p.startsWith(sosPrefix)) {
+      return NotificationTap(
+        sosMsgId: int.tryParse(p.substring(sosPrefix.length)),
+        action: r.actionId,
       );
+    }
+    return NotificationTap(
+      conversationId: p,
+      replyText: r.actionId == PluginNotificationSink.replyAction
+          ? r.input
+          : null,
+      action: r.actionId,
+    );
+  }
 }
 
 /// Where notifications go. The phone uses [PluginNotificationSink]; the web
@@ -69,6 +101,24 @@ class PluginNotificationSink implements NotificationSink {
   static const replyAction = 'reply';
   static const _category = 'message';
 
+  /// "I see it" on an SOS alert: stops the alarm (DECISIONS #88).
+  static const sosAckAction = 'sos_ack';
+  static const _sosCategory = 'sos';
+  static const _sosChannel = 'sos_v1';
+
+  /// Android FLAG_INSISTENT: sound and vibration repeat until the
+  /// notification is cancelled or the shade is opened.
+  static const _flagInsistent = 4;
+
+  /// iOS can't repeat a notification's sound by itself, so an SOS is
+  /// re-posted every [sosRepeatEvery], [sosRepeats] times ahead (refreshed
+  /// by MessageNotifier while the SOS keeps arriving).
+  static const sosRepeatEvery = Duration(seconds: 6);
+  static const sosRepeats = 30;
+
+  /// SOS notification id -> how many repeats are scheduled for it (iOS).
+  final Map<int, int> _sosScheduled = {};
+
   /// Channel settings are fixed once created: change the id to change them
   /// (UI_GUIDELINES.md §3).
   static const _loudChannel = 'messages_v1';
@@ -91,6 +141,10 @@ class PluginNotificationSink implements NotificationSink {
             requestBadgePermission: false,
             requestSoundPermission: false,
             notificationCategories: [
+              DarwinNotificationCategory(
+                _sosCategory,
+                actions: [DarwinNotificationAction.plain(sosAckAction, 'I see it')],
+              ),
               DarwinNotificationCategory(
                 _category,
                 actions: [
@@ -130,6 +184,12 @@ class PluginNotificationSink implements NotificationSink {
             AndroidFlutterLocalNotificationsPlugin
           >()
           ?.requestNotificationsPermission();
+      // Android 14+: lets an SOS open full screen over the lock screen.
+      await _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.requestFullScreenIntentPermission();
       await _plugin
           .resolvePlatformSpecificImplementation<
             IOSFlutterLocalNotificationsPlugin
@@ -144,6 +204,7 @@ class PluginNotificationSink implements NotificationSink {
   Future<void> show(MessageAlert a) async {
     if (kIsWeb) return;
     if (a.urgent) return _showUrgent(a);
+    if (a.sosMsgId != null) return _showSos(a);
     final android = AndroidNotificationDetails(
       a.loud ? _loudChannel : _quietChannel,
       a.loud ? 'Messages' : 'Messages while the app is open',
@@ -224,11 +285,94 @@ class PluginNotificationSink implements NotificationSink {
     }
   }
 
+  /// Someone's SOS while the app is in the background (DECISIONS #88).
+  /// Android: a full-screen, insistent alarm that rings and vibrates until
+  /// "I see it". iOS: a time-sensitive alert, re-posted every few seconds.
+  Future<void> _showSos(MessageAlert a) async {
+    final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+    // Android keeps ringing on its own; re-posting would restart it.
+    if (a.refresh && !isIos) return;
+    final payload = '${NotificationTap.sosPrefix}${a.sosMsgId}';
+    final details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        _sosChannel,
+        'SOS alerts',
+        channelDescription:
+            'Someone nearby needs help. Rings and vibrates until you tap '
+            '"I see it".',
+        importance: Importance.max,
+        priority: Priority.max,
+        category: AndroidNotificationCategory.alarm,
+        fullScreenIntent: true,
+        ongoing: true,
+        autoCancel: false,
+        visibility: NotificationVisibility.public,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        enableVibration: true,
+        vibrationPattern: Int64List.fromList(AppHaptics.sosPattern),
+        additionalFlags: Int32List.fromList(const [_flagInsistent]),
+        color: AppColors.sos,
+        actions: const [
+          AndroidNotificationAction(
+            sosAckAction,
+            'I see it',
+            cancelNotification: true,
+          ),
+        ],
+      ),
+      iOS: const DarwinNotificationDetails(
+        categoryIdentifier: _sosCategory,
+        threadIdentifier: _sosCategory,
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentSound: true,
+        interruptionLevel: InterruptionLevel.timeSensitive,
+      ),
+    );
+    try {
+      await _plugin.show(
+        id: a.id,
+        title: a.title,
+        body: a.body,
+        notificationDetails: details,
+        payload: payload,
+      );
+      if (!isIos) return;
+      await _cancelSosRepeats(a.id);
+      final now = tz.TZDateTime.now(tz.UTC);
+      for (var k = 1; k <= sosRepeats; k++) {
+        await _plugin.zonedSchedule(
+          id: _repeatId(a.id, k),
+          title: a.title,
+          body: a.body,
+          scheduledDate: now.add(sosRepeatEvery * k),
+          notificationDetails: details,
+          androidScheduleMode: AndroidScheduleMode.inexact,
+          payload: payload,
+        );
+      }
+      _sosScheduled[a.id] = sosRepeats;
+    } catch (e) {
+      debugPrint('SOS notification failed: $e');
+    }
+  }
+
+  static int _repeatId(int id, int k) => (id + k) & 0x7FFFFFFF;
+
+  Future<void> _cancelSosRepeats(int id) async {
+    final n = _sosScheduled.remove(id) ?? 0;
+    for (var k = 1; k <= n; k++) {
+      await _plugin.cancel(id: _repeatId(id, k));
+    }
+  }
+
   @override
   Future<void> cancel(int id) async {
     if (kIsWeb) return;
     try {
       await _plugin.cancel(id: id);
+      await _cancelSosRepeats(id);
     } catch (_) {}
   }
 }

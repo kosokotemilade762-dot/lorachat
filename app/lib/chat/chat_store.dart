@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../storage/chat_repository.dart';
 import '../geo/geo.dart';
 import 'models.dart';
+import 'user_id.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
 enum ChatEventKind {
@@ -50,6 +52,11 @@ class ChatStore extends ChangeNotifier {
   LocalUser _me;
   final Map<String, Conversation> _conversations = {};
   final Map<int, Peer> _peers = {};
+
+  /// Keys from QR codes scanned before we heard that person on the mesh
+  /// (user id -> public key). They become verified when their ANNOUNCE arrives.
+  final Map<int, Uint8List> _preVerified = {};
+  static const _kPreVerified = 'pre_verified';
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;
   Future<void> _writes = Future.value();
@@ -77,6 +84,15 @@ class ChatStore extends ChangeNotifier {
     for (final p in data.peers) {
       _peers[p.userId] = p;
     }
+    for (final k in (data.settings[_kPreVerified] ?? '').split(',')) {
+      if (k.isEmpty) continue;
+      try {
+        final pub = Uint8List.fromList(base64Url.decode(k));
+        if (pub.length == 32) _preVerified[userIdFromPublicKey(pub)] = pub;
+      } on FormatException {
+        continue;
+      }
+    }
     for (final c in data.conversations) {
       for (final m in c.messages) {
         final stuck =
@@ -100,6 +116,10 @@ class ChatStore extends ChangeNotifier {
         }
       }
       _conversations[c.id] = c;
+    }
+    for (final v in (data.settings[_kSosAcked] ?? '').split(',')) {
+      final id = int.tryParse(v);
+      if (id != null) _ackedSos.add(id);
     }
     notifyListeners();
   }
@@ -183,6 +203,14 @@ class ChatStore extends ChangeNotifier {
     final existing = _peers[p.userId];
     final Peer saved;
     if (existing == null) {
+      final pre = _preVerified.remove(p.userId);
+      if (pre != null) {
+        if (listEquals(pre, p.publicKey)) {
+          p.verified = true;
+          p.keyChangedFrom = null; // verified in person: no warning
+        }
+        _savePreVerified();
+      }
       _peers[p.userId] = p;
       saved = p;
       if (p.keyChangedFrom != null) {
@@ -237,6 +265,23 @@ class ChatStore extends ChangeNotifier {
       if (p.keyChangedFrom == userId) return p;
     }
     return null;
+  }
+
+  /// Remembers a scanned key whose owner we haven't heard yet (see [upsertPeer]).
+  void addPreVerified(Uint8List publicKey) {
+    _preVerified[userIdFromPublicKey(publicKey)] = Uint8List.fromList(
+      publicKey,
+    );
+    _savePreVerified();
+    notifyListeners();
+  }
+
+  /// True while a scanned key is waiting for its owner's ANNOUNCE.
+  bool isPreVerified(int userId) => _preVerified.containsKey(userId);
+
+  void _savePreVerified() {
+    final v = _preVerified.values.map((k) => base64Url.encode(k)).join(',');
+    _persist(() => repo.setSetting(_kPreVerified, v));
   }
 
   void setVerified(int userId, bool verified) {
@@ -438,9 +483,42 @@ class ChatStore extends ChangeNotifier {
   final Set<int> _dismissedSos = {};
 
   /// Hides an SOS banner without waiting for the sender to cancel.
+  /// Hiding it also counts as having seen it (stops the alarm).
   void dismissSos(int msgId) {
-    if (_dismissedSos.add(msgId)) notifyListeners();
+    final hid = _dismissedSos.add(msgId);
+    final acked = _ack(msgId);
+    if (hid || acked) notifyListeners();
   }
+
+  /// SOS bubbles (msg ids) you tapped "I see it" on. Until then the SOS
+  /// takes over the screen and buzzes (DECISIONS #88). Kept across restarts
+  /// so a repeat of an SOS you already saw doesn't alarm again.
+  final Set<int> _ackedSos = {};
+  static const _kSosAcked = 'sos_acked';
+  static const _maxAckedSos = 50;
+
+  /// Stops the alarm for this SOS; its banner stays so you can find them.
+  void acknowledgeSos(int msgId) {
+    if (_ack(msgId)) notifyListeners();
+  }
+
+  bool isSosAcknowledged(int msgId) => _ackedSos.contains(msgId);
+
+  bool _ack(int msgId) {
+    if (!_ackedSos.add(msgId)) return false;
+    while (_ackedSos.length > _maxAckedSos) {
+      _ackedSos.remove(_ackedSos.first);
+    }
+    final v = _ackedSos.join(',');
+    _persist(() => repo.setSetting(_kSosAcked, v));
+    return true;
+  }
+
+  /// Active SOS from other people that you haven't acknowledged yet:
+  /// these keep the alarm going. Newest first.
+  List<PersonLocation> get unacknowledgedSos => activeSos
+      .where((p) => !_ackedSos.contains(p.message.msgId))
+      .toList();
 
   /// Distance helper for widgets that have a position for "me".
   static double? distanceTo(GeoPoint? me, PersonLocation p) =>

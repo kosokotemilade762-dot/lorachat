@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/chat_store.dart';
@@ -283,6 +284,77 @@ void main() {
         expect([sent.outgoing, sent.text], [true, 'yes, left side']);
         expect(sink.cancelled, [MessageNotifier.notificationId(dm)]);
         expect(h.store.conversation(dm)!.unread, 0);
+        n.dispose();
+      });
+    });
+
+    test('SOS in the background rings until "I see it"', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        final sink = FakeSink();
+        final n = MessageNotifier(
+          store: h.store,
+          service: h.service,
+          sink: sink,
+        )..start();
+        fake.flushMicrotasks();
+        h.connect(fake);
+        n.didChangeAppLifecycleState(AppLifecycleState.paused);
+
+        h.link.simulateSos();
+        fake.elapse(const Duration(seconds: 1));
+        final sos = sink.shown.where((a) => a.sosMsgId != null).toList();
+        expect(sos, hasLength(1));
+        expect(sos.single.title, contains('Mia needs help'));
+        expect(sos.single.refresh, isFalse);
+
+        // Repeats of the same SOS don't stack up new alarms.
+        h.link.simulateSos();
+        fake.elapse(const Duration(seconds: 1));
+        expect(sink.shown.where((a) => a.sosMsgId != null), hasLength(1));
+
+        n.handleResponse(
+          NotificationTap(
+            sosMsgId: sos.single.sosMsgId,
+            action: PluginNotificationSink.sosAckAction,
+          ),
+        );
+        fake.flushMicrotasks();
+        expect(sink.cancelled, contains(sos.single.id));
+        expect(h.store.unacknowledgedSos, isEmpty);
+        expect(h.store.activeSos, hasLength(1));
+        n.dispose();
+      });
+    });
+
+    test('SOS with the app open: the full-screen alert rings, not a '
+        'notification; it moves to a notification in the background', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        final sink = FakeSink();
+        final n = MessageNotifier(
+          store: h.store,
+          service: h.service,
+          sink: sink,
+        )..start();
+        fake.flushMicrotasks();
+        h.connect(fake);
+        h.link.simulateSos();
+        fake.elapse(const Duration(seconds: 1));
+        expect(sink.shown.where((a) => a.sosMsgId != null), isEmpty);
+
+        n.didChangeAppLifecycleState(AppLifecycleState.paused);
+        expect(sink.shown.where((a) => a.sosMsgId != null), hasLength(1));
+        final id = sink.shown.last.id;
+        n.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        expect(sink.cancelled, contains(id));
+
+        // Mia is safe: nothing left ringing.
+        n.didChangeAppLifecycleState(AppLifecycleState.paused);
+        h.link.simulateSosSafe();
+        fake.elapse(const Duration(seconds: 1));
+        expect(h.store.unacknowledgedSos, isEmpty);
+        expect(sink.cancelled.where((c) => c == id), hasLength(2));
         n.dispose();
       });
     });

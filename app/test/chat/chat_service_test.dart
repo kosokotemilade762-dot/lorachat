@@ -935,7 +935,7 @@ void main() {
       final stranger = Uint8List(32)..fillRange(0, 32, 9);
       expect(
         h.service.verifyScanned(VerifyCode.encode(stranger)),
-        VerifyOutcome.unknown,
+        VerifyOutcome.savedForLater,
       );
       expect(
         h.service.verifyScanned(adaCode, expectUserId: ada.userId),
@@ -943,6 +943,59 @@ void main() {
       );
       expect(h.store.peer(ada.userId)!.verified, isTrue);
       expect(h.store.isContact(h.store.peer(ada.userId)!), isTrue);
+    });
+  });
+
+  test('QR scanned before their announce: verified once they are heard', () async {
+    final zed = await DemoPeer.create('Zed', 0x4444);
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      h.connect(fake);
+      expect(
+        h.service.verifyScanned(VerifyCode.encode(zed.publicKey)),
+        VerifyOutcome.savedForLater,
+      );
+      expect(h.store.peer(zed.userId), isNull);
+      expect(h.store.isPreVerified(zed.userId), isTrue);
+
+      h.link.hearFrame(world.announceFrame(zed));
+      fake.flushMicrotasks();
+      final p = h.store.peer(zed.userId)!;
+      expect(p.verified, isTrue);
+      expect(p.nickname, 'Zed');
+      expect(h.store.isPreVerified(zed.userId), isFalse);
+    });
+  });
+
+  test('announce: repeated after connect, and answered when someone new appears', () async {
+    final zed = await DemoPeer.create('Zed', 0x4444);
+    final yan = await DemoPeer.create('Yan', 0x5555);
+    fakeAsync((fake) {
+      final h = Harness(fake, world, identity);
+      int announces() =>
+          h.link.sent.where((s) => s.type == FrameType.announce).length;
+
+      h.connect(fake);
+      expect(announces(), 1);
+      fake.elapse(const Duration(seconds: 25));
+      expect(announces(), 2); // the repeat, in case the first one collided
+
+      // Two minutes later someone new shows up: we answer so they hear us.
+      fake.elapse(const Duration(minutes: 2));
+      h.link.hearFrame(world.announceFrame(zed));
+      fake.elapse(const Duration(seconds: 8));
+      expect(announces(), 3);
+
+      // Another newcomer right after: no second answer within 60 s.
+      h.link.hearFrame(world.announceFrame(yan));
+      fake.elapse(const Duration(seconds: 8));
+      expect(announces(), 3);
+
+      // Someone we already know re-announcing doesn't trigger an answer.
+      fake.elapse(const Duration(minutes: 2));
+      h.link.hearFrame(world.announceFrame(zed));
+      fake.elapse(const Duration(seconds: 8));
+      expect(announces(), 3);
     });
   });
 }

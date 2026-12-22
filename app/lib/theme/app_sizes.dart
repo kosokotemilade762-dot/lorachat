@@ -17,6 +17,9 @@ abstract final class AppSizes {
   static const statusBarHeight = 44.0;
   static const tabBarHeight = 72.0;
   static const mascot = 132.0;
+
+  /// Siren on the full-screen SOS alert.
+  static const sosAlertIcon = 96.0;
   static const signalBarWidth = 4.0;
   static const signalBarMaxHeight = 16.0;
 

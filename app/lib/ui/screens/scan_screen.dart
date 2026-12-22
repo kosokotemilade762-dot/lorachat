@@ -34,10 +34,20 @@ class ScanScreen extends StatefulWidget {
 class _ScanScreenState extends State<ScanScreen> {
   String? _problem;
   String? _lastCode;
+  DateTime? _lastCodeAt;
 
   void _handle(String code) {
-    if (code == _lastCode) return; // the camera reports the same code ~10x/s
+    // The camera reports the same code ~10x/s. Ignore repeats for a few
+    // seconds, then allow a retry.
+    final now = DateTime.now();
+    final last = _lastCodeAt;
+    if (code == _lastCode &&
+        last != null &&
+        now.difference(last) < VerifyCode.repeatScanAfter) {
+      return;
+    }
     _lastCode = code;
+    _lastCodeAt = now;
     final service = context.read<ChatService>();
     final store = context.read<ChatStore>();
     final invite = RoomInvite.decode(code);
@@ -70,12 +80,19 @@ class _ScanScreenState extends State<ScanScreen> {
           "else, or the key you know for ${expected ?? 'them'} isn't theirs. "
           "Don't trust it yet.",
         );
-      case VerifyOutcome.unknown:
-        AppHaptics.failed();
-        _show(
-          "We haven't heard this person on the mesh yet. Connect your board "
-          'near them, wait for their name to show up, then scan again.',
+      case VerifyOutcome.savedForLater:
+        AppHaptics.delivered();
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop(true);
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Code saved. They'll show as verified as soon as your board "
+              'hears them.',
+            ),
+          ),
         );
+        return;
       case VerifyOutcome.yourOwn:
         _show("That's your own code.");
       case VerifyOutcome.notACode:

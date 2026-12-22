@@ -10,6 +10,8 @@ import android.graphics.ImageDecoder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Bundle
+import android.view.WindowManager
 import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -121,6 +123,46 @@ class MainActivity : FlutterActivity() {
                 if (bytes == null) result.error("read_failed", "could not read that photo", null)
                 else result.success(bytes)
             }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        wakeForSos(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        wakeForSos(intent)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        showOverLockScreen(false)
+    }
+
+    /**
+     * Someone's SOS (DECISIONS #88): its full-screen notification opens the
+     * app, which then shows over the lock screen and turns the screen on.
+     * Only for SOS, and only until the app leaves the screen, so your chats
+     * are never shown over the lock screen otherwise.
+     */
+    private fun wakeForSos(intent: Intent?) {
+        val payload = intent?.getStringExtra("payload") ?: return
+        if (intent.action == "SELECT_NOTIFICATION" && payload.startsWith("sos:")) {
+            showOverLockScreen(true)
+        }
+    }
+
+    private fun showOverLockScreen(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
         }
     }
 
