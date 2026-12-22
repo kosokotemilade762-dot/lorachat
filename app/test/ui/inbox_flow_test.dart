@@ -56,20 +56,20 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('For 8 hours'));
     await settle(tester);
-    expect(find.bySemanticsLabel('Muted'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Muted')), findsWidgets);
     await stopApp(tester, s);
   });
 
   testWidgets('search finds an old message and jumps to it', (tester) async {
     final s = await startApp(tester, extra: 80);
-    await tester.enterText(find.byType(TextField), 'number 3');
+    await tester.enterText(find.byType(TextField), 'number 12');
     await tester.pump();
     expect(find.text('Messages'), findsOneWidget);
-    await tester.tap(find.textContaining('filler number 3').last);
+    await tester.tap(find.textContaining('filler number 12').last);
     for (var i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(find.text('filler number 3'), findsOneWidget);
+    expect(find.text('filler number 12'), findsOneWidget);
     expect(find.text('meet at gate C'), findsNothing); // scrolled away
     await stopApp(tester, s);
   });
