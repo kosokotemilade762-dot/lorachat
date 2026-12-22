@@ -15,6 +15,7 @@ import '../conversation_labels.dart';
 import '../format.dart';
 import '../routes.dart';
 import '../widgets/avatar.dart';
+import '../widgets/person_avatar.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
 import '../widgets/mascot_view.dart';
@@ -567,11 +568,7 @@ class _SearchResults extends StatelessWidget {
       for (final p in r.people)
         ListTile(
           minTileHeight: 60,
-          leading: Icon(
-            AppIcons.user,
-            size: AppSizes.icon,
-            color: AppColors.accent,
-          ),
+          leading: PersonAvatar(userId: p.userId, size: 40),
           title: Text(p.displayName, style: text.titleMedium),
           subtitle: p.alias == null
               ? null

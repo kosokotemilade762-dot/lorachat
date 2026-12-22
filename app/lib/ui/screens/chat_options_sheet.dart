@@ -17,6 +17,7 @@ import '../widgets/name_dialog.dart';
 import 'chat_style_screen.dart';
 import 'folders_sheet.dart';
 import 'group_sos_sheet.dart';
+import 'my_profile_screen.dart' show pickRoomAvatar;
 import 'send_options_sheet.dart';
 
 /// Everything you can do with one chat (DECISIONS #89): opened with a
@@ -220,6 +221,13 @@ class _ChatOptions extends StatelessWidget {
                 detail: c.timer == DisappearTimer.off
                     ? 'Off'
                     : '${c.timer.label} after reading',
+              ),
+            if (isRoom)
+              item(
+                AppIcons.face,
+                'Group picture',
+                () => then((p) => pickRoomAvatar(p, c)),
+                detail: 'Only on your phone',
               ),
             item(
               AppIcons.chatStyle,

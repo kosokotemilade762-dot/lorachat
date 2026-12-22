@@ -36,6 +36,7 @@ class Peer {
     this.avatar,
     this.bio = '',
     this.pic = 0,
+    this.picHave = 0,
     this.profileVersion = 0,
     this.profileCode,
     this.scannedMe = false,
@@ -59,6 +60,10 @@ class Peer {
 
   /// The number of their picture, 0 = none. The bytes are the blob `pic:<id>`.
   int pic;
+
+  /// The number of the picture that's on this phone; differs from [pic]
+  /// until the new one has arrived.
+  int picHave;
 
   /// 0 = no profile received yet.
   int profileVersion;
@@ -103,6 +108,7 @@ class Peer {
     avatar: avatar,
     bio: bio,
     pic: pic,
+    picHave: picHave,
     profileVersion: profileVersion,
     profileCode: profileCode,
     scannedMe: scannedMe,
@@ -117,6 +123,7 @@ class Peer {
     if (avatar != null) 'av': avatar,
     if (bio.isNotEmpty) 'bio': bio,
     if (pic != 0) 'pic': pic,
+    if (picHave != 0) 'ph': picHave,
     if (profileVersion != 0) 'pv': profileVersion,
     if (profileCode != null) 'pc': profileCode,
     if (scannedMe) 'sm': true,
@@ -131,6 +138,7 @@ class Peer {
     avatar = j['av'] as int?;
     bio = j['bio'] as String? ?? '';
     pic = j['pic'] as int? ?? 0;
+    picHave = j['ph'] as int? ?? 0;
     profileVersion = j['pv'] as int? ?? 0;
     profileCode = j['pc'] as String?;
     scannedMe = j['sm'] == true;

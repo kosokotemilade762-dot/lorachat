@@ -24,6 +24,7 @@ import 'location/position_source.dart';
 import 'map/tile_store.dart';
 import 'notify/message_notifier.dart';
 import 'notify/notification_sink.dart';
+import 'profile/profile_service.dart';
 import 'settings/app_settings.dart';
 import 'storage/chat_repository.dart';
 import 'storage/database_key.dart';
@@ -43,6 +44,7 @@ class AppServices {
     required this.notifier,
     required this.location,
     required this.tiles,
+    required this.profiles,
   });
   final NodeLink link;
   final ChatStore store;
@@ -52,8 +54,10 @@ class AppServices {
   final MessageNotifier notifier;
   final LocationService location;
   final TileStore tiles;
+  final ProfileService profiles;
 
   void dispose() {
+    profiles.dispose();
     location.dispose();
     notifier.dispose();
     service.dispose();
@@ -136,6 +140,12 @@ Future<AppServices> createServices({
   );
   await service.ensureMeshRoom();
 
+  final profiles = ProfileService(
+    store: store,
+    service: service,
+    random: random,
+  )..load(data.settings);
+
   final notifier = MessageNotifier(
     store: store,
     service: service,
@@ -189,6 +199,7 @@ Future<AppServices> createServices({
     notifier: notifier,
     location: location,
     tiles: tileStore,
+    profiles: profiles,
   );
 }
 
@@ -202,6 +213,7 @@ Widget buildApp(AppServices s) => MultiProvider(
     Provider<MessageNotifier>.value(value: s.notifier),
     ChangeNotifierProvider<LocationService>.value(value: s.location),
     Provider<TileStore>.value(value: s.tiles),
+    ChangeNotifierProvider<ProfileService>.value(value: s.profiles),
   ],
   child: const LoRaChatApp(),
 );

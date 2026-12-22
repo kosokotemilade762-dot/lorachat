@@ -68,6 +68,9 @@ abstract final class AppIcons {
   static IconData get party => PhosphorLight.confetti;
   static IconData get disappearing => PhosphorLight.timer;
 
+  static IconData get profile => PhosphorLight.userCircle;
+  static IconData get face => PhosphorLight.smiley;
+
   // Appearance (DECISIONS #90)
   static IconData get darkMode => PhosphorLight.moon;
   static IconData get lightMode => PhosphorLight.sun;

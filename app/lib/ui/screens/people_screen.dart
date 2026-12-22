@@ -14,6 +14,7 @@ import '../routes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/person_avatar.dart';
 import '../widgets/verified_badge.dart';
 import 'contact_screen.dart';
 import 'my_code_screen.dart';
@@ -149,17 +150,17 @@ class _PersonTile extends StatelessWidget {
           onTap: open,
           minTileHeight: 72,
           contentPadding: const EdgeInsets.symmetric(horizontal: AppSizes.gap),
-          leading: CircleAvatar(
-            radius: 24,
-            backgroundColor: warn
-                ? AppColors.warningSurface
-                : AppColors.surfaceRaised,
-            child: Icon(
-              warn ? AppIcons.keyChanged : AppIcons.user,
-              size: AppSizes.icon,
-              color: warn ? AppColors.warning : AppColors.accent,
-            ),
-          ),
+          leading: warn
+              ? CircleAvatar(
+                  radius: AppSizes.avatar / 2,
+                  backgroundColor: AppColors.warningSurface,
+                  child: Icon(
+                    AppIcons.keyChanged,
+                    size: AppSizes.icon,
+                    color: AppColors.warning,
+                  ),
+                )
+              : PersonAvatar(userId: peer.userId),
           title: PersonName(
             name: peer.displayName,
             verified: peer.verified,

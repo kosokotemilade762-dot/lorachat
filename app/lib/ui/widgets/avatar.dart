@@ -4,7 +4,10 @@ import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_sizes.dart';
+import '../../profile/avatar_code.dart';
 import '../conversation_labels.dart';
+import 'avatar_art.dart';
+import 'person_avatar.dart';
 
 /// The round picture of a chat, used by every list and header.
 class ConversationAvatar extends StatelessWidget {
@@ -17,10 +20,14 @@ class ConversationAvatar extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => _IconAvatar(
-    icon: conversationIcon(conversation),
-    size: size,
-  );
+  Widget build(BuildContext context) {
+    final peer = conversation.peerUserId;
+    if (peer != null) return PersonAvatar(userId: peer, size: size);
+    final own = conversation.avatar;
+    return own == null
+        ? _IconAvatar(icon: conversationIcon(conversation), size: size)
+        : AvatarArt(avatar: AvatarCode.of(own), size: size);
+  }
 }
 
 class _IconAvatar extends StatelessWidget {

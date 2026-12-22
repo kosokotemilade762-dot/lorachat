@@ -16,6 +16,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../conversation_labels.dart';
 import '../routes.dart';
+import '../widgets/avatar.dart';
 import '../widgets/composer.dart';
 import 'chat_options_sheet.dart';
 import 'poll_sheet.dart';
@@ -190,13 +191,23 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       color: AppColors.textPrimary,
                     ),
                   ),
-                  Icon(
-                    conversationIcon(conv),
-                    size: AppSizes.icon,
-                    color: AppColors.accent,
-                  ),
-                  const SizedBox(width: AppSizes.gap),
                   Expanded(
+                    child: Semantics(
+                      button: peer != null,
+                      hint: peer == null ? null : 'Opens their profile',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AppSizes.radius),
+                        onTap: peer == null
+                            ? null
+                            : () => _openProfile(peer.userId),
+                        child: Row(
+                          children: [
+                            ConversationAvatar(
+                              conversation: conv,
+                              size: AppSizes.avatarSmall,
+                            ),
+                            const SizedBox(width: AppSizes.gap),
+                            Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -216,6 +227,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         ),
                       ],
                     ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                   if (isRoom && conv.id != ChatService.meshRoomId)
                     IconButton(
@@ -234,22 +250,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       ),
                       icon: Icon(
                         AppIcons.qrCode,
-                        size: AppSizes.icon,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  if (peer != null)
-                    IconButton(
-                      tooltip: 'Contact details',
-                      onPressed: () => Navigator.of(context).push(
-                        slideRoute<void>(ContactScreen(userId: peer.userId)),
-                      ),
-                      constraints: const BoxConstraints.tightFor(
-                        width: AppSizes.minTapTarget,
-                        height: AppSizes.minTapTarget,
-                      ),
-                      icon: Icon(
-                        AppIcons.fingerprint,
                         size: AppSizes.icon,
                         color: AppColors.textSecondary,
                       ),
@@ -429,6 +429,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                               ? null
                               : store.findMessage(conv.id, m.replyTo!),
                           myUserId: store.me.userId,
+                          onSenderTap: isRoom && !m.outgoing
+                              ? () => _openProfile(m.senderUserId)
+                              : null,
                           onReply: canAct
                               ? () => setState(() => _replyTo = m)
                               : null,
@@ -452,6 +455,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
     AppHaptics.selection();
     final error = await context.read<ChatService>().loadImage(convId, msgId);
     if (error != null && mounted) _toast(context, error);
+  }
+
+  void _openProfile(int userId) {
+    if (_store.peer(userId) == null) {
+      _toast(context, 'Your board has not heard this person announce yet');
+      return;
+    }
+    Navigator.of(context).push(slideRoute<void>(ContactScreen(userId: userId)));
   }
 
   /// Shows what went wrong, if anything.

@@ -9,6 +9,9 @@ abstract final class AppSizes {
   static const iconTiny = 14.0;
 
   // Round pictures of people and chats
+  static const avatarTiny = 24.0;
+  static const avatarSmall = 36.0;
+  static const avatarPicker = 56.0;
   static const avatar = 48.0;
   static const avatarPinned = 72.0;
   static const avatarProfile = 128.0;

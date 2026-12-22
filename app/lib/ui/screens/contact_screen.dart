@@ -15,12 +15,17 @@ import '../routes.dart';
 import '../widgets/fingerprint_text.dart';
 import '../widgets/key_change_banner.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/person_avatar.dart';
+import '../widgets/photo_collage.dart';
 import '../widgets/screen_header.dart';
 import '../widgets/verified_badge.dart';
+import 'chat_options_sheet.dart' show toggleMute;
+import 'find_screen.dart';
 import 'scan_screen.dart';
 import 'thread_screen.dart';
 
-/// One person: fingerprint, verification, key-change warning, message button.
+/// Someone's profile page (DECISIONS #93): picture, bio, the photos you two
+/// shared, and their key under Security.
 class ContactScreen extends StatelessWidget {
   const ContactScreen({super.key, required this.userId});
   final int userId;
@@ -77,21 +82,20 @@ class ContactScreen extends StatelessWidget {
         : store.peer(peer.keyChangedFrom!);
     final replacement = store.replacementFor(userId);
 
+    final now = link.now();
+    final dm = store.conversation('dm:$userId');
+    final isMuted = dm?.isMuted(now) ?? false;
+    final location = store.locationOf(userId);
+    final canFind = location?.location.point != null;
+    final photos = photosWith(store, userId);
+    final dim = text.bodyMedium?.copyWith(color: AppColors.textSecondary);
+
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
             ScreenHeader(
-              title: peer.displayName,
-              titleWidget: PersonName(
-                name: peer.displayName,
-                verified: peer.verified,
-                style: text.titleLarge,
-              ),
-              subtitle: [
-                if (peer.alias != null) 'Goes by ${peer.nickname}',
-                peer.verified ? 'Verified in person' : 'Not verified',
-              ].join(' · '),
+              title: 'Profile',
               actions: [
                 IconButton(
                   tooltip: 'Rename',
@@ -108,7 +112,6 @@ class ContactScreen extends StatelessWidget {
                 ),
               ],
             ),
-            const Divider(),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: AppSizes.gapLarge),
@@ -149,68 +152,128 @@ class ContactScreen extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
                       AppSizes.pagePadding,
-                      AppSizes.gapLarge,
+                      AppSizes.gap,
                       AppSizes.pagePadding,
                       0,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        FilledButton.icon(
-                          onPressed: peer.blocked
-                              ? null
-                              : () => Navigator.of(context).push(
-                            slideRoute<void>(
-                              ThreadScreen(
-                                conversationId: service.openDirect(peer),
-                              ),
-                            ),
+                        Center(
+                          child: PersonAvatar(
+                            userId: userId,
+                            size: AppSizes.avatarProfile,
                           ),
-                          icon: Icon(AppIcons.chats(), size: AppSizes.icon),
-                          label: const Text('Message'),
                         ),
                         const SizedBox(height: AppSizes.gap),
-                        OutlinedButton.icon(
-                          onPressed: () => _toggleBlock(context, store, peer),
-                          icon: Icon(
-                            AppIcons.block,
-                            size: AppSizes.icon,
-                            color: AppColors.error,
+                        Center(
+                          child: PersonName(
+                            name: peer.displayName,
+                            verified: peer.verified,
+                            style: text.headlineSmall,
                           ),
-                          label: Text(peer.blocked ? 'Unblock' : 'Block'),
+                        ),
+                        if (peer.alias != null)
+                          Text(
+                            'Goes by ${peer.nickname}',
+                            textAlign: TextAlign.center,
+                            style: dim,
+                          ),
+                        const SizedBox(height: AppSizes.gap),
+                        if (peer.bio.isNotEmpty)
+                          Text(
+                            peer.bio,
+                            textAlign: TextAlign.center,
+                            style: text.bodyLarge,
+                          )
+                        else if (peer.profileCode == null)
+                          Text(
+                            'Scan their QR code to get their picture and bio.',
+                            textAlign: TextAlign.center,
+                            style: dim,
+                          )
+                        else if (peer.profileVersion == 0)
+                          Text(
+                            'Their picture and bio arrive when your boards '
+                            'hear each other.',
+                            textAlign: TextAlign.center,
+                            style: dim,
+                          ),
+                        const SizedBox(height: AppSizes.gapLarge),
+                        Row(
+                          children: [
+                            _button(
+                              context,
+                              AppIcons.chats(),
+                              'Message',
+                              peer.blocked
+                                  ? null
+                                  : () => Navigator.of(context).push(
+                                      slideRoute<void>(
+                                        ThreadScreen(
+                                          conversationId: service.openDirect(
+                                            peer,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                            _button(
+                              context,
+                              isMuted ? AppIcons.notification : AppIcons.mute,
+                              isMuted ? 'Unmute' : 'Mute',
+                              () => toggleMute(
+                                context,
+                                store.ensureDirect(peer),
+                              ),
+                            ),
+                            _button(
+                              context,
+                              AppIcons.compass,
+                              'Find',
+                              canFind ? () => openFind(context, userId) : null,
+                            ),
+                            _button(
+                              context,
+                              AppIcons.block,
+                              peer.blocked ? 'Unblock' : 'Block',
+                              () => _toggleBlock(context, store, peer),
+                              color: AppColors.error,
+                            ),
+                          ],
                         ),
                         if (peer.blocked) ...[
                           const SizedBox(height: AppSizes.gap),
                           Text(
                             'You see nothing from them except an SOS. They '
                             "can't tell.",
-                            style: text.bodyMedium?.copyWith(
-                              color: AppColors.textSecondary,
-                            ),
+                            style: dim,
                           ),
                         ],
                         const SizedBox(height: AppSizes.gapLarge + 8),
                         Text(
-                          'Fingerprint',
-                          style: text.labelLarge?.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
+                          photos.isEmpty ? 'You two' : 'Photos you shared',
+                          style: text.titleMedium,
                         ),
                         const SizedBox(height: AppSizes.gap),
-                        FingerprintText(publicKey: peer.publicKey),
-                        const SizedBox(height: AppSizes.gap),
+                        PhotoCollage(userId: userId, photos: photos),
+                        const SizedBox(height: AppSizes.gapLarge + 8),
+                        Text('Security', style: text.titleMedium),
+                        const SizedBox(height: 4),
+                        Text(
+                          peer.verified ? 'Verified in person' : 'Not verified',
+                          style: text.bodyLarge,
+                        ),
                         Text(
                           peer.verified
                               ? 'You checked this key in person.'
                               : 'Meet up and scan their code (or compare '
                                     'fingerprints) to be sure this key is '
                                     'really theirs.',
-                          style: text.bodyMedium?.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
+                          style: dim,
                         ),
-                        const SizedBox(height: AppSizes.gapLarge),
-                        if (!peer.verified) ...[
+                        const SizedBox(height: AppSizes.gap),
+                        if (!peer.verified || peer.profileCode == null)
                           OutlinedButton.icon(
                             onPressed: () => Navigator.of(context).push(
                               slideRoute<void>(
@@ -220,12 +283,12 @@ class ContactScreen extends StatelessWidget {
                             icon: Icon(AppIcons.scan, size: AppSizes.icon),
                             label: const Text('Scan their code'),
                           ),
-                          const SizedBox(height: AppSizes.gap),
+                        if (!peer.verified)
                           TextButton(
                             onPressed: () => compareFingerprints(context, peer),
                             child: const Text('Compare fingerprints instead'),
-                          ),
-                        ] else
+                          )
+                        else
                           TextButton(
                             onPressed: () {
                               AppHaptics.selection();
@@ -233,14 +296,21 @@ class ContactScreen extends StatelessWidget {
                             },
                             child: const Text('Remove verification'),
                           ),
+                        const SizedBox(height: AppSizes.gap),
+                        Text(
+                          'Fingerprint',
+                          style: text.labelLarge?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: AppSizes.gap),
+                        FingerprintText(publicKey: peer.publicKey),
                         const SizedBox(height: AppSizes.gapLarge),
                         Text(
                           'Board ${hex4(peer.nodeId)} · heard '
-                          '${formatAgo(link.now().difference(peer.lastSeen))} ago'
+                          '${formatAgo(now.difference(peer.lastSeen))} ago'
                           '${peer.rssi == null ? '' : ' · ${peer.rssi} dBm'}',
-                          style: text.bodyMedium?.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
+                          style: dim,
                         ),
                       ],
                     ),
@@ -249,6 +319,51 @@ class ContactScreen extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  static Widget _button(
+    BuildContext context,
+    IconData icon,
+    String label,
+    VoidCallback? onTap, {
+    Color? color,
+  }) {
+    final on = onTap != null;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: Material(
+          color: AppColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(AppSizes.radius),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Opacity(
+              opacity: on ? 1 : 0.4,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Column(
+                  children: [
+                    Icon(
+                      icon,
+                      size: AppSizes.icon,
+                      color: color ?? AppColors.accent,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

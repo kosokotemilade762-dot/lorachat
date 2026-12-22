@@ -27,6 +27,11 @@ class DemoPeer {
 
   final String nickname;
   final int nodeId;
+
+  /// In their QR code; gets you their profile.
+  final Uint8List profileCode = Uint8List.fromList(
+    List.generate(profileCodeLength, (i) => 0x40 + i),
+  );
   late Uint8List privateKey;
   late Uint8List publicKey;
   late int userId;
@@ -519,6 +524,10 @@ class DemoWorld {
         ),
       ));
     }
+    final ext = got.ext;
+    if (firstCopy && ext is ProfileReqBody) {
+      reactions.addAll(await _answerProfile(peer, sent.src, key, phoneUser));
+    }
     // Your reactions and live updates get an ACK and nothing else.
     final quiet =
         got.isReaction ||
@@ -555,6 +564,44 @@ class DemoWorld {
       ));
     }
     return reactions;
+  }
+
+  static const _bios = {
+    'Ada': ('Front row or nothing. Ask me about synths.', 0x05000301),
+    'Kofi': ('Here for the drums 🥁', 0x04020103),
+    'Mia': ('Lost my friends again', 0x03010504),
+    'Sam': ('Bar, then stage B', 0x06070606),
+  };
+
+  /// You scanned [peer]: their profile, and Ada also has a picture.
+  Future<List<DemoReaction>> _answerProfile(
+    DemoPeer peer,
+    int phoneNode,
+    Uint8List key,
+    int phoneUser,
+  ) async {
+    final (bio, avatar) = _bios[peer.nickname]!;
+    final hasPicture = peer.nickname == 'Ada';
+    final profile = _extInner(
+      peer,
+      ProfileBody(
+        version: 1,
+        avatar: avatar,
+        pic: hasPicture ? 1 : 0,
+        bio: bio,
+      ),
+    );
+    final offer = hasPicture
+        ? await imageToPhone(peer, phoneNode, mime: imageMimeProfile)
+        : null;
+    return [
+      (
+        delay: const Duration(milliseconds: 2500),
+        frame: await _dmFrame(peer, phoneNode, key, phoneUser, profile),
+      ),
+      if (offer != null)
+        (delay: const Duration(milliseconds: 3500), frame: offer),
+    ];
   }
 
   // ---------------------------------------------------------------- thumbnails
@@ -706,7 +753,11 @@ class DemoWorld {
 
   /// A thumbnail offer from [peer] to the phone on [phoneNode] (demo control
   /// "Ada sends a thumbnail"), or null if that phone hasn't announced itself.
-  Future<Frame?> imageToPhone(DemoPeer peer, int phoneNode) async {
+  Future<Frame?> imageToPhone(
+    DemoPeer peer,
+    int phoneNode, {
+    int mime = imageMimeWebp,
+  }) async {
     final k = await _keyWithPhone(peer, phoneNode);
     if (k == null) return null;
     final (key, phoneUser) = k;
@@ -740,6 +791,7 @@ class DemoWorld {
       width: demoThumbnailWidth,
       height: demoThumbnailHeight,
       chunk0: parts[0],
+      mime: mime,
     ).encode();
     final nonce = _nonce();
     final shell = Frame(

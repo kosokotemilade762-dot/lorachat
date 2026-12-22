@@ -17,6 +17,7 @@ import 'location_bubble.dart';
 import 'thumbnail_bubble.dart';
 import 'message_effects.dart';
 import 'message_extras.dart';
+import 'person_avatar.dart';
 import 'poll_bubble.dart';
 
 /// One chat bubble. Outgoing bubbles reflect [DeliveryStatus] (UI_GUIDELINES.md §1):
@@ -45,6 +46,7 @@ class MessageBubble extends StatefulWidget {
     this.nameOf,
     this.onVote,
     this.onClosePoll,
+    this.onSenderTap,
   });
 
   final ChatMessage message;
@@ -78,6 +80,9 @@ class MessageBubble extends StatefulWidget {
   final String Function(int userId)? nameOf;
   final void Function(int choice)? onVote;
   final VoidCallback? onClosePoll;
+
+  /// Rooms: tap the sender's picture or name to open their profile.
+  final VoidCallback? onSenderTap;
 
   /// Your own bubbles in this chat (Chat style); null = the theme's.
   final Color? bubbleColor;
@@ -301,10 +306,33 @@ class _MessageBubbleState extends State<MessageBubble>
         children: [
           if (m.urgent) const _UrgentLabel(),
           if (widget.showSender)
-            Text(
-              m.senderName,
-              style: text.labelLarge?.copyWith(
-                color: BubbleStyle.of(context).accent,
+            Semantics(
+              button: widget.onSenderTap != null,
+              hint: 'Opens their profile',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppSizes.radiusSmall),
+                onTap: widget.onSenderTap,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PersonAvatar(
+                        userId: m.senderUserId,
+                        size: AppSizes.avatarTiny,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          m.senderName,
+                          style: text.labelLarge?.copyWith(
+                            color: BubbleStyle.of(context).accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           if (widget.hasQuote)

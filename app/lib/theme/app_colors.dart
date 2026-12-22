@@ -191,6 +191,28 @@ abstract final class AppColors {
     Color(0xFFFB923C),
   ];
 
+  /// Avatar bodies, and the ink and highlights drawn on them (DECISIONS #93).
+  static const avatars = [
+    Color(0xFF2DB5A3),
+    Color(0xFFE86A92),
+    Color(0xFFF2A93B),
+    Color(0xFF5B8DEF),
+    Color(0xFF9B7BE8),
+    Color(0xFFEF7D4F),
+    Color(0xFF6BBF59),
+    Color(0xFF48B4D9),
+    Color(0xFFD9C24A),
+    Color(0xFF9AA7B4),
+  ];
+  static const avatarInk = Color(0xFF1B2430);
+  static const avatarLight = Color(0xFFFFFFFF);
+  static const avatarBlush = Color(0xFFF08A9B);
+
+  /// The show behind two avatars hanging out: always night.
+  static const showSkyTop = Color(0xFF141B3A);
+  static const showSkyBottom = Color(0xFF4A2A63);
+  static const showCrowd = Color(0xFF0B0F20);
+
   static Color get background => _p.background;
   static Color get surface => _p.surface;
   static Color get surfaceRaised => _p.surfaceRaised;

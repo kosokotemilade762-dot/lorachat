@@ -23,6 +23,7 @@ import 'gallery_screen.dart';
 import 'how_it_works_screen.dart';
 import 'tutorial_screen.dart';
 import 'my_code_screen.dart';
+import 'my_profile_screen.dart';
 
 const appVersion = '0.5.0';
 
@@ -87,6 +88,14 @@ class SettingsScreen extends StatelessWidget {
           settings.nickname,
           () => _editNickname(context, settings),
           subtitle: 'Your nickname · tap to change',
+        ),
+        action(
+          AppIcons.profile,
+          'My profile',
+          () =>
+              Navigator.of(context)
+                  .push(slideRoute<void>(const MyProfileScreen())),
+          subtitle: 'Avatar, picture and bio',
         ),
         action(
           AppIcons.qrCode,

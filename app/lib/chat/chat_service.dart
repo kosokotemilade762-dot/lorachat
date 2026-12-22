@@ -891,8 +891,20 @@ class ChatService {
   }
 
   /// For ProfileService: an EXTENDED body straight to one person.
-  Future<String?> sendExtTo(Peer peer, ExtBody ext) =>
-      _sendExt(store.ensureDirect(peer).id, ext);
+  /// [onDelivered] runs once their phone confirmed it.
+  Future<String?> sendExtTo(
+    Peer peer,
+    ExtBody ext, {
+    void Function()? onDelivered,
+  }) async {
+    final id = randomId();
+    if (onDelivered != null) _onDelivered[id] = onDelivered;
+    final error = await _sendExt(store.ensureDirect(peer).id, ext, msgId: id);
+    if (error != null) _onDelivered.remove(id);
+    return error;
+  }
+
+  final Map<int, void Function()> _onDelivered = {};
 
   /// For ProfileService: your profile picture, outside the chat.
   Future<String?> sendProfilePicture(Peer peer, Thumbnail thumb) async {
@@ -1465,6 +1477,7 @@ class ChatService {
   void _fail(int msgId) {
     final p = _pending.remove(msgId);
     p?.ackTimer?.cancel();
+    _onDelivered.remove(msgId);
     store.setStatus(p?.bubbleId ?? msgId, DeliveryStatus.failed);
   }
 
@@ -1958,6 +1971,7 @@ class ChatService {
         // A profile picture: loads by itself, never shows in the chat. Only
         // from someone whose code you scanned.
         await _sendAck(peer, f);
+        if (offer.size > thumbnailBudget) return;
         if (!(wantsProfileFrom?.call(peer) ?? false)) return;
         await images.onOffer(
           peerUserId: peer.userId,
@@ -2041,6 +2055,7 @@ class ChatService {
     if (expected == null || !_equal(expected, a.mac)) return;
     p.ackTimer?.cancel();
     _pending.remove(a.ackedMsgId);
+    _onDelivered.remove(a.ackedMsgId)?.call();
     store.setStatus(p.bubbleId, DeliveryStatus.delivered);
   }
 

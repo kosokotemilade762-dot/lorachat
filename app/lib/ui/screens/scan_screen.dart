@@ -16,6 +16,8 @@ import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/qr_camera_view.dart';
 import '../widgets/screen_header.dart';
+import '../routes.dart';
+import 'my_code_screen.dart';
 import 'thread_screen.dart';
 
 /// Scans a friend's verification QR code. With [expectUserId] the code must
@@ -68,10 +70,12 @@ class _ScanScreenState extends State<ScanScreen> {
         final pub = VerifyCode.decode(code)!;
         final name = store.peers
             .firstWhere((p) => listEquals(p.publicKey, pub))
-            .nickname;
+            .displayName;
         final messenger = ScaffoldMessenger.of(context);
-        Navigator.of(context).pop(true);
-        messenger.showSnackBar(SnackBar(content: Text('$name is verified')));
+        final nav = Navigator.of(context)..pop(true);
+        messenger.showSnackBar(
+          _scanned(nav, '$name is verified. Now let them scan yours.'),
+        );
         return;
       case VerifyOutcome.mismatch:
         AppHaptics.failed();
@@ -83,13 +87,12 @@ class _ScanScreenState extends State<ScanScreen> {
       case VerifyOutcome.savedForLater:
         AppHaptics.delivered();
         final messenger = ScaffoldMessenger.of(context);
-        Navigator.of(context).pop(true);
+        final nav = Navigator.of(context)..pop(true);
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text(
-              "Code saved. They'll show as verified as soon as your board "
-              'hears them.',
-            ),
+          _scanned(
+            nav,
+            "Code saved. They'll show as verified as soon as your board "
+            'hears them.',
           ),
         );
         return;
@@ -99,6 +102,16 @@ class _ScanScreenState extends State<ScanScreen> {
         _show("That QR code isn't a LoRaChat code.");
     }
   }
+
+  /// Both people have to scan: it offers your code for them.
+  static SnackBar _scanned(NavigatorState nav, String message) => SnackBar(
+    content: Text(message),
+    persist: false,
+    action: SnackBarAction(
+      label: 'Show my code',
+      onPressed: () => nav.push(slideRoute<void>(const MyCodeScreen())),
+    ),
+  );
 
   /// A room invite (PROTOCOL.md §5.12): join and open the room.
   Future<void> _joinInvite(ChatService service, RoomInvite invite) async {
@@ -212,7 +225,12 @@ class _ScanScreenState extends State<ScanScreen> {
                             : null,
                         onTap: () {
                           _lastCode = null; // demo taps may repeat on purpose
-                          _handle(VerifyCode.encode(p.publicKey));
+                          _handle(
+                            VerifyCode.encode(
+                              p.publicKey,
+                              profileCode: p.profileCode,
+                            ),
+                          );
                         },
                       ),
                   ],
