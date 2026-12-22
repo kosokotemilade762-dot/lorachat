@@ -110,7 +110,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Ocean'));
     await tester.pump();
-    await tester.scrollUntilVisible(find.text('Save'), 200);
+    await tester.scrollUntilVisible(
+      find.text('Save'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Save'));
     await settle(tester);
     final c = s.store.conversation('room:#crew')!;

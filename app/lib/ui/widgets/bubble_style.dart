@@ -35,7 +35,12 @@ class BubbleStyle extends InheritedWidget {
       text: on,
       dim: on,
       accent: on,
-      quote: Color.alphaBlend(on.withValues(alpha: 0.12), fill),
+      // Away from the text color, so quoted text reads even better.
+      quote: Color.alphaBlend(
+        (on.computeLuminance() > 0.5 ? AppColors.scrim : AppColors.glassEdge)
+            .withValues(alpha: 0.22),
+        fill,
+      ),
       child: child,
     );
   }
