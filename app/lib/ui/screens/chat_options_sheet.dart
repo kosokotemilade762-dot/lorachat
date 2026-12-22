@@ -5,6 +5,7 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../link/node_link.dart';
+import '../../protocol/payloads.dart' show DisappearTimer;
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
@@ -15,6 +16,7 @@ import '../routes.dart';
 import '../widgets/name_dialog.dart';
 import 'chat_style_screen.dart';
 import 'folders_sheet.dart';
+import 'send_options_sheet.dart';
 
 /// Everything you can do with one chat (DECISIONS #89): opened with a
 /// long-press in the inbox, or the "Chat options" button in the chat.
@@ -86,6 +88,16 @@ Future<void> toggleMute(BuildContext context, Conversation c) async {
   if (choice == null) return;
   AppHaptics.selection();
   store.setMuted(c.id, choice);
+}
+
+Future<void> _pickTimer(BuildContext context, Conversation c) async {
+  final service = context.read<ChatService>();
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final t = await showTimerSheet(context, c.timer);
+  if (t == null || t == c.timer) return;
+  AppHaptics.selection();
+  final error = await service.setTimer(c.id, t);
+  if (error != null) messenger?.showSnackBar(SnackBar(content: Text(error)));
 }
 
 class _ChatOptions extends StatelessWidget {
@@ -192,6 +204,15 @@ class _ChatOptions extends StatelessWidget {
               () => then((p) => showFoldersSheet(p, conversationId: c.id)),
               detail: inFolders.isEmpty ? null : inFolders,
             ),
+            if (c.id != ChatService.meshRoomId)
+              item(
+                AppIcons.disappearing,
+                'Disappearing messages',
+                () => then((p) => _pickTimer(p, c)),
+                detail: c.timer == DisappearTimer.off
+                    ? 'Off'
+                    : '${c.timer.label} after reading',
+              ),
             item(
               AppIcons.chatStyle,
               'Chat style',

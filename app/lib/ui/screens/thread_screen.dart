@@ -8,6 +8,7 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../link/node_link.dart';
+import '../../protocol/payloads.dart' show DisappearTimer;
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
@@ -17,6 +18,8 @@ import '../conversation_labels.dart';
 import '../routes.dart';
 import '../widgets/composer.dart';
 import 'chat_options_sheet.dart';
+import 'poll_sheet.dart';
+import 'send_options_sheet.dart';
 import 'share_location_sheet.dart';
 import 'room_invite_sheet.dart';
 import 'thumbnail_sheet.dart';
@@ -30,6 +33,8 @@ import '../widgets/mascot_view.dart';
 import '../widgets/message_actions.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/pin_bar.dart';
+import '../widgets/poll_bubble.dart';
 import '../widgets/status_bar.dart';
 
 class ThreadScreen extends StatefulWidget {
@@ -141,7 +146,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     if (conv == null) return const SizedBox.shrink(); // just left this room
     final text = Theme.of(context).textTheme;
     final isRoom = conv.kind == ConversationKind.room;
-    if (conv.unread > 0) {
+    if (conv.unread > 0 && store.foreground) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => store.markRead(conv.id),
       );
@@ -201,7 +206,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           style: text.titleLarge,
                         ),
                         Text(
-                          conversationSubtitle(conv),
+                          conv.timer == DisappearTimer.off
+                              ? conversationSubtitle(conv)
+                              : 'Messages disappear after ${conv.timer.label}',
                           overflow: TextOverflow.ellipsis,
                           style: text.labelMedium?.copyWith(
                             color: AppColors.textSecondary,
@@ -263,6 +270,13 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 ],
               ),
             ),
+            if (selected == null && conv.activePins.isNotEmpty)
+              PinBar(
+                pins: conv.activePins,
+                find: (id) => store.findMessage(conv.id, id),
+                onOpen: _jumpTo,
+                onUnpin: (id) => _pin(conv.id, id, false),
+              ),
             if (peer?.keyChangedFrom != null)
               KeyChangeBanner(
                 title: 'New key for "${peer!.nickname}"',
@@ -308,19 +322,32 @@ class _ThreadScreenState extends State<ThreadScreen> {
               onAttach: isRoom
                   ? null
                   : () => showThumbnailSheet(context, conv.id),
-              onSendUrgent: conv.id == ChatService.meshRoomId
-                  ? null
-                  : (t) async {
-                      final error = await service.sendText(
-                        conv.id,
-                        t,
-                        urgent: true,
-                      );
-                      if (!context.mounted) return error == null;
-                      _toast(context, error ?? 'Sent as urgent');
-                      if (error == null) setState(() => _replyTo = null);
-                      return error == null;
-                    },
+              onPoll: isRoom && conv.id != ChatService.meshRoomId
+                  ? () => showPollSheet(context, conv.id)
+                  : null,
+              onSendOptions: (t) async {
+                final how = await showSendOptions(
+                  context,
+                  public: conv.id == ChatService.meshRoomId,
+                );
+                if (how == null || !context.mounted) return false;
+                how.urgent ? AppHaptics.urgent() : AppHaptics.send();
+                final error = await service.sendText(
+                  conv.id,
+                  t,
+                  replyTo: _replyTo?.msgId,
+                  urgent: how.urgent,
+                  effect: how.effect,
+                );
+                if (!context.mounted) return error == null;
+                if (error != null) {
+                  _toast(context, error);
+                } else {
+                  if (how.urgent) _toast(context, 'Sent as urgent');
+                  setState(() => _replyTo = null);
+                }
+                return error == null;
+              },
               onSend: (t) async {
                 final error = await service.sendText(
                   conv.id,
@@ -363,6 +390,13 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, i) {
                         final m = messages[i];
+                        if (m.notice) {
+                          return _row(
+                            m,
+                            NoticeRow(key: ValueKey(m.msgId), text: m.text),
+                            selected,
+                          );
+                        }
                         final canAct = m.status != DeliveryStatus.failed;
                         final view = MessageBubble(
                           key: ValueKey(m.msgId),
@@ -377,6 +411,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
                               m.location == null ||
                                   m.location!.kind == LocationKind.pin
                               ? () => service.retry(conv.id, m.msgId)
+                              : null,
+                          onEffectSeen: () => store.setEffectSeen(conv.id, m),
+                          nameOf: (id) =>
+                              store.peer(id)?.displayName ?? 'Someone',
+                          onVote: link.state == LinkState.connected
+                              ? (c) => _run(service.vote(conv.id, m.msgId, c))
+                              : null,
+                          onClosePoll: link.state == LinkState.connected
+                              ? () => _run(service.closePoll(conv.id, m.msgId))
                               : null,
                           onLoadImage: m.image == null
                               ? null
@@ -411,6 +454,17 @@ class _ThreadScreenState extends State<ThreadScreen> {
     if (error != null && mounted) _toast(context, error);
   }
 
+  /// Shows what went wrong, if anything.
+  Future<void> _run(Future<String?> action) async {
+    final error = await action;
+    if (error != null && mounted) _toast(context, error);
+  }
+
+  Future<void> _pin(String convId, int msgId, bool on) {
+    AppHaptics.selection();
+    return _run(context.read<ChatService>().pinMessage(convId, msgId, on));
+  }
+
   static void _toast(BuildContext context, String message) =>
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
@@ -426,6 +480,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
       current: m.reactions[_store.me.userId],
       canReact: connected && m.status != DeliveryStatus.failed,
       canReply: m.status != DeliveryStatus.failed,
+      canCopy: !m.concealed,
+      pinned: m.status == DeliveryStatus.failed
+          ? null
+          : _isPinned(convId, m.msgId),
     );
     if (!mounted) return;
     switch (action) {
@@ -437,6 +495,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
       case CopyAction():
         await Clipboard.setData(ClipboardData(text: m.text));
         if (mounted) _toast(context, 'Copied');
+      case PinAction():
+        await _pin(convId, m.msgId, !_isPinned(convId, m.msgId));
       case DeleteAction():
         await _delete(convId, [m]);
       case PickMoreAction():
@@ -445,6 +505,13 @@ class _ThreadScreenState extends State<ThreadScreen> {
         break;
     }
   }
+
+  bool _isPinned(String convId, int msgId) =>
+      _store
+          .conversation(convId)
+          ?.activePins
+          .any((p) => p.msgId == msgId) ??
+      false;
 
   Future<void> _options(String convId) async {
     final nav = Navigator.of(context);

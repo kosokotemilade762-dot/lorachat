@@ -56,6 +56,12 @@ abstract final class AppMotion {
   /// Refresh of "updated 2 min ago" and live-share countdowns.
   static const locationTick = Duration(seconds: 15);
 
+  // Message effects (DECISIONS #91)
+  static const effectBubble = Duration(milliseconds: 700);
+  static const effectGentle = Duration(milliseconds: 1600);
+  static const effectScreen = Duration(milliseconds: 3200);
+  static const effectReduced = Duration(milliseconds: 900);
+
   static const standard = Curves.easeOutCubic;
   static const emphasized = Curves.easeOutBack;
   static const exit = Curves.easeInCubic;

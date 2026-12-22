@@ -438,10 +438,10 @@ class _PinnedChatState extends State<_PinnedChat> {
 String previewOf(ChatStore store, Conversation c) {
   final last = store.lastVisible(c);
   if (last == null) return conversationSubtitle(c);
-  if (last.outgoing) return 'You: ${last.text}';
+  if (last.outgoing) return 'You: ${last.preview}';
   return c.kind == ConversationKind.room
-      ? '${last.senderName}: ${last.text}'
-      : last.text;
+      ? '${last.senderName}: ${last.preview}'
+      : last.preview;
 }
 
 class _ConversationTile extends StatelessWidget {

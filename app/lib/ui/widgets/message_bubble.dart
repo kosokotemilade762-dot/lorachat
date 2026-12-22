@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../chat/models.dart';
+import '../../protocol/payloads.dart' show DisappearTimer, MessageEffect;
 import '../../theme/app_colors.dart';
+import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
@@ -13,7 +15,9 @@ import 'bubble_style.dart';
 import 'delivery_status_indicator.dart';
 import 'location_bubble.dart';
 import 'thumbnail_bubble.dart';
+import 'message_effects.dart';
 import 'message_extras.dart';
+import 'poll_bubble.dart';
 
 /// One chat bubble. Outgoing bubbles reflect [DeliveryStatus] (UI_GUIDELINES.md §1):
 ///   queued      ~60% opacity, arrow shrunk
@@ -37,6 +41,10 @@ class MessageBubble extends StatefulWidget {
     this.onLongPress,
     this.onReply,
     this.bubbleColor,
+    this.onEffectSeen,
+    this.nameOf,
+    this.onVote,
+    this.onClosePoll,
   });
 
   final ChatMessage message;
@@ -63,6 +71,14 @@ class MessageBubble extends StatefulWidget {
   /// Swipe right (or the menu) to reply.
   final VoidCallback? onReply;
 
+  /// The effect played, or a hidden message was opened (DECISIONS #91).
+  final VoidCallback? onEffectSeen;
+
+  // Polls.
+  final String Function(int userId)? nameOf;
+  final void Function(int choice)? onVote;
+  final VoidCallback? onClosePoll;
+
   /// Your own bubbles in this chat (Chat style); null = the theme's.
   final Color? bubbleColor;
 
@@ -80,6 +96,93 @@ class _MessageBubbleState extends State<MessageBubble>
     vsync: this,
     duration: AppMotion.shake,
   );
+
+  /// Goes up with every tap on Replay.
+  int _replay = 0;
+
+  /// The message itself: text (blurred while hidden), photo, place or poll.
+  Widget _body(BuildContext context) {
+    final m = widget.message;
+    if (m.image != null) {
+      return ThumbnailBubbleContent(
+        message: m,
+        onLoad: m.outgoing ? null : widget.onLoadImage,
+      );
+    }
+    if (m.location != null) return LocationBubbleContent(message: m);
+    if (m.poll != null) {
+      return PollBubbleContent(
+        message: m,
+        myUserId: widget.myUserId,
+        nameOf: widget.nameOf ?? (_) => 'Someone',
+        onVote: widget.onVote,
+        onClose: m.outgoing ? widget.onClosePoll : null,
+      );
+    }
+    final body = Text(
+      m.text,
+      style: Theme.of(
+        context,
+      ).textTheme.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
+    );
+    if (!m.concealed) return body;
+    return HiddenText(
+      onReveal: () {
+        AppHaptics.effect(m.effect);
+        widget.onEffectSeen?.call();
+      },
+      child: body,
+    );
+  }
+
+  /// Small extras after the time: the disappearing clock and Replay.
+  List<Widget> _tail(BuildContext context) {
+    final m = widget.message;
+    final style = BubbleStyle.of(context);
+    final canReplay =
+        m.effect != MessageEffect.none && m.effect != MessageEffect.hidden;
+    return [
+      if (m.timer != DisappearTimer.off) ...[
+        const SizedBox(width: 4),
+        Icon(
+          AppIcons.disappearing,
+          size: AppSizes.iconTiny,
+          color: style.dim,
+          semanticLabel: 'Disappears ${m.timer.label} after reading',
+        ),
+      ],
+      if (canReplay)
+        Semantics(
+          button: true,
+          label: 'Replay ${m.effect.label}',
+          excludeSemantics: true,
+          child: InkResponse(
+            radius: AppSizes.minTapTarget / 2,
+            onTap: () => setState(() => _replay++),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    AppIcons.effect,
+                    size: AppSizes.iconTiny,
+                    color: style.accent,
+                  ),
+                  const SizedBox(width: 2),
+                  Text(
+                    'Replay',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelMedium?.copyWith(color: style.accent),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ];
+  }
 
   @override
   void didUpdateWidget(MessageBubble old) {
@@ -121,6 +224,16 @@ class _MessageBubbleState extends State<MessageBubble>
           },
           child: inner,
         ),
+      );
+    }
+    if (m.effect != MessageEffect.none) {
+      bubble = BubbleEffect(
+        effect: m.effect,
+        play: !m.effectSeen,
+        replay: _replay,
+        outgoing: m.outgoing,
+        onPlayed: widget.onEffectSeen,
+        child: bubble,
       );
     }
     final column = Column(
@@ -196,23 +309,23 @@ class _MessageBubbleState extends State<MessageBubble>
             ),
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted),
-          if (m.image != null)
-            ThumbnailBubbleContent(message: m, onLoad: widget.onLoadImage)
-          else if (m.location != null)
-            LocationBubbleContent(message: m)
-          else
-            Text(
-              m.text,
-              style: text.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
-            ),
+          _body(context),
           const SizedBox(height: 4),
-          Text(
-            m.rssi == null
-                ? formatMessageTimes(m)
-                : '${formatMessageTimes(m)} · ${m.rssi} dBm',
-            style: text.labelMedium?.copyWith(
-              color: m.delayed ? AppColors.warning : AppColors.textSecondary,
-            ),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                m.rssi == null
+                    ? formatMessageTimes(m)
+                    : '${formatMessageTimes(m)} · ${m.rssi} dBm',
+                style: text.labelMedium?.copyWith(
+                  color: m.delayed
+                      ? AppColors.warning
+                      : AppColors.textSecondary,
+                ),
+              ),
+              ..._tail(context),
+            ],
           ),
         ],
       ),
@@ -249,15 +362,7 @@ class _MessageBubbleState extends State<MessageBubble>
           if (m.urgent) const _UrgentLabel(),
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted),
-          if (m.image != null)
-            ThumbnailBubbleContent(message: m)
-          else if (m.location != null)
-            LocationBubbleContent(message: m)
-          else
-            Text(
-              m.text,
-              style: text.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
-            ),
+          _body(context),
           const SizedBox(height: 4),
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -278,6 +383,7 @@ class _MessageBubbleState extends State<MessageBubble>
                     color: BubbleStyle.of(context).text,
                   ),
                 ),
+              ..._tail(context),
               const SizedBox(width: 4),
               DeliveryStatusIndicator(status: s),
             ],

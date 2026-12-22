@@ -181,6 +181,16 @@ abstract final class AppColors {
   /// Switches every color. LoRaChatApp then rebuilds the whole tree.
   static void use(AppPalette p) => _p = p;
 
+  /// Confetti, fireworks and lasers: the same in dark and light mode.
+  static const party = [
+    Color(0xFF2DD4BF),
+    Color(0xFFF472B6),
+    Color(0xFFFBBF24),
+    Color(0xFF60A5FA),
+    Color(0xFFA78BFA),
+    Color(0xFFFB923C),
+  ];
+
   static Color get background => _p.background;
   static Color get surface => _p.surface;
   static Color get surfaceRaised => _p.surfaceRaised;

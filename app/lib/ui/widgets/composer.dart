@@ -34,13 +34,16 @@ class Composer extends StatefulWidget {
     this.onCancelReply,
     this.onLocation,
     this.onAttach,
-    this.onSendUrgent,
+    this.onPoll,
+    required this.onSendOptions,
   });
   final bool enabled;
 
-  /// Long-press on Send (fix 10): send as URGENT. Null where it isn't
-  /// allowed (#mesh); the long-press then explains why.
-  final Future<bool> Function(String text)? onSendUrgent;
+  /// Long-press on Send: pick an effect or Urgent. True if it was sent.
+  final Future<bool> Function(String text) onSendOptions;
+
+  /// The poll button (private rooms only).
+  final VoidCallback? onPoll;
 
   /// The pin button: share your location in this chat (Phase 6c).
   final VoidCallback? onLocation;
@@ -96,23 +99,11 @@ class _ComposerState extends State<Composer> {
     if (await widget.onSend(text)) _controller.clear();
   }
 
-  Future<void> _sendUrgent() async {
+  Future<void> _sendOptions() async {
     final text = _controller.text.trim();
     if (text.isEmpty || !widget.enabled) return;
-    final urgent = widget.onSendUrgent;
-    if (urgent == null) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Urgent works in direct messages and private rooms. '
-            'For an emergency in #mesh, use SOS on the map.',
-          ),
-        ),
-      );
-      return;
-    }
-    AppHaptics.urgent();
-    if (await urgent(text)) _controller.clear();
+    AppHaptics.longPress();
+    if (await widget.onSendOptions(text)) _controller.clear();
   }
 
   @override
@@ -163,7 +154,7 @@ class _ComposerState extends State<Composer> {
                   style: text.labelLarge?.copyWith(color: AppColors.accent),
                 ),
                 Text(
-                  m.text,
+                  m.preview,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: text.bodyMedium?.copyWith(
@@ -223,6 +214,22 @@ class _ComposerState extends State<Composer> {
                   : AppColors.textSecondary,
             ),
           ),
+        if (widget.onPoll != null)
+          IconButton(
+            tooltip: 'Send a poll',
+            onPressed: widget.enabled ? widget.onPoll : null,
+            constraints: const BoxConstraints.tightFor(
+              width: AppSizes.minTapTarget,
+              height: AppSizes.minTapTarget + 4,
+            ),
+            icon: Icon(
+              AppIcons.poll,
+              size: AppSizes.icon,
+              color: widget.enabled
+                  ? AppColors.textPrimary
+                  : AppColors.textSecondary,
+            ),
+          ),
         Expanded(
           child: TextField(
             controller: _controller,
@@ -255,15 +262,15 @@ class _ComposerState extends State<Composer> {
           child: Semantics(
             button: true,
             label: 'Send',
-            hint: 'Long-press to send as urgent',
-            onLongPressHint: 'Send as urgent',
+            hint: 'Long-press for effects and urgent',
+            onLongPressHint: 'Effects and urgent',
             child: Material(
               color: AppColors.accent,
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: canSend ? _send : null,
-                onLongPress: canSend ? _sendUrgent : null,
+                onLongPress: canSend ? _sendOptions : null,
                 child: SizedBox.square(
                   dimension: AppSizes.minTapTarget + 4,
                   child: Icon(

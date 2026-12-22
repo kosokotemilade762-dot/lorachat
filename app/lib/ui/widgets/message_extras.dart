@@ -44,7 +44,7 @@ class QuoteBlock extends StatelessWidget {
             ),
           ),
           Text(
-            q == null ? 'Original message not on this phone' : q.text,
+            q == null ? 'Original message not on this phone' : q.preview,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: text.bodyMedium?.copyWith(

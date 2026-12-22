@@ -26,6 +26,11 @@ class CopyAction extends MessageAction {
   const CopyAction();
 }
 
+/// Pin or unpin it for the chat.
+class PinAction extends MessageAction {
+  const PinAction();
+}
+
 /// Delete from this phone only.
 class DeleteAction extends MessageAction {
   const DeleteAction();
@@ -39,7 +44,7 @@ class PickMoreAction extends MessageAction {
 typedef _Item = (IconData, String, MessageAction);
 
 /// Long-press menu: the six reactions in a pill above the message (like
-/// iMessage tapbacks) plus Reply, Copy, Delete and Select. [anchor] is the bubble's rect on
+/// iMessage tapbacks) plus Reply, Copy, Pin, Delete and Select. [anchor] is the bubble's rect on
 /// screen. [current] is your current reaction, highlighted.
 Future<MessageAction?> showMessageActions(
   BuildContext context, {
@@ -48,6 +53,10 @@ Future<MessageAction?> showMessageActions(
   int? current,
   bool canReact = true,
   bool canReply = true,
+  bool canCopy = true,
+
+  /// Whether it's pinned now, or null when it can't be.
+  bool? pinned,
 }) {
   AppHaptics.longPress();
   return showGeneralDialog<MessageAction>(
@@ -63,7 +72,11 @@ Future<MessageAction?> showMessageActions(
       canReact: canReact,
       items: [
         if (canReply) (AppIcons.reply, 'Reply', const ReplyAction()),
-        (AppIcons.copy, 'Copy', const CopyAction()),
+        if (canCopy) (AppIcons.copy, 'Copy', const CopyAction()),
+        if (pinned != null)
+          pinned
+              ? (AppIcons.unpin, 'Unpin', const PinAction())
+              : (AppIcons.pin, 'Pin', const PinAction()),
         (AppIcons.delete, 'Delete', const DeleteAction()),
         (AppIcons.select, 'Select', const PickMoreAction()),
       ],

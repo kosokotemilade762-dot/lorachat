@@ -6,6 +6,7 @@ abstract final class AppSizes {
   static const icon = 24.0;
   static const iconDense = 20.0;
   static const iconTabBar = 28.0;
+  static const iconTiny = 14.0;
 
   // Round pictures of people and chats
   static const avatar = 48.0;

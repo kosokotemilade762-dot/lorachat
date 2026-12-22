@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:vibration/vibration.dart';
 
+import '../protocol/payloads.dart' show MessageEffect;
+
 /// One method per haptic event (UI_GUIDELINES.md §3). Screens call these,
 /// never HapticFeedback or Vibration directly.
 abstract final class AppHaptics {
@@ -115,6 +117,26 @@ abstract final class AppHaptics {
       sosIntensities,
       fallback: HapticFeedback.heavyImpact,
     );
+  }
+
+  /// A message effect, once, as it plays (DECISIONS #91).
+  static Future<void> effect(MessageEffect e) async {
+    if (!enabled || e == MessageEffect.none) return;
+    final (pattern, intensities) = switch (e) {
+      MessageEffect.slam => ([0, 30, 60, 160], [0, 80, 0, 255]),
+      MessageEffect.loud => ([0, 90, 50, 90, 50, 90], [0, 255, 0, 200, 0, 150]),
+      MessageEffect.confetti => (
+        [0, 25, 90, 25, 90, 25, 90, 25],
+        [0, 140, 0, 120, 0, 100, 0, 80],
+      ),
+      MessageEffect.fireworks => (
+        [0, 60, 500, 90, 500, 60],
+        [0, 220, 0, 255, 0, 200],
+      ),
+      MessageEffect.lasers => ([0, 350, 150, 350], [0, 90, 0, 120]),
+      _ => ([0, 25], [0, 60]), // gentle, hidden
+    };
+    await _pattern(pattern, intensities, fallback: HapticFeedback.lightImpact);
   }
 
   /// How often the SOS alarm repeats [sosPattern] (it lasts ~3.7 s).
