@@ -32,6 +32,11 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      - name: Add the test widget (this branch only)
+        run: |
+          gem list -i xcodeproj >/dev/null || sudo gem install xcodeproj --no-document
+          ruby tools/add_ios_test_widget.rb
+
       - name: Build iOS (no codesign)
         working-directory: app
         run: flutter build ios --release --no-codesign
@@ -42,6 +47,8 @@ jobs:
           cp -R app/build/ios/iphoneos/Runner.app Payload/
           zip -qr LoRaChat.ipa Payload
           ls -lh LoRaChat.ipa
+          # The point of this branch: the widget has to be inside.
+          ls Payload/Runner.app/PlugIns/TestWidget.appex/Info.plist
 
       - uses: actions/upload-artifact@v4
         with:
