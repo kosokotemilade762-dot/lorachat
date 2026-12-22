@@ -122,6 +122,8 @@ class ChatStore extends ChangeNotifier {
     }
     _folders = ChatFolder.decodeAll(data.settings[ChatFolder.settingKey]);
     _deleted.addAll(data.deleted);
+    _blobs.addAll(data.blobs);
+    _mainStyle = ChatStyle.parse(data.settings[ChatStyle.settingKey]);
     for (final v in (data.settings[_kSosAcked] ?? '').split(',')) {
       final id = int.tryParse(v);
       if (id != null) _ackedSos.add(id);
@@ -315,6 +317,63 @@ class ChatStore extends ChangeNotifier {
     return null;
   }
 
+  // --------------------------------------------- pictures and chat style
+
+  final Map<String, Uint8List> _blobs = {};
+
+  /// A small saved picture: `bg:<conversation>` or `bg:main` (backgrounds).
+  Uint8List? blob(String key) => _blobs[key];
+
+  void setBlob(String key, Uint8List? data) {
+    if (data == null) {
+      if (_blobs.remove(key) == null) return;
+    } else {
+      _blobs[key] = data;
+    }
+    _persist(() => repo.setBlob(key, data));
+    notifyListeners();
+  }
+
+  ChatStyle _mainStyle = const ChatStyle();
+
+  /// The look of every chat without its own (DECISIONS #90).
+  ChatStyle get mainStyle => _mainStyle;
+
+  ChatStyle styleOf(Conversation c) => c.style ?? _mainStyle;
+
+  static String backgroundKey(String? conversationId) =>
+      'bg:${conversationId ?? 'main'}';
+
+  /// The photo behind [c], if its style uses one.
+  Uint8List? backgroundPhoto(Conversation c) => styleOf(c).photo
+      ? blob(backgroundKey(c.style == null ? null : c.id))
+      : null;
+
+  /// Saves a look: for one chat, or for all of them ([conversationId] null).
+  /// A null [style] makes that chat follow the main look again.
+  void setStyle(
+    String? conversationId,
+    ChatStyle? style, {
+    Uint8List? photo,
+  }) {
+    final usesPhoto = style?.photo ?? false;
+    setBlob(
+      backgroundKey(conversationId),
+      usesPhoto ? photo ?? blob(backgroundKey(conversationId)) : null,
+    );
+    if (conversationId == null) {
+      _mainStyle = style ?? const ChatStyle();
+      final v = jsonEncode(_mainStyle.toJson());
+      _persist(() => repo.setSetting(ChatStyle.settingKey, v));
+      notifyListeners();
+      return;
+    }
+    final c = _conversations[conversationId];
+    if (c == null) return;
+    c.style = style;
+    _saveConversation(c);
+  }
+
   // ------------------------------------------------------ delete for me only
 
   /// Late copies of a deleted message (a retry, a relay, the board's inbox,
@@ -403,6 +462,7 @@ class ChatStore extends ChangeNotifier {
       inFolder = f.chats.remove(id) || inFolder;
     }
     if (inFolder) _saveFolders();
+    setBlob(backgroundKey(id), null);
     notifyListeners();
   }
 

@@ -9,6 +9,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../format.dart';
 import '../widgets/location_marks.dart';
 import '../routes.dart';
@@ -18,7 +19,7 @@ import 'thread_screen.dart';
 /// Tapping someone on the map: who, how far, and the Find button.
 Future<void> showPersonLocationSheet(BuildContext context, PersonLocation p) {
   AppHaptics.selection();
-  return showModalBottomSheet<void>(
+  return showGlassSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (_) => _PersonSheet(p),

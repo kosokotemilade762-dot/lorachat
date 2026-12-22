@@ -9,6 +9,7 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
+import 'bubble_style.dart';
 
 /// What a thumbnail message shows inside its bubble (DECISIONS #67):
 /// - theirs, not loaded: a tile with "Tap to load" (nothing is sent until
@@ -111,7 +112,7 @@ class ThumbnailBubbleContent extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           'Thumbnail · ${formatBytes(img.size)}${_enhancedTag(shown)}',
-          style: text.labelMedium?.copyWith(color: AppColors.bubbleText),
+          style: text.labelMedium?.copyWith(color: BubbleStyle.of(context).text),
         ),
         if (canEnhance) _enhanceAction(context, enh, enhancement),
       ],
@@ -148,7 +149,9 @@ class ThumbnailBubbleContent extends StatelessWidget {
     }
     final action = onTap;
     final style = text.labelLarge?.copyWith(
-      color: action == null ? AppColors.bubbleText : AppColors.accent,
+      color: action == null
+          ? BubbleStyle.of(context).text
+          : BubbleStyle.of(context).accent,
     );
     if (action == null) {
       return Semantics(liveRegion: true, child: Text(label, style: style));
@@ -239,9 +242,9 @@ class ThumbnailBubbleContent extends StatelessWidget {
     bool warn = false,
   }) {
     final text = Theme.of(context).textTheme;
-    final color = warn ? AppColors.warning : AppColors.bubbleText;
+    final color = warn ? AppColors.warning : AppColors.textPrimary;
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,

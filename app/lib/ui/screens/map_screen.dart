@@ -19,6 +19,7 @@ import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../format.dart';
 import '../routes.dart';
 import '../widgets/empty_state.dart';
@@ -273,7 +274,7 @@ class _MapScreenState extends State<MapScreen> {
           userAgentPackageName: TileStore.userAgentPackage,
           tileProvider: tiles.provider,
           maxNativeZoom: 19,
-          tileBuilder: darkModeTileBuilder,
+          tileBuilder: AppColors.palette.isDark ? darkModeTileBuilder : null,
           tileDisplay: reduced
               ? const TileDisplay.instantaneous()
               : const TileDisplay.fadeIn(),
@@ -447,7 +448,7 @@ class _SosOnPill extends StatelessWidget {
 
 /// Saves the map around [center] for offline use (DECISIONS #56).
 Future<void> showDownloadAreaSheet(BuildContext context, LatLng center) =>
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isDismissible: false,
       isScrollControlled: true,

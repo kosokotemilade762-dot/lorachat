@@ -16,6 +16,7 @@ import '../format.dart';
 import '../routes.dart';
 import '../widgets/avatar.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/glass.dart';
 import '../widgets/mascot_view.dart';
 import 'chat_options_sheet.dart';
 import 'contact_screen.dart';
@@ -92,22 +93,23 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final searching = _query.trim().isNotEmpty;
     // The open folder may have been deleted meanwhile.
     final folder = store.folder(_folderId);
-    return Column(
-      children: [
-        _Header(onNew: () => showNewMessageSheet(context)),
-        _SearchField(controller: _search),
-        if (!searching && store.folders.isNotEmpty)
-          _FolderTabs(
-            folders: store.folders,
-            selected: folder?.id,
-            onSelect: _openFolder,
-          ),
-        Expanded(
-          child: searching
-              ? _SearchResults(query: _query)
-              : _Inbox(folder: folder),
-        ),
-      ],
+    return GlassScaffoldBody(
+      header: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _Header(onNew: () => showNewMessageSheet(context)),
+          _SearchField(controller: _search),
+          if (!searching && store.folders.isNotEmpty)
+            _FolderTabs(
+              folders: store.folders,
+              selected: folder?.id,
+              onSelect: _openFolder,
+            ),
+        ],
+      ),
+      builder: (context, padding) => searching
+          ? _SearchResults(query: _query, padding: padding)
+          : _Inbox(folder: folder, padding: padding),
     );
   }
 }
@@ -253,10 +255,15 @@ class _FolderTabs extends StatelessWidget {
     }
 
     return SizedBox(
-      height: AppSizes.minTapTarget,
+      height: AppSizes.minTapTarget + AppSizes.gap,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: AppSizes.pagePadding),
+        padding: const EdgeInsets.fromLTRB(
+          AppSizes.pagePadding,
+          0,
+          AppSizes.pagePadding,
+          AppSizes.gap,
+        ),
         children: [
           tab('All', null, 0),
           for (final f in folders) ...[
@@ -270,7 +277,8 @@ class _FolderTabs extends StatelessWidget {
 }
 
 class _Inbox extends StatelessWidget {
-  const _Inbox({required this.folder});
+  const _Inbox({required this.folder, required this.padding});
+  final EdgeInsets padding;
   final ChatFolder? folder;
 
   @override
@@ -294,7 +302,8 @@ class _Inbox extends StatelessWidget {
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: AppSizes.gap),
+      padding:
+          padding + const EdgeInsets.symmetric(horizontal: AppSizes.gap),
       itemCount: rest.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 4),
       itemBuilder: (context, i) => i == 0
@@ -522,7 +531,8 @@ class _ConversationTile extends StatelessWidget {
 
 /// People, rooms and messages that match, in separate groups.
 class _SearchResults extends StatelessWidget {
-  const _SearchResults({required this.query});
+  const _SearchResults({required this.query, required this.padding});
+  final EdgeInsets padding;
   final String query;
 
   @override
@@ -604,7 +614,8 @@ class _SearchResults extends StatelessWidget {
         ),
     ];
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: AppSizes.gap),
+      padding:
+          padding + const EdgeInsets.symmetric(horizontal: AppSizes.gap),
       itemCount: rows.length,
       itemBuilder: (_, i) => rows[i],
     );

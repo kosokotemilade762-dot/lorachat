@@ -13,9 +13,11 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../widgets/nickname_field.dart';
 import '../routes.dart';
 import 'blocked_screen.dart';
+import 'chat_style_screen.dart';
 import 'gallery_screen.dart';
 import 'how_it_works_screen.dart';
 import 'tutorial_screen.dart';
@@ -93,6 +95,36 @@ class SettingsScreen extends StatelessWidget {
                   .push(slideRoute<void>(const MyCodeScreen())),
           subtitle:
               'Fingerprint ${context.read<KeyRing>().identity.fingerprintText(groups: 4)} …',
+        ),
+        section('Appearance'),
+        action(
+          settings.theme == ThemeChoice.light
+              ? AppIcons.lightMode
+              : AppIcons.darkMode,
+          'Dark and light mode',
+          () => _pickTheme(context, settings),
+          subtitle: settings.theme.label,
+        ),
+        action(
+          AppIcons.chatStyle,
+          'Chat style',
+          () =>
+              Navigator.of(context)
+                  .push(slideRoute<void>(const ChatStyleScreen())),
+          subtitle: 'Background and bubble color for every chat',
+        ),
+        SwitchListTile(
+          secondary: Icon(AppIcons.palette, size: AppSizes.icon),
+          title: Text('Reduce glass', style: text.bodyLarge),
+          subtitle: Text(
+            'Solid bars and menus: easier to read, and lighter on the battery',
+            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          ),
+          value: settings.reduceGlass,
+          onChanged: (v) {
+            settings.reduceGlass = v;
+            AppHaptics.selection();
+          },
         ),
         section('Haptics'),
         SwitchListTile(
@@ -271,6 +303,31 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  static Future<void> _pickTheme(BuildContext context, AppSettings settings) {
+    AppHaptics.selection();
+    return showGlassSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: RadioGroup<ThemeChoice>(
+          groupValue: settings.theme,
+          onChanged: (v) {
+            if (v == null) return;
+            AppHaptics.selection();
+            Navigator.of(sheet).pop();
+            settings.theme = v;
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final t in ThemeChoice.values)
+                RadioListTile<ThemeChoice>(value: t, title: Text(t.label)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   static Future<void> _editNickname(
     BuildContext context,
     AppSettings settings,
@@ -284,7 +341,7 @@ class SettingsScreen extends StatelessWidget {
       await settings.setNickname(controller.text);
     }
 
-    await showModalBottomSheet<void>(
+    await showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (sheet) => Padding(
@@ -382,7 +439,7 @@ class _LocationHistoryTile extends StatelessWidget {
 
   Future<void> _pick(BuildContext context, LocationService loc) {
     AppHaptics.selection();
-    return showModalBottomSheet<void>(
+    return showGlassSheet<void>(
       context: context,
       builder: (sheet) => SafeArea(
         child: RadioGroup<LocationHistory>(

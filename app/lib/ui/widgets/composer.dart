@@ -119,12 +119,8 @@ class _ComposerState extends State<Composer> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final canSend = widget.enabled && _bytes > 0;
-    return Container(
+    return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.outline)),
-      ),
       child: SafeArea(
         top: false,
         child: Column(

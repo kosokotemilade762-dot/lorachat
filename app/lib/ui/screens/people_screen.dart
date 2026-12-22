@@ -12,6 +12,7 @@ import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../routes.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/glass.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/verified_badge.dart';
 import 'contact_screen.dart';
@@ -41,9 +42,8 @@ class PeopleScreen extends StatelessWidget {
     void openMyCode() =>
         Navigator.of(context).push(slideRoute<void>(const MyCodeScreen()));
 
-    return Column(
-      children: [
-        Padding(
+    return GlassScaffoldBody(
+      header: Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSizes.pagePadding,
             12,
@@ -89,8 +89,7 @@ class PeopleScreen extends StatelessWidget {
             ],
           ),
         ),
-        Expanded(
-          child: people.isEmpty
+      builder: (context, padding) => people.isEmpty
               ? Center(
                   child: EmptyState(
                     illustration: const MascotView(pose: MascotPose.waiting),
@@ -100,13 +99,13 @@ class PeopleScreen extends StatelessWidget {
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSizes.gap),
+                  padding:
+                      padding +
+                      const EdgeInsets.symmetric(horizontal: AppSizes.gap),
                   itemCount: people.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 4),
                   itemBuilder: (context, i) => _PersonTile(peer: people[i]),
                 ),
-        ),
-      ],
     );
   }
 }

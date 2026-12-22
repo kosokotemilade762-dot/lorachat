@@ -9,8 +9,11 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../format.dart';
+import '../routes.dart';
 import '../widgets/name_dialog.dart';
+import 'chat_style_screen.dart';
 import 'folders_sheet.dart';
 
 /// Everything you can do with one chat (DECISIONS #89): opened with a
@@ -20,7 +23,7 @@ Future<bool> showChatOptions(
   BuildContext context,
   String conversationId,
 ) async =>
-    await showModalBottomSheet<bool>(
+    await showGlassSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _ChatOptions(
@@ -48,7 +51,7 @@ Future<void> toggleMute(BuildContext context, Conversation c) async {
     store.setMuted(c.id, null);
     return;
   }
-  final choice = await showModalBottomSheet<DateTime>(
+  final choice = await showGlassSheet<DateTime>(
     context: context,
     builder: (sheet) {
       final text = Theme.of(sheet).textTheme;
@@ -188,6 +191,16 @@ class _ChatOptions extends StatelessWidget {
               'Folders',
               () => then((p) => showFoldersSheet(p, conversationId: c.id)),
               detail: inFolders.isEmpty ? null : inFolders,
+            ),
+            item(
+              AppIcons.chatStyle,
+              'Chat style',
+              () => then(
+                (p) => Navigator.of(p).push(
+                  slideRoute<void>(ChatStyleScreen(conversationId: c.id)),
+                ),
+              ),
+              detail: c.style == null ? null : 'This chat has its own',
             ),
             item(
               AppIcons.delete,

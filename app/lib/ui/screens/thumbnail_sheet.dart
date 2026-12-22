@@ -13,6 +13,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../format.dart';
 
 /// The composer's thumbnail button (DMs only, DECISIONS #67): pick a photo,
@@ -65,7 +66,7 @@ Future<void> showThumbnailSheet(
     return;
   }
   if (!context.mounted) return;
-  await showModalBottomSheet<void>(
+  await showGlassSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (_) => ThumbnailSheet(conversationId: conversationId, make: make!),
@@ -95,7 +96,7 @@ class ThumbnailSheet extends StatelessWidget {
             if (snap.connectionState != ConnectionState.done) {
               body = _status(
                 context,
-                const SizedBox.square(
+                SizedBox.square(
                   dimension: AppSizes.icon + 8,
                   child: CircularProgressIndicator(
                     strokeWidth: 3,

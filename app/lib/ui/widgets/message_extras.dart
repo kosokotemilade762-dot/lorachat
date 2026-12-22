@@ -7,6 +7,7 @@ import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
+import 'bubble_style.dart';
 
 /// Who a quoted message is from, as shown in a quote or "Replying to" bar.
 String quotedSender(ChatMessage m) => m.outgoing ? 'You' : m.senderName;
@@ -15,9 +16,8 @@ String quotedSender(ChatMessage m) => m.outgoing ? 'You' : m.senderName;
 /// [quoted] is null when the original isn't on this phone (e.g. it arrived
 /// before you joined the room).
 class QuoteBlock extends StatelessWidget {
-  const QuoteBlock({super.key, required this.quoted, required this.onOutgoing});
+  const QuoteBlock({super.key, required this.quoted});
   final ChatMessage? quoted;
-  final bool onOutgoing;
 
   @override
   Widget build(BuildContext context) {
@@ -27,12 +27,10 @@ class QuoteBlock extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
       decoration: BoxDecoration(
-        color: onOutgoing
-            ? AppColors.quoteOnOutgoing
-            : AppColors.quoteOnIncoming,
+        color: BubbleStyle.of(context).quote,
         borderRadius: BorderRadius.circular(AppSizes.radiusSmall),
-        border: const Border(
-          left: BorderSide(color: AppColors.quoteBar, width: 3),
+        border: Border(
+          left: BorderSide(color: BubbleStyle.of(context).accent, width: 3),
         ),
       ),
       child: Column(
@@ -41,14 +39,16 @@ class QuoteBlock extends StatelessWidget {
         children: [
           Text(
             q == null ? 'Reply' : quotedSender(q),
-            style: text.labelLarge?.copyWith(color: AppColors.accent),
+            style: text.labelLarge?.copyWith(
+              color: BubbleStyle.of(context).accent,
+            ),
           ),
           Text(
             q == null ? 'Original message not on this phone' : q.text,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: text.bodyMedium?.copyWith(
-              color: AppColors.textSecondary,
+              color: BubbleStyle.of(context).dim,
               fontStyle: q == null ? FontStyle.italic : null,
             ),
           ),

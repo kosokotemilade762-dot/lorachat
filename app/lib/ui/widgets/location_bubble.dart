@@ -8,6 +8,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
+import 'bubble_style.dart';
 import '../screens/find_screen.dart';
 import '../screens/person_location_sheet.dart';
 
@@ -34,7 +35,7 @@ class LocationBubbleContent extends StatelessWidget {
     };
     final iconColor = sos && active
         ? AppColors.sos
-        : (active ? AppColors.accent : AppColors.bubbleText);
+        : (active ? BubbleStyle.of(context).accent : BubbleStyle.of(context).text);
     final String title;
     if (m.outgoing) {
       title = switch (l.kind) {
@@ -80,7 +81,7 @@ class LocationBubbleContent extends StatelessWidget {
               child: Text(
                 title,
                 style: text.titleMedium?.copyWith(
-                  color: sos && active ? AppColors.sos : AppColors.bubbleText,
+                  color: sos && active ? AppColors.sos : BubbleStyle.of(context).text,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -92,13 +93,13 @@ class LocationBubbleContent extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               '"${l.note}"',
-              style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),
+              style: text.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
             ),
           ),
         const SizedBox(height: 2),
         Text(
           where,
-          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          style: text.bodyMedium?.copyWith(color: BubbleStyle.of(context).dim),
         ),
         if (canFind) ...[
           const SizedBox(height: AppSizes.gap),

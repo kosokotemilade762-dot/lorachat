@@ -7,12 +7,13 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../widgets/name_dialog.dart';
 
 /// Add, rename, reorder and delete folders (DECISIONS #89). With
 /// [conversationId], each folder also gets a tick for that chat.
 Future<void> showFoldersSheet(BuildContext context, {String? conversationId}) =>
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _FoldersSheet(conversationId: conversationId),

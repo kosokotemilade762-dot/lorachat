@@ -23,7 +23,9 @@ import 'thumbnail_sheet.dart';
 import '../widgets/key_change_banner.dart';
 import '../widgets/verified_badge.dart';
 import 'contact_screen.dart';
+import '../widgets/chat_backdrop.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/glass.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/message_actions.dart';
 import '../widgets/message_bubble.dart';
@@ -149,11 +151,20 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final peer = isRoom ? null : store.peer(conv.peerUserId!);
     final replacement = peer == null ? null : store.replacementFor(peer.userId);
 
+    final photo = store.backgroundPhoto(conv);
+    final style = store.styleOf(conv);
+    final bubble = style.bubble;
     return Scaffold(
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             const StatusBar(),
+            Expanded(
+              child: GlassScaffoldBody(
+                header: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
             if (selected != null)
               _selectionBar(context, conv, selected)
             else
@@ -252,7 +263,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 ],
               ),
             ),
-            const Divider(),
             if (peer?.keyChangedFrom != null)
               KeyChangeBanner(
                 title: 'New key for "${peer!.nickname}"',
@@ -286,60 +296,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   ),
                 ],
               ),
-            Expanded(
-              child: messages.isEmpty
-                  ? const Center(
-                      child: EmptyState(
-                        illustration: MascotView(pose: MascotPose.waiting),
-                        title: "Nobody's said anything yet",
-                      ),
-                    )
-                  : ListView.separated(
-                      controller: _scroll,
-                      reverse: true,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSizes.pagePadding - 4,
-                        vertical: AppSizes.gapLarge,
-                      ),
-                      itemCount: messages.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) {
-                        final m = messages[i];
-                        final canAct = m.status != DeliveryStatus.failed;
-                        final bubble = MessageBubble(
-                          key: ValueKey(m.msgId),
-                          message: m,
-                          status: m.status,
-                          showSender: isRoom,
-                          animateIn:
-                              !m.outgoing && !_initialIds.contains(m.msgId),
-                          // Live shares and SOS keep sending by themselves.
-                          onRetry:
-                              m.location == null ||
-                                  m.location!.kind == LocationKind.pin
-                              ? () => service.retry(conv.id, m.msgId)
-                              : null,
-                          onLoadImage: m.image == null
-                              ? null
-                              : () => _loadImage(conv.id, m.msgId),
-                          hasQuote: m.replyTo != null,
-                          quoted: m.replyTo == null
-                              ? null
-                              : store.findMessage(conv.id, m.replyTo!),
-                          myUserId: store.me.userId,
-                          onReply: canAct
-                              ? () => setState(() => _replyTo = m)
-                              : null,
-                          onLongPress: selected == null
-                              ? (rect) => _openActions(conv.id, m, rect)
-                              : null,
-                        );
-                        return _row(m, bubble, selected);
-                      },
-                    ),
-            ),
-            if (selected == null)
-              Composer(
+                  ],
+                ),
+                footer: selected != null
+                    ? null
+                    : Composer(
               enabled: link.state == LinkState.connected,
               replyingTo: _replyTo,
               onCancelReply: () => setState(() => _replyTo = null),
@@ -373,6 +334,70 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 }
                 return error == null;
               },
+            ),
+                builder: (context, padding) => ChatBackdrop(
+                  style: style,
+                  photo: photo,
+                  child: messages.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: padding,
+                            child: const EmptyState(
+                              illustration: MascotView(
+                                pose: MascotPose.waiting,
+                              ),
+                              title: "Nobody's said anything yet",
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                      controller: _scroll,
+                      reverse: true,
+                      padding:
+                          padding +
+                          const EdgeInsets.symmetric(
+                            horizontal: AppSizes.pagePadding - 4,
+                            vertical: AppSizes.gapLarge,
+                          ),
+                      itemCount: messages.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, i) {
+                        final m = messages[i];
+                        final canAct = m.status != DeliveryStatus.failed;
+                        final view = MessageBubble(
+                          key: ValueKey(m.msgId),
+                          message: m,
+                          status: m.status,
+                          showSender: isRoom,
+                          bubbleColor: bubble == null ? null : Color(bubble),
+                          animateIn:
+                              !m.outgoing && !_initialIds.contains(m.msgId),
+                          // Live shares and SOS keep sending by themselves.
+                          onRetry:
+                              m.location == null ||
+                                  m.location!.kind == LocationKind.pin
+                              ? () => service.retry(conv.id, m.msgId)
+                              : null,
+                          onLoadImage: m.image == null
+                              ? null
+                              : () => _loadImage(conv.id, m.msgId),
+                          hasQuote: m.replyTo != null,
+                          quoted: m.replyTo == null
+                              ? null
+                              : store.findMessage(conv.id, m.replyTo!),
+                          myUserId: store.me.userId,
+                          onReply: canAct
+                              ? () => setState(() => _replyTo = m)
+                              : null,
+                          onLongPress: selected == null
+                              ? (rect) => _openActions(conv.id, m, rect)
+                              : null,
+                        );
+                        return _row(m, view, selected);
+                      },
+                    ),,
+                ),
+              ),
             ),
           ],
         ),

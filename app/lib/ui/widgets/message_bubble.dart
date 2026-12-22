@@ -9,6 +9,7 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
+import 'bubble_style.dart';
 import 'delivery_status_indicator.dart';
 import 'location_bubble.dart';
 import 'thumbnail_bubble.dart';
@@ -35,6 +36,7 @@ class MessageBubble extends StatefulWidget {
     this.myUserId = 0,
     this.onLongPress,
     this.onReply,
+    this.bubbleColor,
   });
 
   final ChatMessage message;
@@ -60,6 +62,9 @@ class MessageBubble extends StatefulWidget {
 
   /// Swipe right (or the menu) to reply.
   final VoidCallback? onReply;
+
+  /// Your own bubbles in this chat (Chat style); null = the theme's.
+  final Color? bubbleColor;
 
   @override
   State<MessageBubble> createState() => _MessageBubbleState();
@@ -94,7 +99,16 @@ class _MessageBubbleState extends State<MessageBubble>
   @override
   Widget build(BuildContext context) {
     final m = widget.message;
-    Widget bubble = m.outgoing ? _outgoing(context) : _incoming(context);
+    final content = Builder(
+      builder: (context) =>
+          m.outgoing ? _outgoing(context) : _incoming(context),
+    );
+    final custom = widget.bubbleColor;
+    // A failed message keeps its red bubble.
+    Widget bubble =
+        m.outgoing && custom != null && widget.status != DeliveryStatus.failed
+        ? BubbleStyle.custom(custom, child: content)
+        : BubbleStyle.standard(outgoing: m.outgoing, child: content);
     if (widget.onLongPress != null) {
       final inner =
           bubble; // the closure below must not capture `bubble` itself
@@ -162,7 +176,7 @@ class _MessageBubbleState extends State<MessageBubble>
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
       decoration: BoxDecoration(
-        color: AppColors.bubbleIncoming,
+        color: BubbleStyle.of(context).fill,
         borderRadius: _radius(outgoing: false),
         border: m.urgent
             ? Border.all(color: AppColors.warning, width: 1.5)
@@ -176,10 +190,12 @@ class _MessageBubbleState extends State<MessageBubble>
           if (widget.showSender)
             Text(
               m.senderName,
-              style: text.labelLarge?.copyWith(color: AppColors.accent),
+              style: text.labelLarge?.copyWith(
+                color: BubbleStyle.of(context).accent,
+              ),
             ),
           if (widget.hasQuote)
-            QuoteBlock(quoted: widget.quoted, onOutgoing: false),
+            QuoteBlock(quoted: widget.quoted),
           if (m.image != null)
             ThumbnailBubbleContent(message: m, onLoad: widget.onLoadImage)
           else if (m.location != null)
@@ -187,7 +203,7 @@ class _MessageBubbleState extends State<MessageBubble>
           else
             Text(
               m.text,
-              style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),
+              style: text.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
             ),
           const SizedBox(height: 4),
           Text(
@@ -215,7 +231,7 @@ class _MessageBubbleState extends State<MessageBubble>
       curve: AppMotion.standard,
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 8),
       decoration: BoxDecoration(
-        color: failed ? AppColors.bubbleFailed : AppColors.bubbleOutgoing,
+        color: failed ? AppColors.bubbleFailed : BubbleStyle.of(context).fill,
         borderRadius: _radius(outgoing: true),
         border: Border.all(
           color: failed
@@ -232,7 +248,7 @@ class _MessageBubbleState extends State<MessageBubble>
         children: [
           if (m.urgent) const _UrgentLabel(),
           if (widget.hasQuote)
-            QuoteBlock(quoted: widget.quoted, onOutgoing: true),
+            QuoteBlock(quoted: widget.quoted),
           if (m.image != null)
             ThumbnailBubbleContent(message: m)
           else if (m.location != null)
@@ -240,7 +256,7 @@ class _MessageBubbleState extends State<MessageBubble>
           else
             Text(
               m.text,
-              style: text.bodyLarge?.copyWith(color: AppColors.bubbleText),
+              style: text.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
             ),
           const SizedBox(height: 4),
           Row(
@@ -259,7 +275,7 @@ class _MessageBubbleState extends State<MessageBubble>
                 Text(
                   formatOutgoingTimes(m),
                   style: text.labelMedium?.copyWith(
-                    color: AppColors.bubbleText,
+                    color: BubbleStyle.of(context).text,
                   ),
                 ),
               const SizedBox(width: 4),

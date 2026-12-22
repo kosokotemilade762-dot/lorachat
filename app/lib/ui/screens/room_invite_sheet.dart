@@ -4,11 +4,12 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../chat/room_invite.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 
 /// Shows a room's invite QR code (PROTOCOL.md §5.12, fix 1): a friend scans
 /// it from Join room → Scan invite and is in the room, no typing.
 Future<void> showRoomInviteSheet(BuildContext context, RoomInvite invite) =>
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../chat/models.dart';
 
 class StoredData {
@@ -6,7 +8,9 @@ class StoredData {
     required this.peers,
     required this.settings,
     Map<String, DateTime>? deleted,
-  }) : deleted = deleted ?? {};
+    Map<String, Uint8List>? blobs,
+  }) : deleted = deleted ?? {},
+       blobs = blobs ?? {};
   final List<Conversation> conversations; // with messages, oldest first
   final List<Peer> peers;
   final Map<String, String> settings;
@@ -14,6 +18,9 @@ class StoredData {
   /// Messages you deleted lately ("conversation|sender|msg_id" -> when), so
   /// late copies don't bring them back (DECISIONS #89).
   final Map<String, DateTime> deleted;
+
+  /// Small pictures by name (chat backgrounds, profile pics).
+  final Map<String, Uint8List> blobs;
 }
 
 /// Chat history, peers and settings (not key material: see SecretStore).
@@ -29,6 +36,9 @@ abstract class ChatRepository {
   /// Remembers a deleted message (only its id, never its text).
   Future<void> addDeleted(String key, DateTime at);
   Future<void> forgetDeletedBefore(DateTime cutoff);
+
+  /// Saves a small picture in the (encrypted) database; null deletes it.
+  Future<void> setBlob(String key, Uint8List? data);
   Future<void> close();
 }
 
@@ -39,6 +49,7 @@ class MemoryChatRepository implements ChatRepository {
   final Map<int, Peer> _peers = {};
   final Map<String, String> _settings = {};
   final Map<String, DateTime> _deleted = {};
+  final Map<String, Uint8List> _blobs = {};
 
   static String _mk(ChatMessage m) => '${m.senderUserId}:${m.msgId}';
 
@@ -58,6 +69,7 @@ class MemoryChatRepository implements ChatRepository {
       peers: _peers.values.toList(),
       settings: Map.of(_settings),
       deleted: Map.of(_deleted),
+      blobs: Map.of(_blobs),
     );
   }
 
@@ -86,6 +98,9 @@ class MemoryChatRepository implements ChatRepository {
   @override
   Future<void> forgetDeletedBefore(DateTime cutoff) async =>
       _deleted.removeWhere((_, at) => at.isBefore(cutoff));
+  @override
+  Future<void> setBlob(String key, Uint8List? data) async =>
+      data == null ? _blobs.remove(key) : _blobs[key] = data;
   @override
   Future<void> close() async {}
 }

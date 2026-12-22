@@ -130,7 +130,7 @@ class MeDot extends StatelessWidget {
       width: size * 2,
       height: size * 2,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.meAccuracy,
         shape: BoxShape.circle,
       ),

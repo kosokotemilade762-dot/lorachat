@@ -61,6 +61,11 @@ abstract final class AppIcons {
   static IconData get moveUp => PhosphorLight.caretUp;
   static IconData get dragHandle => PhosphorLight.dotsSixVertical;
 
+  // Appearance (DECISIONS #90)
+  static IconData get darkMode => PhosphorLight.moon;
+  static IconData get lightMode => PhosphorLight.sun;
+  static IconData get chatStyle => PhosphorLight.paintBrush;
+
   // Thumbnails (DECISIONS #67)
   static IconData get image => PhosphorLight.image;
   static IconData get imageIncomplete => PhosphorLight.imageBroken;

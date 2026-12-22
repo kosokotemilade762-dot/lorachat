@@ -102,7 +102,7 @@ class _StatusBarState extends State<StatusBar> {
       child: Container(
         height: AppSizes.statusBarHeight,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.surface,
           border: Border(bottom: BorderSide(color: AppColors.outline)),
         ),

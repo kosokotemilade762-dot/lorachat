@@ -5,12 +5,19 @@ import 'app_sizes.dart';
 
 /// Dark-first theme built only from tokens. Large, readable text; 48dp targets.
 abstract final class AppTheme {
-  static ThemeData dark() {
-    const scheme = ColorScheme.dark(
+  static ThemeData dark() => _build(AppPalette.dark);
+
+  /// The theme for the palette in use ([AppColors.palette]).
+  static ThemeData current() => _build(AppColors.palette);
+
+  static ThemeData _build(AppPalette p) {
+    AppColors.use(p);
+    final scheme = (p.isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
       primary: AppColors.accent,
       onPrimary: AppColors.textOnAccent,
       secondary: AppColors.accent,
       surface: AppColors.surface,
+      surfaceTint: AppColors.transparent,
       onSurface: AppColors.textPrimary,
       error: AppColors.error,
       outline: AppColors.outline,
@@ -18,7 +25,7 @@ abstract final class AppTheme {
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      brightness: Brightness.dark,
+      brightness: p.isDark ? Brightness.dark : Brightness.light,
     );
     final text = base.textTheme
         .copyWith(
@@ -57,13 +64,13 @@ abstract final class AppTheme {
       textTheme: text,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: AppColors.background,
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
         centerTitle: false,
       ),
-      dividerTheme: const DividerThemeData(
+      dividerTheme: DividerThemeData(
         color: AppColors.outline,
         thickness: 1,
         space: 1,
@@ -111,12 +118,12 @@ abstract final class AppTheme {
               : AppColors.surfaceRaised,
         ),
       ),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         minVerticalPadding: 12,
         iconColor: AppColors.textSecondary,
         textColor: AppColors.textPrimary,
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: AppColors.surface,
         showDragHandle: true,
       ),

@@ -471,8 +471,12 @@ class Conversation {
   static const muteStep = Duration(hours: 1);
   bool isMuted(DateTime now) => mutedUntil?.isAfter(now) ?? false;
 
+  /// This chat's own look, or null to use the main one (DECISIONS #90).
+  ChatStyle? style;
+
   /// Everything newer than the first schema, as JSON (null = nothing set).
   String? encodeExtra() => _encodeExtra({
+    if (style != null) 'st': style!.toJson(),
     if (pinOrder != null) 'pin': pinOrder,
     if (mutedUntil != null) 'mu': mutedUntil!.millisecondsSinceEpoch,
   });
@@ -480,6 +484,7 @@ class Conversation {
   void applyExtra(String? s) {
     final j = _decodeExtra(s);
     pinOrder = j['pin'] as int?;
+    style = ChatStyle.fromJson(j['st']);
     final mu = j['mu'] as int?;
     mutedUntil = mu == null ? null : DateTime.fromMillisecondsSinceEpoch(mu);
   }
@@ -538,6 +543,69 @@ class ChatFolder {
       ];
     } catch (_) {
       return [];
+    }
+  }
+}
+
+/// How a chat looks, on this phone only (DECISIONS #90).
+class ChatStyle {
+  const ChatStyle({
+    this.background,
+    this.photo = false,
+    this.dim = defaultDim,
+    this.bubble,
+  });
+
+  /// Id of a built-in background (ChatBackground), or null for the plain one.
+  final String? background;
+
+  /// Use the saved photo (blob `bg:<conversation>`) instead.
+  final bool photo;
+
+  /// How much of the app's background color covers the photo, 0 to 0.9.
+  final double dim;
+
+  /// Your bubbles, as 0xAARRGGBB, or null for the theme's.
+  final int? bubble;
+
+  static const defaultDim = 0.35;
+  static const settingKey = 'chat_style';
+
+  ChatStyle copyWith({
+    String? Function()? background,
+    bool? photo,
+    double? dim,
+    int? Function()? bubble,
+  }) => ChatStyle(
+    background: background == null ? this.background : background(),
+    photo: photo ?? this.photo,
+    dim: dim ?? this.dim,
+    bubble: bubble == null ? this.bubble : bubble(),
+  );
+
+  Map<String, Object?> toJson() => {
+    if (background != null) 'b': background,
+    if (photo) 'p': true,
+    if (dim != defaultDim) 'd': dim,
+    if (bubble != null) 'c': bubble,
+  };
+
+  static ChatStyle? fromJson(Object? o) {
+    if (o is! Map) return null;
+    return ChatStyle(
+      background: o['b'] as String?,
+      photo: o['p'] == true,
+      dim: ((o['d'] as num?)?.toDouble() ?? defaultDim).clamp(0.0, 0.9),
+      bubble: o['c'] as int?,
+    );
+  }
+
+  static ChatStyle parse(String? s) {
+    if (s == null) return const ChatStyle();
+    try {
+      return fromJson(jsonDecode(s)) ?? const ChatStyle();
+    } catch (_) {
+      return const ChatStyle();
     }
   }
 }

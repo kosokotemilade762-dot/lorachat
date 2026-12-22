@@ -5,6 +5,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
+import 'glass.dart';
 
 class AppTab {
   const AppTab({required this.label, required this.icon, this.badge = false});
@@ -28,11 +29,8 @@ class AppTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(top: BorderSide(color: AppColors.outline)),
-      ),
+    return GlassSurface(
+      edge: GlassEdge.top,
       child: SafeArea(
         top: false,
         child: SizedBox(
@@ -132,7 +130,7 @@ class _TabItemState extends State<_TabItem>
                       ),
                     ),
                     if (widget.tab.badge)
-                      const Positioned(
+                      Positioned(
                         right: -2,
                         top: -2,
                         child: SizedBox.square(

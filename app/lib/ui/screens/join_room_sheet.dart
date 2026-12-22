@@ -6,13 +6,14 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../routes.dart';
 import 'scan_screen.dart';
 import 'thread_screen.dart';
 
 /// Join or create a room (they're the same: name + password -> key).
 Future<void> showJoinRoomSheet(BuildContext context) =>
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => const _JoinRoomSheet(),
@@ -146,7 +147,7 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
           FilledButton(
             onPressed: _working || _name.text.trim().isEmpty ? null : _join,
             child: _working
-                ? const SizedBox.square(
+                ? SizedBox.square(
                     dimension: 22,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.5,

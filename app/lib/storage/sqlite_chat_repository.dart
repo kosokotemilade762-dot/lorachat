@@ -167,6 +167,9 @@ class SqliteChatRepository implements ChatRepository {
     await db.execute(
       'CREATE TABLE IF NOT EXISTS deleted_messages(key TEXT PRIMARY KEY, at_ms INTEGER NOT NULL)',
     );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS blobs(key TEXT PRIMARY KEY, data BLOB NOT NULL)',
+    );
   }
 
   /// v1 (Phase 5) -> v2 (Phase 6): contact verification + key-change warning.
@@ -287,7 +290,12 @@ class SqliteChatRepository implements ChatRepository {
           r['at_ms'] as int,
         ),
     };
+    final blobs = {
+      for (final r in await _db.query('blobs'))
+        r['key'] as String: Uint8List.fromList(r['data'] as List<int>),
+    };
     return StoredData(
+      blobs: blobs,
       conversations: convs,
       peers: peers,
       settings: settings,
@@ -431,6 +439,14 @@ class SqliteChatRepository implements ChatRepository {
     where: 'at_ms < ?',
     whereArgs: [cutoff.millisecondsSinceEpoch],
   );
+
+  @override
+  Future<void> setBlob(String key, Uint8List? data) => data == null
+      ? _db.delete('blobs', where: 'key = ?', whereArgs: [key])
+      : _db.insert('blobs', {
+          'key': key,
+          'data': data,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
   Future<void> close() => _db.close();

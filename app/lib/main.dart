@@ -209,7 +209,7 @@ Widget buildApp(AppServices s) => MultiProvider(
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
-  runApp(const ColoredBox(color: AppColors.background));
+  runApp(ColoredBox(color: AppColors.background));
   await AppHaptics.init();
   runApp(buildApp(await createServices()));
 }

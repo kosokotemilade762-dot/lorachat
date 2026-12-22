@@ -6,6 +6,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
+import 'bubble_style.dart';
 
 /// The small status glyph at the corner of an outgoing bubble:
 /// queued = small faded arrow, handed to board = small arrow, on air = arrow, delivered = arrow rotates into a
@@ -68,7 +69,7 @@ class _DeliveryStatusIndicatorState extends State<DeliveryStatusIndicator>
       DeliveryStatus.handed ||
       DeliveryStatus.transmitted => (
         AppIcons.send,
-        AppColors.bubbleText,
+        BubbleStyle.of(context).text,
         'send',
       ),
       DeliveryStatus.delivered => (
@@ -91,7 +92,7 @@ class _DeliveryStatusIndicatorState extends State<DeliveryStatusIndicator>
               builder: (context, _) => Transform.scale(
                 scale: _bg.value.clamp(0.0, 2.0),
                 child: Container(
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: AppColors.success,
                   ),

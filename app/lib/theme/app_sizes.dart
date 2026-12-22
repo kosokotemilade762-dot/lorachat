@@ -14,6 +14,7 @@ abstract final class AppSizes {
 
   static const radius = 18.0;
   static const radiusSmall = 10.0;
+  static const radiusSheet = 28.0;
 
   static const gap = 8.0;
   static const gapLarge = 16.0;

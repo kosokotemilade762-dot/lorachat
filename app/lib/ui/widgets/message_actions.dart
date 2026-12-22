@@ -6,6 +6,7 @@ import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
+import 'glass.dart';
 
 /// What the user picked in the long-press menu.
 sealed class MessageAction {
@@ -143,9 +144,8 @@ class _ReactionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Material(
-      color: AppColors.surfaceRaised,
-      shape: const StadiumBorder(side: BorderSide(color: AppColors.outline)),
+    return GlassSurface(
+      borderRadius: BorderRadius.circular(AppSizes.radiusSheet),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
         child: Row(
@@ -215,13 +215,8 @@ class _Menu extends StatelessWidget {
         ),
       ),
     );
-    return Material(
-      color: AppColors.surfaceRaised,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppSizes.radiusSmall),
-        side: const BorderSide(color: AppColors.outline),
-      ),
+    return GlassSurface(
+      borderRadius: BorderRadius.circular(AppSizes.radius),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: IntrinsicWidth(

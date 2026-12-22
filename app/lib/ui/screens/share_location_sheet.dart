@@ -10,6 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../format.dart';
 
 /// The composer's pin button: send where you are now, or share it live.
@@ -21,7 +22,7 @@ Future<void> showShareLocationSheet(
   AppHaptics.selection();
   // Ask for location now, while the user can see why.
   context.read<LocationService>().start();
-  return showModalBottomSheet<void>(
+  return showGlassSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (_) => _ShareSheet(conversationId),

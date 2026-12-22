@@ -7,6 +7,16 @@ import '../notify/message_notifier.dart';
 import '../storage/chat_repository.dart';
 import '../theme/app_haptics.dart';
 
+/// Settings → Appearance (DECISIONS #90). New installs start on dark.
+enum ThemeChoice {
+  system('Same as the phone'),
+  light('Light'),
+  dark('Dark');
+
+  const ThemeChoice(this.label);
+  final String label;
+}
+
 /// User preferences, saved in the chat repository's settings table.
 class AppSettings extends ChangeNotifier {
   AppSettings({
@@ -28,6 +38,26 @@ class AppSettings extends ChangeNotifier {
   static const _kNotifyMesh = 'notifications_mesh';
   static const _kMapRadar = 'map_radar';
   static const _kTutorial = 'tutorial_seen';
+  static const _kTheme = 'theme';
+  static const _kReduceGlass = 'reduce_glass';
+
+  ThemeChoice _theme = ThemeChoice.dark;
+  ThemeChoice get theme => _theme;
+  set theme(ThemeChoice v) {
+    _theme = v;
+    repo.setSetting(_kTheme, v.name);
+    notifyListeners();
+  }
+
+  bool _reduceGlass = false;
+
+  /// Solid bars and sheets instead of glass.
+  bool get reduceGlass => _reduceGlass;
+  set reduceGlass(bool v) {
+    _reduceGlass = v;
+    repo.setSetting(_kReduceGlass, '$v');
+    notifyListeners();
+  }
 
   /// Saved choice: demo board instead of the real one (Board tab).
   static const demoModeKey = 'demo_mode';
@@ -68,6 +98,8 @@ class AppSettings extends ChangeNotifier {
     notifier.enabled = saved[_kNotify] != 'false';
     notifier.meshEnabled = saved[_kNotifyMesh] == 'true';
     _mapRadar = saved[_kMapRadar] == 'true';
+    _theme = ThemeChoice.values.asNameMap()[saved[_kTheme]] ?? ThemeChoice.dark;
+    _reduceGlass = saved[_kReduceGlass] == 'true';
     _tutorialSeen = saved[_kTutorial] == 'true';
   }
 

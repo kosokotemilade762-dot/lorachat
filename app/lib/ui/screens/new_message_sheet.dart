@@ -8,6 +8,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/glass.dart';
 import '../format.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
@@ -17,7 +18,7 @@ import 'thread_screen.dart';
 
 /// Pick #mesh or a nearby person, then open the thread.
 Future<void> showNewMessageSheet(BuildContext context) =>
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => const _NewMessageSheet(),
