@@ -11,7 +11,6 @@ import '../widgets/glass.dart';
 Future<void> showRoomInviteSheet(BuildContext context, RoomInvite invite) =>
     showGlassSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => _RoomInviteSheet(invite: invite),
     );

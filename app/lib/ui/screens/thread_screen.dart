@@ -395,7 +395,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         );
                         return _row(m, view, selected);
                       },
-                    ),,
+                    ),
                 ),
               ),
             ),
