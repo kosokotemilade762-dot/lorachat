@@ -5,10 +5,15 @@ class StoredData {
     required this.conversations,
     required this.peers,
     required this.settings,
-  });
+    Map<String, DateTime>? deleted,
+  }) : deleted = deleted ?? {};
   final List<Conversation> conversations; // with messages, oldest first
   final List<Peer> peers;
   final Map<String, String> settings;
+
+  /// Messages you deleted lately ("conversation|sender|msg_id" -> when), so
+  /// late copies don't bring them back (DECISIONS #89).
+  final Map<String, DateTime> deleted;
 }
 
 /// Chat history, peers and settings (not key material: see SecretStore).
@@ -20,6 +25,10 @@ abstract class ChatRepository {
   Future<void> deleteMessage(String conversationId, ChatMessage m);
   Future<void> upsertPeer(Peer p);
   Future<void> setSetting(String key, String value);
+
+  /// Remembers a deleted message (only its id, never its text).
+  Future<void> addDeleted(String key, DateTime at);
+  Future<void> forgetDeletedBefore(DateTime cutoff);
   Future<void> close();
 }
 
@@ -29,6 +38,7 @@ class MemoryChatRepository implements ChatRepository {
   final Map<String, Map<String, ChatMessage>> _msgs = {};
   final Map<int, Peer> _peers = {};
   final Map<String, String> _settings = {};
+  final Map<String, DateTime> _deleted = {};
 
   static String _mk(ChatMessage m) => '${m.senderUserId}:${m.msgId}';
 
@@ -47,6 +57,7 @@ class MemoryChatRepository implements ChatRepository {
       conversations: convs,
       peers: _peers.values.toList(),
       settings: Map.of(_settings),
+      deleted: Map.of(_deleted),
     );
   }
 
@@ -70,6 +81,11 @@ class MemoryChatRepository implements ChatRepository {
   @override
   Future<void> setSetting(String key, String value) async =>
       _settings[key] = value;
+  @override
+  Future<void> addDeleted(String key, DateTime at) async => _deleted[key] = at;
+  @override
+  Future<void> forgetDeletedBefore(DateTime cutoff) async =>
+      _deleted.removeWhere((_, at) => at.isBefore(cutoff));
   @override
   Future<void> close() async {}
 }

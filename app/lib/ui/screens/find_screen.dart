@@ -91,7 +91,7 @@ class _FindScreenState extends State<FindScreen> {
     final now = context.read<NodeLink>().now();
     final target = store.locationOf(widget.userId);
     final name =
-        target?.name ?? store.peer(widget.userId)?.nickname ?? 'Someone';
+        target?.name ?? store.peer(widget.userId)?.displayName ?? 'Someone';
 
     Widget body;
     if (target == null) {

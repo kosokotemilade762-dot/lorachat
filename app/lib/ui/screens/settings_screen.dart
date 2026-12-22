@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_store.dart';
 import '../../crypto/key_ring.dart';
 import '../../demo/demo_world.dart';
 import '../../link/switchable_node_link.dart';
@@ -14,6 +15,7 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/nickname_field.dart';
 import '../routes.dart';
+import 'blocked_screen.dart';
 import 'gallery_screen.dart';
 import 'how_it_works_screen.dart';
 import 'tutorial_screen.dart';
@@ -147,6 +149,22 @@ class SettingsScreen extends StatelessWidget {
                   AppHaptics.selection();
                 }
               : null,
+        ),
+        section('Privacy'),
+        action(
+          AppIcons.block,
+          'Blocked people',
+          () =>
+              Navigator.of(context)
+                  .push(slideRoute<void>(const BlockedScreen())),
+          subtitle: switch (context
+              .watch<ChatStore>()
+              .blockedPeers
+              .length) {
+            0 => 'Nobody',
+            1 => '1 person',
+            final n => '$n people',
+          },
         ),
         section('Map'),
         _OfflineMapsTile(),

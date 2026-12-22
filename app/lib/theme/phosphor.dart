@@ -70,6 +70,28 @@ abstract final class PhosphorLight {
   static const stopCircle = IconData(0xe46e, fontFamily: _family);
   static const clockCountdown = IconData(0xed2c, fontFamily: _family);
   static const personSimpleWalk = IconData(0xe73a, fontFamily: _family);
+  static const magnifyingGlass = IconData(0xe30c, fontFamily: _family);
+  static const pushPin = IconData(0xe3e2, fontFamily: _family);
+  static const pushPinSlash = IconData(0xe3e4, fontFamily: _family);
+  static const folder = IconData(0xe24a, fontFamily: _family);
+  static const folderPlus = IconData(0xe258, fontFamily: _family);
+  static const bellSlash = IconData(0xe0d4, fontFamily: _family);
+  static const prohibit = IconData(0xe3de, fontFamily: _family);
+  static const sun = IconData(0xe472, fontFamily: _family);
+  static const moon = IconData(0xe330, fontFamily: _family);
+  static const chartBar = IconData(0xe150, fontFamily: _family);
+  static const sparkle = IconData(0xe6a2, fontFamily: _family);
+  static const dotsThree = IconData(0xe1fe, fontFamily: _family);
+  static const checkCircle = IconData(0xe184, fontFamily: _family);
+  static const circle = IconData(0xe18a, fontFamily: _family);
+  static const firstAid = IconData(0xe56e, fontFamily: _family);
+  static const question = IconData(0xe3e8, fontFamily: _family);
+  static const userCircle = IconData(0xe4c4, fontFamily: _family);
+  static const caretUp = IconData(0xe13c, fontFamily: _family);
+  static const timer = IconData(0xe492, fontFamily: _family);
+  static const paintBrush = IconData(0xe6f0, fontFamily: _family);
+  static const smiley = IconData(0xe436, fontFamily: _family);
+  static const dotsSixVertical = IconData(0xeae2, fontFamily: _family);
 }
 
 abstract final class PhosphorFill {
@@ -132,4 +154,8 @@ abstract final class PhosphorFill {
   static const stopCircle = IconData(0xe46e, fontFamily: _family);
   static const clockCountdown = IconData(0xed2c, fontFamily: _family);
   static const personSimpleWalk = IconData(0xe73a, fontFamily: _family);
+  static const pushPin = IconData(0xe3e2, fontFamily: _family);
+  static const checkCircle = IconData(0xe184, fontFamily: _family);
+  static const firstAid = IconData(0xe56e, fontFamily: _family);
+  static const question = IconData(0xe3e8, fontFamily: _family);
 }

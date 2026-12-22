@@ -25,8 +25,20 @@ class CopyAction extends MessageAction {
   const CopyAction();
 }
 
+/// Delete from this phone only.
+class DeleteAction extends MessageAction {
+  const DeleteAction();
+}
+
+/// Start picking several messages.
+class SelectAction extends MessageAction {
+  const SelectAction();
+}
+
+typedef _Item = (IconData, String, MessageAction);
+
 /// Long-press menu: the six reactions in a pill above the message (like
-/// iMessage tapbacks) plus Reply and Copy. [anchor] is the bubble's rect on
+/// iMessage tapbacks) plus Reply, Copy, Delete and Select. [anchor] is the bubble's rect on
 /// screen. [current] is your current reaction, highlighted.
 Future<MessageAction?> showMessageActions(
   BuildContext context, {
@@ -34,6 +46,7 @@ Future<MessageAction?> showMessageActions(
   required bool outgoing,
   int? current,
   bool canReact = true,
+  bool canReply = true,
 }) {
   AppHaptics.longPress();
   return showGeneralDialog<MessageAction>(
@@ -47,6 +60,12 @@ Future<MessageAction?> showMessageActions(
       outgoing: outgoing,
       current: current,
       canReact: canReact,
+      items: [
+        if (canReply) (AppIcons.reply, 'Reply', const ReplyAction()),
+        (AppIcons.copy, 'Copy', const CopyAction()),
+        (AppIcons.delete, 'Delete', const DeleteAction()),
+        (AppIcons.select, 'Select', const SelectAction()),
+      ],
     ),
     transitionBuilder: (context, animation, _, child) {
       final curved = CurvedAnimation(
@@ -75,14 +94,16 @@ class _MessageActionsLayout extends StatelessWidget {
     required this.outgoing,
     required this.current,
     required this.canReact,
+    required this.items,
   });
   final Rect anchor;
   final bool outgoing;
   final int? current;
   final bool canReact;
+  final List<_Item> items;
 
   static const _barHeight = 56.0;
-  static const _menuHeight = 2 * AppSizes.minTapTarget + 8;
+  double get _menuHeight => items.length * AppSizes.minTapTarget + 8;
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +116,10 @@ class _MessageActionsLayout extends StatelessWidget {
     final belowStart = barAbove ? anchor.bottom + 8 : barTop + _barHeight + 8;
     final menuTop = belowStart + _menuHeight < size.height - pad.bottom
         ? belowStart
-        : (barAbove ? barTop : anchor.top) - _menuHeight - 8;
+        : ((barAbove ? barTop : anchor.top) - _menuHeight - 8).clamp(
+            pad.top + 8,
+            size.height,
+          );
     final side = AppSizes.pagePadding;
     Widget place(double top, Widget child) => Positioned(
       top: top,
@@ -106,7 +130,7 @@ class _MessageActionsLayout extends StatelessWidget {
     return Stack(
       children: [
         if (canReact) place(barTop, _ReactionBar(current: current)),
-        place(menuTop, const _Menu()),
+        place(menuTop, _Menu(items: items)),
       ],
     );
   }
@@ -164,7 +188,8 @@ class _ReactionBar extends StatelessWidget {
 }
 
 class _Menu extends StatelessWidget {
-  const _Menu();
+  const _Menu({required this.items});
+  final List<_Item> items;
 
   @override
   Widget build(BuildContext context) {
@@ -204,8 +229,8 @@ class _Menu extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              item(AppIcons.reply, 'Reply', const ReplyAction()),
-              item(AppIcons.copy, 'Copy', const CopyAction()),
+              for (final (icon, label, action) in items)
+                item(icon, label, action),
             ],
           ),
         ),

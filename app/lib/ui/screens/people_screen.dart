@@ -26,15 +26,17 @@ class PeopleScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
-    int rank(Peer p) => p.keyChangedFrom != null
+    int rank(Peer p) => p.keyChangedFrom != null && !p.blocked
         ? 0
-        : store.isContact(p)
+        : store.isContact(p) && !p.blocked
         ? 1
+        : p.blocked
+        ? 3
         : 2;
     final people = store.peers
       ..sort((a, b) {
         final r = rank(a).compareTo(rank(b));
-        return r != 0 ? r : a.nickname.compareTo(b.nickname);
+        return r != 0 ? r : a.displayName.compareTo(b.displayName);
       });
     void openMyCode() =>
         Navigator.of(context).push(slideRoute<void>(const MyCodeScreen()));
@@ -120,7 +122,9 @@ class _PersonTile extends StatelessWidget {
     final reduced = AppMotion.reduced(context);
     final warn = peer.keyChangedFrom != null;
     final heard = 'heard ${formatAgo(now.difference(peer.lastSeen))} ago';
-    final subtitle = warn
+    final subtitle = peer.blocked
+        ? 'Blocked'
+        : warn
         ? 'New key · verify before trusting'
         : peer.verified
         ? 'Verified · $heard'
@@ -158,7 +162,7 @@ class _PersonTile extends StatelessWidget {
             ),
           ),
           title: PersonName(
-            name: peer.nickname,
+            name: peer.displayName,
             verified: peer.verified,
             style: text.titleMedium,
           ),

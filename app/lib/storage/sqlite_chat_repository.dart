@@ -16,7 +16,7 @@ class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._db);
   final Database _db;
 
-  static const _version = 7;
+  static const _version = 8;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -29,8 +29,15 @@ class SqliteChatRepository implements ChatRepository {
         version: _version,
         onCreate: _create,
         onUpgrade: _upgrade,
+        onConfigure: _configure,
         password: password,
       );
+
+  /// Deleted rows are overwritten, not just unlinked (DECISIONS #89).
+  /// rawQuery because this PRAGMA answers with a row.
+  static Future<void> _configure(Database db) async {
+    await db.rawQuery('PRAGMA secure_delete = ON');
+  }
 
   /// A plain (unencrypted) database: tests, and the fallback in [openEncrypted].
   static Future<SqliteChatRepository> open({
@@ -128,7 +135,8 @@ class SqliteChatRepository implements ChatRepository {
       CREATE TABLE conversations(
         id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
         room_tag INTEGER, peer_user_id INTEGER, unread INTEGER NOT NULL,
-        joined INTEGER NOT NULL, protected_room INTEGER NOT NULL)''');
+        joined INTEGER NOT NULL, protected_room INTEGER NOT NULL,
+        extra TEXT)''');
     await db.execute('''
       CREATE TABLE messages(
         conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL,
@@ -138,6 +146,7 @@ class SqliteChatRepository implements ChatRepository {
         image_offer BLOB, image_bytes BLOB,
         sent_at_ms INTEGER, heard_by INTEGER NOT NULL DEFAULT 0,
         urgent INTEGER NOT NULL DEFAULT 0,
+        extra TEXT,
         PRIMARY KEY(conversation_id, sender_user_id, msg_id))''');
     await db.execute(
       'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
@@ -146,9 +155,17 @@ class SqliteChatRepository implements ChatRepository {
       CREATE TABLE peers(
         user_id INTEGER PRIMARY KEY, nickname TEXT NOT NULL, node_id INTEGER NOT NULL,
         public_key BLOB NOT NULL, last_seen_ms INTEGER NOT NULL, rssi INTEGER,
-        verified INTEGER NOT NULL DEFAULT 0, key_changed_from INTEGER)''');
+        verified INTEGER NOT NULL DEFAULT 0, key_changed_from INTEGER,
+        extra TEXT)''');
     await db.execute(
       'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+    );
+    await _createV8Tables(db);
+  }
+
+  static Future<void> _createV8Tables(Database db) async {
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS deleted_messages(key TEXT PRIMARY KEY, at_ms INTEGER NOT NULL)',
     );
   }
 
@@ -188,6 +205,16 @@ class SqliteChatRepository implements ChatRepository {
         'ALTER TABLE messages ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0',
       );
     }
+    if (from < 8) {
+      // v8 (DECISIONS #89): newer fields live in one JSON column per table,
+      // so adding one doesn't need another migration.
+      for (final t in ['conversations', 'messages', 'peers']) {
+        final cols = await db.rawQuery('PRAGMA table_info($t)');
+        if (cols.any((c) => c['name'] == 'extra')) continue;
+        await db.execute('ALTER TABLE $t ADD COLUMN extra TEXT');
+      }
+      await _createV8Tables(db);
+    }
   }
 
   /// Reactions as "userId:reaction,userId:reaction" (null when none).
@@ -224,6 +251,7 @@ class SqliteChatRepository implements ChatRepository {
               peerUserId: r['peer_user_id'] as int,
             );
       c.unread = r['unread'] as int;
+      c.applyExtra(r['extra'] as String?);
       final rows = await _db.query(
         'messages',
         where: 'conversation_id = ?',
@@ -246,14 +274,25 @@ class SqliteChatRepository implements ChatRepository {
             rssi: r['rssi'] as int?,
             verified: r['verified'] == 1,
             keyChangedFrom: r['key_changed_from'] as int?,
-          ),
+          )..applyExtra(r['extra'] as String?),
         )
         .toList();
     final settings = {
       for (final r in await _db.query('settings'))
         r['key'] as String: r['value'] as String,
     };
-    return StoredData(conversations: convs, peers: peers, settings: settings);
+    final deleted = {
+      for (final r in await _db.query('deleted_messages'))
+        r['key'] as String: DateTime.fromMillisecondsSinceEpoch(
+          r['at_ms'] as int,
+        ),
+    };
+    return StoredData(
+      conversations: convs,
+      peers: peers,
+      settings: settings,
+      deleted: deleted,
+    );
   }
 
   static ChatMessage _message(Map<String, Object?> r) => ChatMessage(
@@ -317,6 +356,7 @@ class SqliteChatRepository implements ChatRepository {
         'unread': c.unread,
         'joined': c.joined ? 1 : 0,
         'protected_room': c.protectedRoom ? 1 : 0,
+        'extra': c.encodeExtra(),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
@@ -369,6 +409,7 @@ class SqliteChatRepository implements ChatRepository {
     'rssi': peer.rssi,
     'verified': peer.verified ? 1 : 0,
     'key_changed_from': peer.keyChangedFrom,
+    'extra': peer.encodeExtra(),
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
@@ -376,6 +417,20 @@ class SqliteChatRepository implements ChatRepository {
     'key': key,
     'value': value,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> addDeleted(String key, DateTime at) =>
+      _db.insert('deleted_messages', {
+        'key': key,
+        'at_ms': at.millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> forgetDeletedBefore(DateTime cutoff) => _db.delete(
+    'deleted_messages',
+    where: 'at_ms < ?',
+    whereArgs: [cutoff.millisecondsSinceEpoch],
+  );
 
   @override
   Future<void> close() => _db.close();

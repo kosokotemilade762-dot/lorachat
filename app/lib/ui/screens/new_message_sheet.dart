@@ -44,7 +44,7 @@ class _NewMessageSheet extends StatelessWidget {
     final link = context.watch<NodeLink>();
     final text = Theme.of(context).textTheme;
     final now = link.now();
-    final peers = store.peers;
+    final peers = store.peers.where((p) => !p.blocked).toList();
 
     return SafeArea(
       child: ConstrainedBox(
@@ -130,7 +130,7 @@ class _NewMessageSheet extends StatelessWidget {
                     color: AppColors.textPrimary,
                   ),
                   title: PersonName(
-                    name: p.nickname,
+                    name: p.displayName,
                     verified: p.verified,
                     style: text.titleMedium,
                   ),

@@ -125,12 +125,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   void _onChatEvent(ChatEvent e) {
+    final muted = _notifier?.isMuted(e.conversationId) ?? false;
     switch (e.kind) {
       case ChatEventKind.incoming:
         // In the background the notification does the buzzing.
-        if (_notifier?.inForeground ?? true) AppHaptics.incoming();
+        if (!muted && (_notifier?.inForeground ?? true)) AppHaptics.incoming();
       case ChatEventKind.reaction:
-        if (_notifier?.inForeground ?? true) AppHaptics.reaction();
+        if (!muted && (_notifier?.inForeground ?? true)) AppHaptics.reaction();
       case ChatEventKind.sos:
         // The full-screen SOS alert buzzes (and the notification, in the
         // background): see _syncSosAlert.
@@ -215,7 +216,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
-    final unread = store.activeConversations.any((c) => c.unread > 0);
+    final now = context.read<NodeLink>().now();
+    final unread = store.activeConversations.any(
+      (c) => c.unread > 0 && !c.isMuted(now),
+    );
     final keyWarning = store.peers.any((p) => p.keyChangedFrom != null);
     final tabs = [
       AppTab(label: 'Chats', icon: AppIcons.chats, badge: unread),

@@ -18,6 +18,15 @@ abstract final class AppColors {
   static const accent = Color(0xFF2DD4BF);
   static const accentMuted = Color(0xFF134E48);
 
+  /// Text on [accentMuted].
+  static const onAccentMuted = Color(0xFFF3F5F7);
+
+  /// Unread count of a muted chat.
+  static const badgeMuted = Color(0xFF3B4450);
+
+  /// Behind a message found by search or opened from a pin, for a moment.
+  static const highlight = Color(0x552DD4BF);
+
   // Message bubbles
   static const bubbleOutgoing = Color(0xFF0F766E);
   static const bubbleIncoming = Color(0xFF242B34);

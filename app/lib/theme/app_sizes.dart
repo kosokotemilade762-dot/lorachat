@@ -7,6 +7,11 @@ abstract final class AppSizes {
   static const iconDense = 20.0;
   static const iconTabBar = 28.0;
 
+  // Round pictures of people and chats
+  static const avatar = 48.0;
+  static const avatarPinned = 72.0;
+  static const avatarProfile = 128.0;
+
   static const radius = 18.0;
   static const radiusSmall = 10.0;
 

@@ -19,6 +19,9 @@ abstract final class AppMotion {
   /// Refresh rate of "heard 12s ago" labels.
   static const uiTick = Duration(seconds: 1);
 
+  /// How long a message found by search stays highlighted.
+  static const highlight = Duration(milliseconds: 1800);
+
   /// Signal bars drop to zero when no LoRa packet was heard for this long.
   static const signalStaleAfter = Duration(seconds: 90);
 

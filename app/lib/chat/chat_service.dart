@@ -981,6 +981,47 @@ class ChatService {
     return error;
   }
 
+  /// Why [m] can't be deleted right now, or null.
+  String? cantDelete(ChatMessage m) {
+    final l = m.location;
+    if (l == null || !l.isActive(link.now())) return null;
+    return l.kind == LocationKind.sos
+        ? (m.outgoing
+              ? 'Cancel your SOS first'
+              : "They still need help. You can delete it once they're safe.")
+        : (m.outgoing ? 'Stop sharing your location first' : null);
+  }
+
+  /// Deletes messages from this phone only (DECISIONS #89): the other people
+  /// keep theirs. Messages still being sent stop retrying. Returns how many
+  /// were deleted.
+  int deleteForMe(String conversationId, Iterable<ChatMessage> messages) {
+    final gone = messages.where((m) => cantDelete(m) == null).toList();
+    for (final m in gone) {
+      if (!m.outgoing) continue;
+      _pending.removeWhere((_, p) {
+        if (p.bubbleId != m.msgId) return false;
+        p.ackTimer?.cancel();
+        return true;
+      });
+      _repeatTimers.remove(m.msgId)?.cancel();
+      _repeatFrame.remove(m.msgId);
+    }
+    store.deleteForMe(conversationId, gone, link.now());
+    return gone.length;
+  }
+
+  /// Deletes everything in a chat from this phone. A DM leaves the list; you
+  /// stay in a room.
+  void deleteChat(String conversationId) {
+    final c = store.conversation(conversationId);
+    if (c == null) return;
+    deleteForMe(conversationId, c.messages);
+    if (c.kind == ConversationKind.direct && c.messages.isEmpty) {
+      store.removeConversation(conversationId);
+    }
+  }
+
   /// Opens (or creates) the DM conversation with [peer].
   String openDirect(Peer peer) => store.ensureDirect(peer).id;
 
@@ -1335,6 +1376,14 @@ class ChatService {
       if (plain == null) continue; // tag collision: try the next room
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender == store.me.userId) return;
+      // Someone you blocked: nothing shows, except an SOS (it could be real).
+      final hidden = store.isBlocked(inner.sender);
+      if (hidden && inner.sos == null) {
+        if (!inner.isReaction && inner.location == null && !stored) {
+          _scheduleRoomAck(conv, f); // so they can't tell, and don't retry
+        }
+        return;
+      }
       if (inner.location != null || inner.sos != null) {
         // SOS only counts in #mesh, where everyone can read it.
         if (inner.sos != null && conv.id != meshRoomId) return;
@@ -1353,13 +1402,16 @@ class ChatService {
         );
       } else {
         // A retry (same msg_id, fresh nonce) is shown once but ACKed again:
-        // our first ACK may have been lost (PROTOCOL.md §5.11).
-        final already = conv.messages.any(
-          (m) =>
-              !m.outgoing &&
-              m.msgId == f.msgId &&
-              m.senderUserId == inner.sender,
-        );
+        // our first ACK may have been lost (PROTOCOL.md §5.11). One you
+        // deleted stays deleted.
+        final already =
+            store.isDeleted(conv.id, inner.sender, f.msgId) ||
+            conv.messages.any(
+              (m) =>
+                  !m.outgoing &&
+                  m.msgId == f.msgId &&
+                  m.senderUserId == inner.sender,
+            );
         if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi, at));
         if (!stored) _scheduleRoomAck(conv, f); // stale by now: no ACK
       }
@@ -1386,12 +1438,14 @@ class ChatService {
       if (plain == null) continue;
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
+      if (peer.blocked) {
+        await _sendAck(peer, f); // hidden here; they can't tell
+        return;
+      }
       final conv = store.ensureDirect(peer);
       if (inner.location != null) {
         // A retried copy re-applies the same position: harmless.
-        final already = conv.messages.any(
-          (m) => !m.outgoing && m.msgId == f.msgId,
-        );
+        final already = _haveDm(conv, peer.userId, f.msgId);
         if (!already) {
           store.applyIncomingLocation(
             conv.id,
@@ -1409,9 +1463,7 @@ class ChatService {
           inner.reaction!,
         );
       } else {
-        final already = conv.messages.any(
-          (m) => !m.outgoing && m.msgId == f.msgId,
-        );
+        final already = _haveDm(conv, peer.userId, f.msgId);
         if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi, at));
       }
       await _sendAck(peer, f);
@@ -1436,10 +1488,12 @@ class ChatService {
       if (plain == null) continue;
       final offer = ImageOfferInner.decode(plain);
       if (offer.sender != peer.userId) continue;
+      if (peer.blocked) {
+        await _sendAck(peer, f);
+        return;
+      }
       final conv = store.ensureDirect(peer);
-      final already = conv.messages.any(
-        (m) => !m.outgoing && m.msgId == f.msgId,
-      );
+      final already = _haveDm(conv, peer.userId, f.msgId);
       if (!already) {
         final img = await images.onOffer(
           peerUserId: peer.userId,
@@ -1456,7 +1510,7 @@ class ChatService {
             outgoing: false,
             at: at,
             senderUserId: peer.userId,
-            senderName: peer.nickname,
+            senderName: peer.displayName,
             status: DeliveryStatus.delivered,
             rssi: rssi,
             sentAt: _sentAt(offer.sentAt),
@@ -1475,6 +1529,11 @@ class ChatService {
       return;
     }
   }
+
+  /// This DM is already here, or you deleted it.
+  bool _haveDm(Conversation conv, int userId, int msgId) =>
+      store.isDeleted(conv.id, userId, msgId) ||
+      conv.messages.any((m) => !m.outgoing && m.msgId == msgId);
 
   Future<void> _sendAck(Peer peer, Frame dmFrame) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
@@ -1516,7 +1575,7 @@ class ChatService {
       at: at,
       senderUserId: inner.sender,
       senderName:
-          peer?.nickname ??
+          peer?.displayName ??
           'Unknown ${inner.sender.toRadixString(16).padLeft(8, '0')}',
       status: DeliveryStatus.delivered,
       rssi: rssi,

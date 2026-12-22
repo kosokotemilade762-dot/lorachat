@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,10 +11,12 @@ import '../../link/node_link.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
+import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../conversation_labels.dart';
 import '../routes.dart';
 import '../widgets/composer.dart';
+import 'chat_options_sheet.dart';
 import 'share_location_sheet.dart';
 import 'room_invite_sheet.dart';
 import 'thumbnail_sheet.dart';
@@ -23,11 +27,19 @@ import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/message_actions.dart';
 import '../widgets/message_bubble.dart';
+import '../widgets/name_dialog.dart';
 import '../widgets/status_bar.dart';
 
 class ThreadScreen extends StatefulWidget {
-  const ThreadScreen({super.key, required this.conversationId});
+  const ThreadScreen({
+    super.key,
+    required this.conversationId,
+    this.highlightMsgId,
+  });
   final String conversationId;
+
+  /// Scroll to this message and highlight it for a moment (search, pins).
+  final int? highlightMsgId;
 
   @override
   State<ThreadScreen> createState() => _ThreadScreenState();
@@ -38,6 +50,53 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   /// The message the next send will quote (swipe or long-press → Reply).
   ChatMessage? _replyTo;
+
+  /// Messages ticked for deleting (msg ids); null = not selecting.
+  Set<int>? _selected;
+
+  final _scroll = ScrollController();
+
+  /// The message being scrolled to; its key finds it once it's built.
+  int? _target;
+  int? _highlighted;
+  final _targetKey = GlobalKey();
+  Timer? _highlightTimer;
+
+  /// Scrolls to [msgId] and highlights it. The list builds lazily with rows of
+  /// unknown height, so it steps towards older messages until the row exists.
+  Future<void> _jumpTo(int msgId) async {
+    final conv = _store.conversation(widget.conversationId);
+    if (conv == null || !conv.messages.any((m) => m.msgId == msgId)) return;
+    setState(() {
+      _target = msgId;
+      _highlighted = msgId;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    for (var step = 0; step <= conv.messages.length; step++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final row = _targetKey.currentContext;
+      if (row != null && row.mounted) {
+        await Scrollable.ensureVisible(
+          row,
+          alignment: 0.5,
+          duration: AppMotion.fast,
+        );
+        break;
+      }
+      if (!_scroll.hasClients) continue;
+      final p = _scroll.position;
+      if (p.pixels >= p.maxScrollExtent) break;
+      _scroll.jumpTo(
+        (p.pixels + p.viewportDimension * 0.8).clamp(0.0, p.maxScrollExtent),
+      );
+      setState(() {}); // make sure another frame comes
+    }
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(AppMotion.highlight, () {
+      if (mounted) setState(() => _highlighted = null);
+    });
+  }
 
   /// Messages present when the screen opened don't animate in; new ones do.
   late final Set<int> _initialIds =
@@ -55,6 +114,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _store.markRead(widget.conversationId),
     );
+    final id = widget.highlightMsgId;
+    if (id != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpTo(id));
+    }
   }
 
   @override
@@ -62,6 +125,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
     if (_store.openConversationId == widget.conversationId) {
       _store.openConversationId = null;
     }
+    _highlightTimer?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -79,7 +144,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
         (_) => store.markRead(conv.id),
       );
     }
-    final messages = conv.messages.reversed.toList();
+    final messages = store.visibleMessages(conv).reversed.toList();
+    final selected = _selected;
     final peer = isRoom ? null : store.peer(conv.peerUserId!);
     final replacement = peer == null ? null : store.replacementFor(peer.userId);
 
@@ -88,8 +154,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
         child: Column(
           children: [
             const StatusBar(),
+            if (selected != null)
+              _selectionBar(context, conv, selected)
+            else
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, AppSizes.pagePadding, 4),
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
               child: Row(
                 children: [
                   IconButton(
@@ -151,21 +220,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         color: AppColors.textSecondary,
                       ),
                     ),
-                  if (isRoom && conv.id != ChatService.meshRoomId)
-                    IconButton(
-                      tooltip: 'Leave room',
-                      onPressed: () =>
-                          _confirmLeave(context, conv.id, conv.title),
-                      constraints: const BoxConstraints.tightFor(
-                        width: AppSizes.minTapTarget,
-                        height: AppSizes.minTapTarget,
-                      ),
-                      icon: Icon(
-                        AppIcons.leave,
-                        size: AppSizes.icon,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
                   if (peer != null)
                     IconButton(
                       tooltip: 'Contact details',
@@ -182,6 +236,19 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         color: AppColors.textSecondary,
                       ),
                     ),
+                  IconButton(
+                    tooltip: 'Chat options',
+                    onPressed: () => _options(conv.id),
+                    constraints: const BoxConstraints.tightFor(
+                      width: AppSizes.minTapTarget,
+                      height: AppSizes.minTapTarget,
+                    ),
+                    icon: Icon(
+                      AppIcons.more,
+                      size: AppSizes.icon,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -228,6 +295,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       ),
                     )
                   : ListView.separated(
+                      controller: _scroll,
                       reverse: true,
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSizes.pagePadding - 4,
@@ -238,7 +306,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       itemBuilder: (context, i) {
                         final m = messages[i];
                         final canAct = m.status != DeliveryStatus.failed;
-                        return MessageBubble(
+                        final bubble = MessageBubble(
                           key: ValueKey(m.msgId),
                           message: m,
                           status: m.status,
@@ -262,14 +330,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           onReply: canAct
                               ? () => setState(() => _replyTo = m)
                               : null,
-                          onLongPress: canAct
+                          onLongPress: selected == null
                               ? (rect) => _openActions(conv.id, m, rect)
                               : null,
                         );
+                        return _row(m, bubble, selected);
                       },
                     ),
             ),
-            Composer(
+            if (selected == null)
+              Composer(
               enabled: link.state == LinkState.connected,
               replyingTo: _replyTo,
               onCancelReply: () => setState(() => _replyTo = null),
@@ -329,7 +399,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
       anchor: rect,
       outgoing: m.outgoing,
       current: m.reactions[_store.me.userId],
-      canReact: connected,
+      canReact: connected && m.status != DeliveryStatus.failed,
+      canReply: m.status != DeliveryStatus.failed,
     );
     if (!mounted) return;
     switch (action) {
@@ -341,44 +412,144 @@ class _ThreadScreenState extends State<ThreadScreen> {
       case CopyAction():
         await Clipboard.setData(ClipboardData(text: m.text));
         if (mounted) _toast(context, 'Copied');
+      case DeleteAction():
+        await _delete(convId, [m]);
+      case SelectAction():
+        setState(() => _selected = {m.msgId});
       case null:
         break;
     }
   }
 
-  Future<void> _confirmLeave(
-    BuildContext context,
-    String id,
-    String name,
-  ) async {
-    final service = context.read<ChatService>();
+  Future<void> _options(String convId) async {
     final nav = Navigator.of(context);
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        backgroundColor: AppColors.surfaceRaised,
-        title: Text('Leave $name?'),
-        content: const Text(
-          'This deletes the room\'s messages from this phone and forgets its key. '
-          'You can join again with the password.',
+    if (await showChatOptions(context, convId)) nav.maybePop();
+  }
+
+  /// Deletes from this phone only, after asking.
+  Future<void> _delete(String convId, List<ChatMessage> messages) async {
+    if (messages.isEmpty) return;
+    final service = context.read<ChatService>();
+    final one = messages.length == 1;
+    if (one) {
+      final why = service.cantDelete(messages.single);
+      if (why != null) {
+        _toast(context, why);
+        return;
+      }
+    }
+    final yes = await askYesNo(
+      context,
+      title: one ? 'Delete this message?' : 'Delete ${messages.length} messages?',
+      body: 'Only from this phone. Others still have ${one ? 'it' : 'them'}.',
+      yes: 'Delete',
+      danger: true,
+    );
+    if (!yes || !mounted) return;
+    AppHaptics.selection();
+    final n = service.deleteForMe(convId, messages);
+    setState(() {
+      _selected = null;
+      if (messages.contains(_replyTo)) _replyTo = null;
+    });
+    if (n < messages.length) {
+      _toast(context, 'Kept ${messages.length - n} that are still active');
+    }
+  }
+
+  void _toggleSelected(int msgId) {
+    final s = _selected;
+    if (s == null) return;
+    AppHaptics.selection();
+    setState(() => s.contains(msgId) ? s.remove(msgId) : s.add(msgId));
+  }
+
+  Widget _selectionBar(
+    BuildContext context,
+    Conversation conv,
+    Set<int> selected,
+  ) => Padding(
+    padding: const EdgeInsets.all(4),
+    child: Row(
+      children: [
+        IconButton(
+          tooltip: 'Cancel',
+          onPressed: () => setState(() => _selected = null),
+          constraints: const BoxConstraints.tightFor(
+            width: AppSizes.minTapTarget,
+            height: AppSizes.minTapTarget,
+          ),
+          icon: Icon(
+            AppIcons.close,
+            size: AppSizes.icon,
+            color: AppColors.textPrimary,
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(d).pop(false),
-            child: const Text('Stay'),
+        Expanded(
+          child: Text(
+            '${selected.length} selected',
+            style: Theme.of(context).textTheme.titleLarge,
           ),
-          TextButton(
-            onPressed: () => Navigator.of(d).pop(true),
-            child: const Text(
-              'Leave',
-              style: TextStyle(color: AppColors.error),
+        ),
+        IconButton(
+          tooltip: 'Delete selected',
+          onPressed: selected.isEmpty
+              ? null
+              : () => _delete(
+                  conv.id,
+                  conv.messages
+                      .where((m) => selected.contains(m.msgId))
+                      .toList(),
+                ),
+          constraints: const BoxConstraints.tightFor(
+            width: AppSizes.minTapTarget,
+            height: AppSizes.minTapTarget,
+          ),
+          icon: Icon(
+            AppIcons.delete,
+            size: AppSizes.icon,
+            color: selected.isEmpty ? AppColors.outline : AppColors.error,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  /// A bubble with its highlight and, while selecting, its tick.
+  Widget _row(ChatMessage m, Widget bubble, Set<int>? selected) {
+    final marked = AnimatedContainer(
+      key: m.msgId == _target ? _targetKey : null,
+      duration: AppMotion.adaptive(context),
+      decoration: BoxDecoration(
+        color: m.msgId == _highlighted
+            ? AppColors.highlight
+            : AppColors.transparent,
+        borderRadius: BorderRadius.circular(AppSizes.radius),
+      ),
+      child: bubble,
+    );
+    if (selected == null) return marked;
+    final on = selected.contains(m.msgId);
+    return Semantics(
+      button: true,
+      selected: on,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _toggleSelected(m.msgId),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: AppSizes.minTapTarget,
+              child: Icon(
+                on ? AppIcons.selected : AppIcons.unselected,
+                size: AppSizes.icon,
+                color: on ? AppColors.accent : AppColors.textSecondary,
+              ),
             ),
-          ),
-        ],
+            Expanded(child: IgnorePointer(child: marked)),
+          ],
+        ),
       ),
     );
-    if (leave != true) return;
-    nav.pop();
-    await service.leaveRoom(id);
   }
 }

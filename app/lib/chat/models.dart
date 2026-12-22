@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -29,9 +30,23 @@ class Peer {
     this.rssi,
     this.verified = false,
     this.keyChangedFrom,
+    this.alias,
+    this.blocked = false,
   });
   final int userId;
+
+  /// The name they chose (from their ANNOUNCE). Security checks use this one.
   String nickname;
+
+  /// Your own name for them, only on this phone (DECISIONS #89).
+  String? alias;
+
+  /// You blocked them: their messages are hidden here (DECISIONS #89).
+  bool blocked;
+
+  /// What the app calls them everywhere: your name for them, else theirs.
+  String get displayName => alias ?? nickname;
+
   int nodeId;
   final Uint8List publicKey;
   DateTime lastSeen;
@@ -54,7 +69,32 @@ class Peer {
     rssi: rssi,
     verified: verified,
     keyChangedFrom: keyChangedFrom,
+    alias: alias,
+    blocked: blocked,
   );
+
+  /// Everything newer than the first schema, as JSON (null = nothing set).
+  String? encodeExtra() => _encodeExtra({
+    if (alias != null) 'al': alias,
+    if (blocked) 'bl': true,
+  });
+
+  void applyExtra(String? s) {
+    final j = _decodeExtra(s);
+    alias = j['al'] as String?;
+    blocked = j['bl'] == true;
+  }
+}
+
+String? _encodeExtra(Map<String, Object?> j) => j.isEmpty ? null : jsonEncode(j);
+
+Map<String, Object?> _decodeExtra(String? s) {
+  if (s == null || s.isEmpty) return const {};
+  try {
+    return (jsonDecode(s) as Map).cast<String, Object?>();
+  } catch (_) {
+    return const {}; // unreadable: treat as not set
+  }
 }
 
 class ChatMessage {
@@ -80,7 +120,9 @@ class ChatMessage {
   final bool outgoing;
   final DateTime at;
   final int senderUserId;
-  final String senderName;
+
+  /// Changes when you rename them (DECISIONS #89).
+  String senderName;
   DeliveryStatus status;
   final int? rssi;
 
@@ -419,6 +461,29 @@ class Conversation {
   final List<ChatMessage> messages = [];
   int unread = 0;
 
+  /// Place in the pinned grid at the top of Chats, or null (DECISIONS #89).
+  int? pinOrder;
+  bool get pinned => pinOrder != null;
+
+  /// No alerts until then; [mutedForever] = until turned back on.
+  DateTime? mutedUntil;
+  static final mutedForever = DateTime.utc(9999);
+  static const muteStep = Duration(hours: 1);
+  bool isMuted(DateTime now) => mutedUntil?.isAfter(now) ?? false;
+
+  /// Everything newer than the first schema, as JSON (null = nothing set).
+  String? encodeExtra() => _encodeExtra({
+    if (pinOrder != null) 'pin': pinOrder,
+    if (mutedUntil != null) 'mu': mutedUntil!.millisecondsSinceEpoch,
+  });
+
+  void applyExtra(String? s) {
+    final j = _decodeExtra(s);
+    pinOrder = j['pin'] as int?;
+    final mu = j['mu'] as int?;
+    mutedUntil = mu == null ? null : DateTime.fromMillisecondsSinceEpoch(mu);
+  }
+
   /// Rooms the user joined explicitly stay listed even when empty.
   /// #mesh is joined automatically and is only listed once it has messages.
   bool joined;
@@ -437,8 +502,42 @@ class Conversation {
           )
         : Conversation.direct(id: id, title: title, peerUserId: peerUserId!);
     c.unread = unread;
+    c.applyExtra(encodeExtra());
     return c;
   }
 
   ChatMessage? get last => messages.isEmpty ? null : messages.last;
+}
+
+/// A folder of chats (DECISIONS #89): just a named list of conversation ids,
+/// so deleting one never touches the chats. A chat can be in several.
+class ChatFolder {
+  ChatFolder({required this.id, required this.name, Set<String>? chats})
+    : chats = chats ?? {};
+  final String id;
+  String name;
+  final Set<String> chats;
+
+  static const settingKey = 'folders';
+  static const maxNameLength = 24;
+
+  static String encodeAll(List<ChatFolder> all) => jsonEncode([
+    for (final f in all) {'i': f.id, 'n': f.name, 'c': f.chats.toList()},
+  ]);
+
+  static List<ChatFolder> decodeAll(String? s) {
+    if (s == null || s.isEmpty) return [];
+    try {
+      return [
+        for (final e in (jsonDecode(s) as List).cast<Map<String, Object?>>())
+          ChatFolder(
+            id: e['i'] as String,
+            name: e['n'] as String,
+            chats: (e['c'] as List).cast<String>().toSet(),
+          ),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
 }

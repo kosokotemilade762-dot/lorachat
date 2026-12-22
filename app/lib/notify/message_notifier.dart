@@ -51,7 +51,7 @@ class MessageNotifier with WidgetsBindingObserver {
     required this.service,
     required this.sink,
     DateTime Function()? now,
-  }) {
+  }) : _now = now ?? DateTime.now {
     urgent = UrgentAlerts(
       now: now,
       isOpened: _urgentOpened,
@@ -73,6 +73,7 @@ class MessageNotifier with WidgetsBindingObserver {
   final ChatStore store;
   final ChatService service;
   final NotificationSink sink;
+  final DateTime Function() _now;
 
   /// Settings (AppSettings writes these).
   bool enabled = true;
@@ -142,11 +143,17 @@ class MessageNotifier with WidgetsBindingObserver {
   bool shouldNotify(String conversationId) {
     if (!enabled) return false;
     if (conversationId == ChatService.meshRoomId && !meshEnabled) return false;
+    if (isMuted(conversationId)) return false;
     if (_foreground && store.openConversationId == conversationId) {
       return false;
     }
     return true;
   }
+
+  /// A muted chat makes no sound at all, urgent messages included. SOS
+  /// doesn't go through here (DECISIONS #89).
+  bool isMuted(String conversationId) =>
+      store.conversation(conversationId)?.isMuted(_now()) ?? false;
 
   MessageAlert? _incomingAlert(ChatEvent e) {
     final m = e.message;
@@ -175,7 +182,7 @@ class MessageNotifier with WidgetsBindingObserver {
     if (m == null || c == null || r == null || !shouldNotify(c.id)) {
       return null;
     }
-    final who = store.peer(e.byUserId ?? 0)?.nickname ?? 'Someone';
+    final who = store.peer(e.byUserId ?? 0)?.displayName ?? 'Someone';
     return MessageAlert(
       id: notificationId(c.id),
       conversationId: c.id,
@@ -242,7 +249,7 @@ class MessageNotifier with WidgetsBindingObserver {
     final m = e.message;
     final c = store.conversation(e.conversationId);
     if (m == null || c == null || !m.urgent || !enabled) return false;
-    if (c.id == ChatService.meshRoomId) return false;
+    if (c.id == ChatService.meshRoomId || isMuted(c.id)) return false;
     if (_foreground && store.openConversationId == c.id) return false;
     _urgentAlerts[c.id] = MessageAlert(
       id: urgentNotificationId(c.id),

@@ -44,6 +44,23 @@ abstract final class AppIcons {
   static IconData get notification => PhosphorLight.bell;
   static IconData get hide => PhosphorLight.eyeSlash;
 
+  // Inbox tools (DECISIONS #89)
+  static IconData get search => PhosphorLight.magnifyingGlass;
+  static IconData get pin => PhosphorLight.pushPin;
+  static IconData get unpin => PhosphorLight.pushPinSlash;
+  static IconData get folder => PhosphorLight.folder;
+  static IconData get newFolder => PhosphorLight.folderPlus;
+  static IconData get mute => PhosphorLight.bellSlash;
+  static IconData get block => PhosphorLight.prohibit;
+  static IconData get more => PhosphorLight.dotsThree;
+  static IconData get select => PhosphorLight.checkCircle;
+  static IconData get unselected => PhosphorLight.circle;
+
+  /// Always Fill: a ticked item must read as solid.
+  static IconData get selected => PhosphorFill.checkCircle;
+  static IconData get moveUp => PhosphorLight.caretUp;
+  static IconData get dragHandle => PhosphorLight.dotsSixVertical;
+
   // Thumbnails (DECISIONS #67)
   static IconData get image => PhosphorLight.image;
   static IconData get imageIncomplete => PhosphorLight.imageBroken;

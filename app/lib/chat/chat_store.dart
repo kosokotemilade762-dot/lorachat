@@ -117,6 +117,11 @@ class ChatStore extends ChangeNotifier {
       }
       _conversations[c.id] = c;
     }
+    for (final p in _peers.values) {
+      if (p.alias != null) _applyName(p);
+    }
+    _folders = ChatFolder.decodeAll(data.settings[ChatFolder.settingKey]);
+    _deleted.addAll(data.deleted);
     for (final v in (data.settings[_kSosAcked] ?? '').split(',')) {
       final id = int.tryParse(v);
       if (id != null) _ackedSos.add(id);
@@ -134,14 +139,225 @@ class ChatStore extends ChangeNotifier {
   List<Conversation> get activeConversations {
     final list =
         _conversations.values
-            .where((c) => c.messages.isNotEmpty || c.joined)
+            .where((c) => c.messages.isNotEmpty || c.joined || c.pinned)
+            .where((c) => !isBlocked(c.peerUserId))
             .toList()
           ..sort((a, b) => _lastActivity(b).compareTo(_lastActivity(a)));
     return list;
   }
 
-  static DateTime _lastActivity(Conversation c) =>
-      c.last?.at ?? DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastActivity(Conversation c) =>
+      lastVisible(c)?.at ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+  // ------------------------------------------- inbox tools (DECISIONS #89)
+
+  /// Chats pinned to the top of the inbox, in your order.
+  List<Conversation> get pinnedConversations =>
+      activeConversations.where((c) => c.pinned).toList()
+        ..sort((a, b) => a.pinOrder!.compareTo(b.pinOrder!));
+
+  static const maxPinnedChats = 9;
+
+  /// Pins or unpins a chat. False when all [maxPinnedChats] places are taken.
+  bool setPinned(String conversationId, bool pinned) {
+    final c = _conversations[conversationId];
+    if (c == null || c.pinned == pinned) return true;
+    if (pinned) {
+      final all = _conversations.values.where((x) => x.pinned);
+      if (all.length >= maxPinnedChats) return false;
+      c.pinOrder = all.fold<int>(-1, (m, x) => x.pinOrder! > m ? x.pinOrder! : m) + 1;
+    } else {
+      c.pinOrder = null;
+    }
+    _saveConversation(c);
+    return true;
+  }
+
+  /// Puts [conversationId] where [beforeId] is now (dragging in the grid).
+  void movePin(String conversationId, String beforeId) {
+    final list = pinnedConversations;
+    final from = list.indexWhere((c) => c.id == conversationId);
+    final to = list.indexWhere((c) => c.id == beforeId);
+    if (from < 0 || to < 0 || from == to) return;
+    list.insert(to, list.removeAt(from));
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].pinOrder == i) continue;
+      list[i].pinOrder = i;
+      _persist(() => repo.upsertConversation(list[i]));
+    }
+    notifyListeners();
+  }
+
+  /// Mutes a chat until [until] ([Conversation.mutedForever] = until you turn
+  /// it back on); null unmutes.
+  void setMuted(String conversationId, DateTime? until) {
+    final c = _conversations[conversationId];
+    if (c == null) return;
+    c.mutedUntil = until;
+    _saveConversation(c);
+  }
+
+  void _saveConversation(Conversation c) {
+    _persist(() => repo.upsertConversation(c));
+    notifyListeners();
+  }
+
+  List<ChatFolder> _folders = [];
+  List<ChatFolder> get folders => List.unmodifiable(_folders);
+
+  ChatFolder? folder(String? id) {
+    for (final f in _folders) {
+      if (f.id == id) return f;
+    }
+    return null;
+  }
+
+  ChatFolder addFolder(String name) {
+    final f = ChatFolder(
+      id: '${DateTime.now().microsecondsSinceEpoch}-${_folders.length}',
+      name: name.trim(),
+    );
+    _folders.add(f);
+    _saveFolders();
+    return f;
+  }
+
+  void renameFolder(String id, String name) {
+    folder(id)?.name = name.trim();
+    _saveFolders();
+  }
+
+  /// Deletes the folder only; its chats stay.
+  void deleteFolder(String id) {
+    _folders.removeWhere((f) => f.id == id);
+    _saveFolders();
+  }
+
+  /// Moves a folder one place to the left (its tab, and up in the list).
+  void moveFolderUp(String id) {
+    final i = _folders.indexWhere((f) => f.id == id);
+    if (i <= 0) return;
+    _folders.insert(i - 1, _folders.removeAt(i));
+    _saveFolders();
+  }
+
+  void setInFolder(String folderId, String conversationId, bool inFolder) {
+    final f = folder(folderId);
+    if (f == null) return;
+    if (inFolder) {
+      f.chats.add(conversationId);
+    } else {
+      f.chats.remove(conversationId);
+    }
+    _saveFolders();
+  }
+
+  void _saveFolders() {
+    final v = ChatFolder.encodeAll(_folders);
+    _persist(() => repo.setSetting(ChatFolder.settingKey, v));
+    notifyListeners();
+  }
+
+  /// Your own name for someone, only on this phone; null or empty removes it.
+  void setAlias(int userId, String? alias) {
+    final p = _peers[userId];
+    if (p == null) return;
+    final a = alias?.trim() ?? '';
+    p.alias = a.isEmpty || a == p.nickname ? null : a;
+    _applyName(p);
+    _persist(() => repo.upsertPeer(p));
+    notifyListeners();
+  }
+
+  /// Shows [Peer.displayName] on their DM and on messages already here.
+  void _applyName(Peer p) {
+    final dm = _conversations['dm:${p.userId}'];
+    if (dm != null && dm.title != p.displayName) {
+      dm.title = p.displayName;
+      _persist(() => repo.upsertConversation(dm));
+    }
+    for (final c in _conversations.values) {
+      for (final m in c.messages) {
+        if (!m.outgoing && m.senderUserId == p.userId) {
+          m.senderName = p.displayName;
+        }
+      }
+    }
+  }
+
+  bool isBlocked(int? userId) => _peers[userId]?.blocked ?? false;
+  List<Peer> get blockedPeers => peers.where((p) => p.blocked).toList();
+
+  void setBlocked(int userId, bool blocked) {
+    final p = _peers[userId];
+    if (p == null) return;
+    p.blocked = blocked;
+    if (blocked) markRead('dm:$userId');
+    _persist(() => repo.upsertPeer(p));
+    notifyListeners();
+  }
+
+  /// False for messages from people you blocked. An SOS always shows: it
+  /// could be real.
+  bool isVisible(ChatMessage m) =>
+      m.outgoing ||
+      m.location?.kind == LocationKind.sos ||
+      !isBlocked(m.senderUserId);
+
+  /// What a chat shows (all of [Conversation.messages] except blocked people).
+  List<ChatMessage> visibleMessages(Conversation c) =>
+      c.messages.where(isVisible).toList();
+
+  ChatMessage? lastVisible(Conversation c) {
+    for (final m in c.messages.reversed) {
+      if (isVisible(m)) return m;
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------ delete for me only
+
+  /// Late copies of a deleted message (a retry, a relay, the board's inbox,
+  /// which keeps frames 1 h) are ignored this long.
+  static const rememberDeletedFor = Duration(hours: 24);
+  final Map<String, DateTime> _deleted = {};
+
+  static String _deletedKey(String conv, int sender, int msgId) =>
+      '$conv|$sender|$msgId';
+
+  bool isDeleted(String conversationId, int senderUserId, int msgId) =>
+      _deleted.containsKey(_deletedKey(conversationId, senderUserId, msgId));
+
+  /// Deletes messages from this phone only. [now] stamps the reminder that
+  /// keeps late copies away.
+  void deleteForMe(
+    String conversationId,
+    Iterable<ChatMessage> gone,
+    DateTime now,
+  ) {
+    final c = _conversations[conversationId];
+    if (c == null) return;
+    for (final m in gone.toList()) {
+      if (!c.messages.remove(m)) continue;
+      _persist(() => repo.deleteMessage(c.id, m));
+      if (m.outgoing) continue;
+      final key = _deletedKey(c.id, m.senderUserId, m.msgId);
+      _deleted[key] = now;
+      _persist(() => repo.addDeleted(key, now));
+    }
+    final incoming = c.messages.where((m) => !m.outgoing).length;
+    if (c.unread > incoming) {
+      c.unread = incoming;
+      _persist(() => repo.upsertConversation(c));
+    }
+    notifyListeners();
+  }
+
+  void forgetOldDeletions(DateTime now) {
+    final cutoff = now.subtract(rememberDeletedFor);
+    _deleted.removeWhere((_, at) => at.isBefore(cutoff));
+    _persist(() => repo.forgetDeletedBefore(cutoff));
+  }
 
   Conversation? conversation(String id) => _conversations[id];
   Iterable<Conversation> get allConversations => _conversations.values;
@@ -182,6 +398,11 @@ class ChatStore extends ChangeNotifier {
   void removeConversation(String id) {
     if (_conversations.remove(id) == null) return;
     _persist(() => repo.deleteConversation(id));
+    var inFolder = false;
+    for (final f in _folders) {
+      inFolder = f.chats.remove(id) || inFolder;
+    }
+    if (inFolder) _saveFolders();
     notifyListeners();
   }
 
@@ -191,7 +412,7 @@ class ChatStore extends ChangeNotifier {
     if (existing != null) return existing;
     final c = Conversation.direct(
       id: id,
-      title: p.nickname,
+      title: p.displayName,
       peerUserId: p.userId,
     );
     _conversations[id] = c;
@@ -224,8 +445,8 @@ class ChatStore extends ChangeNotifier {
         ..rssi = p.rssi ?? existing.rssi;
       saved = existing;
       final dm = _conversations['dm:${p.userId}'];
-      if (dm != null && dm.title != p.nickname) {
-        dm.title = p.nickname;
+      if (dm != null && dm.title != existing.displayName) {
+        dm.title = existing.displayName;
         _persist(() => repo.upsertConversation(dm));
       }
     }
@@ -420,13 +641,14 @@ class ChatStore extends ChangeNotifier {
       for (final m in c.messages) {
         final l = m.location;
         if (m.outgoing || l == null || l.point == null) continue;
+        if (!isVisible(m)) continue;
         final prev = best[m.senderUserId];
         if (prev != null && !l.updatedAt.isAfter(prev.location.updatedAt)) {
           continue;
         }
         best[m.senderUserId] = PersonLocation(
           userId: m.senderUserId,
-          name: _peers[m.senderUserId]?.nickname ?? m.senderName,
+          name: _peers[m.senderUserId]?.displayName ?? m.senderName,
           conversationId: c.id,
           message: m,
         );
@@ -447,7 +669,7 @@ class ChatStore extends ChangeNotifier {
         out.add(
           PersonLocation(
             userId: m.senderUserId,
-            name: _peers[m.senderUserId]?.nickname ?? m.senderName,
+            name: _peers[m.senderUserId]?.displayName ?? m.senderName,
             conversationId: c.id,
             message: m,
           ),
