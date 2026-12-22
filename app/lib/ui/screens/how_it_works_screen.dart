@@ -69,10 +69,54 @@ class HowItWorksScreen extends StatelessWidget {
       ],
     ),
     (
+      AppIcons.search,
+      'Tidy your inbox',
+      [
+        'Press and hold a chat to pin it to the top, mute it, put it in a '
+            'folder or change its style. Search at the top finds people, rooms '
+            'and message text.',
+        'In someone\'s profile you can give them your own name for them, or '
+            'block them. Only you see that. An SOS from a blocked person still '
+            'shows, because it could be real.',
+        'Press and hold a message to delete it. That is only on your phone: '
+            'others keep their copy.',
+      ],
+    ),
+    (
+      AppIcons.profile,
+      'Profiles',
+      [
+        'Settings → My profile: build an avatar, choose a picture and write a '
+            'bio. Only people who scanned your QR code get them, so scan each '
+            'other when you meet.',
+        'Tap a name or picture to see someone\'s profile and all the photos '
+            'you sent each other.',
+        'If a photo of your code gets around, use Reset my QR code under My '
+            'code.',
+      ],
+    ),
+    (
+      AppIcons.party,
+      'Effects, pins, polls and timers',
+      [
+        'Press and hold Send to add an effect, like slam, confetti or hidden '
+            'until tapped.',
+        'Press and hold a message and tap Pin: everyone in the chat sees it at '
+            'the top. In #mesh a pin is only for you.',
+        'In a group chat, the bar chart button sends a poll. It counts the '
+            'votes your phone has heard, so two phones can differ a little '
+            'until the poll is closed.',
+        'Chat options → Disappearing messages: new messages go away some time '
+            'after each person reads them. People can still take screenshots.',
+        'Everyone in a chat needs this version of the app. Older versions '
+            'don\'t show messages with an effect or timer, pins or polls.',
+      ],
+    ),
+    (
       AppIcons.warning,
       'Urgent messages',
       [
-        'Press and hold the Send button to send a message as urgent. It gets '
+        'Press and hold the Send button and tap Urgent. The message gets '
             'an amber border and an "Urgent" tag.',
         'Their phone rings and vibrates, shows it on the lock screen, and '
             'repeats every 30 seconds until they open the chat (for up to '
@@ -101,7 +145,14 @@ class HowItWorksScreen extends StatelessWidget {
             'or live until you stop it. A live-location icon in the top bar shows while '
             'you are sharing live. See friends on the map and use Find for a '
             'compass arrow and distance to them.',
-        'Hold SOS for 3 seconds to alert everyone nearby.',
+        'Hold SOS on the map for 3 seconds to alert everyone nearby. It goes '
+            'out at once; then you can say what kind of help you need.',
+        'For help from your friends only: open the group chat, Chat options, '
+            'SOS to this group. You see who has seen it.',
+        'An SOS covers the whole screen and buzzes until "I see it" is tapped, '
+            'also in muted chats. Android 14 and newer may ask you to allow '
+            'that in Settings → Notifications. An iPhone can\'t be covered '
+            'while it is locked: it gets repeated notifications instead.',
         'The map works offline for areas you save with the download button. '
             'That download is the only time LoRaChat uses the internet.',
       ],
@@ -114,6 +165,16 @@ class HowItWorksScreen extends StatelessWidget {
             'rate, transmit power, and how much the board has sent.',
         'Lower transmit power saves battery but reaches less far. Every board '
             'must use the same air rate to hear each other.',
+      ],
+    ),
+    (
+      AppIcons.download,
+      'Home Screen widgets',
+      [
+        'Android: Settings → Home Screen widgets. Choose unread messages, '
+            'board status, pinned chats or an SOS shortcut.',
+        'Widgets show what the app last knew, with the time. They show names '
+            'and counts, and message text only if you turn that on.',
       ],
     ),
     (

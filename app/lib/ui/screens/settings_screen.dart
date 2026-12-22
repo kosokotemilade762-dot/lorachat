@@ -26,7 +26,7 @@ import 'tutorial_screen.dart';
 import 'my_code_screen.dart';
 import 'my_profile_screen.dart';
 
-const appVersion = '0.5.0';
+const appVersion = '0.6.0';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});

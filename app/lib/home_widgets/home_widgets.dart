@@ -104,6 +104,7 @@ class HomeWidgets {
         'detail': connected
             ? [
                 if (battery != null) '$battery% battery',
+                _signal[rssiLevel(link.lastRssi, link.lastHeardAt, now)],
                 '$near nearby',
               ].join(' · ')
             : 'Tap to connect',
@@ -130,6 +131,15 @@ class HomeWidgets {
         m.timer == DisappearTimer.off;
     return showText ? '${c.title}: ${m.text}' : '${c.title} · ${c.unread} new';
   }
+
+  /// In words, by signal bars: a number would change with every packet.
+  static const _signal = [
+    'nothing heard',
+    'weak signal',
+    'fair signal',
+    'good signal',
+    'strong signal',
+  ];
 
   static String _letter(String title) {
     final t = title.replaceFirst('#', '');

@@ -35,6 +35,13 @@ DECISIONS #84-#86. iOS uses libwebp from Swift Package Manager (#84).
 `feature/image-enhancer`, waiting for the owner's phone test.** DECISIONS #87. ESRGAN TFLite
 model is downloaded by CI (`tools/fetch_sr_model.sh`), not committed.
 
+**Big update (21 features in 6 phases): built 2026-12-22 on branch `feature/big-update`,
+waiting for the owner's phone test** (`docs/PHASE_BIG_UPDATE.md`). DECISIONS #88-#94. Includes
+`feature/image-enhancer`. Inbox tools, light mode + glass, chat styles, effects, pins, polls,
+disappearing messages, SOS types + private group SOS, profiles, Android widgets. An iPhone test
+widget is on `ios-widget-test`. Everyone in a chat needs this version. Do not merge `phase-7`,
+`phase-4` or `phase-r1-rak3172-driver`: they conflict.
+
 Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 1. Phase 2, App UI 1, Phase 5, Phase 6, Phase 6b (all done).
 2. Phase 3 (software done; the 3-board relay test in `docs/PHASE3.md` is still worth running).
@@ -130,7 +137,8 @@ Apple account is needed.
 ```
 docs/                      PLAN.md, DECISIONS.md, PHASE0.md, PHASE3.md, PHASE4.md, UI_GUIDELINES.md,
                            PHASE_IMAGES.md + BENCH_IMAGES.md (thumbnails, air rates),
-                           PHASE_RAK.md (RAK3172 boards + competitor fixes)
+                           PHASE_RAK.md (RAK3172 boards + competitor fixes),
+                           PHASE_BIG_UPDATE.md (21 features, phone test)
 protocol/                  PROTOCOL.md, vectors.json (Phase 2)
 firmware/lorachat_fw/      main sketch + radio drivers (radio_rak3172 default, radio_e220 with -DLORACHAT_E220)
                            + NimBLE phone link + battery (GPIO3, board v2) + serial console incl.
@@ -156,6 +164,8 @@ app/                       Flutter app
   lib/scan/                QR decoder (pure Dart zxing2; camera frames, no ML Kit)
   lib/media/               thumbnails: ImageShrinker (WebP via Android channel), chunks, ImageTransfers
                            + ImageEnhancer (ESRGAN TFLite / classic fallback), ThumbnailEnhancements
+  lib/profile/             AvatarCode (4 bytes), ProfileService (yours + other people's, QR code)
+  lib/home_widgets/        snapshot for the Android widgets (HomeWidgets.kt)
   lib/ui/                  screens + widgets (Map, Find, SOS screens are Phase 6c) (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, test.yml

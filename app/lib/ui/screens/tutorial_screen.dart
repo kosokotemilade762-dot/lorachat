@@ -117,12 +117,25 @@ class TutorialScreen extends StatefulWidget {
       ],
     ),
     TutorialPage(
+      icon: AppIcons.profile,
+      title: 'You and your friends',
+      lines: [
+        'Settings → My profile: build an avatar, pick a picture and write a '
+            'short bio.',
+        'When you meet a friend, scan each other\'s QR code (People tab). '
+            'Then you both know it is really them, and only then do you get '
+            'each other\'s picture and bio.',
+        'Press and hold a chat or a message to see what you can do with it.',
+      ],
+    ),
+    TutorialPage(
       icon: AppIcons.warning,
       title: 'Urgent, SOS and Find',
       lines: [
-        'Hold the Send button to send a message as urgent. Their phone rings '
-            'and repeats every 30 seconds until they open it.',
-        'Hold SOS for 3 seconds to alert everyone nearby in #mesh.',
+        'Hold the Send button for effects, or to send as urgent. Urgent rings '
+            'their phone every 30 seconds until they open it.',
+        'Hold SOS on the map for 3 seconds to alert everyone nearby. A group '
+            'chat has its own SOS, only for its members.',
         'Share your location with a chat, see friends on the map, and use '
             'Find for a compass arrow that points to them.',
       ],

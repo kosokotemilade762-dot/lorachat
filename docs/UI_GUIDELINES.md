@@ -9,7 +9,7 @@ LoRaChat is an off-grid messenger used at **concerts**. The phone talks to an ES
 Design for the venue:
 - **Dark, loud, crowded.** Users can't hear the phone, and they glance at it with one hand while getting bumped.
 - **Sound is useless.** Motion and haptics are the primary feedback channels, not decoration.
-- **Dark theme is the default.** High contrast, minimum 48dp tap targets, large readable text.
+- **Dark theme is the default**, light mode is a choice (DECISIONS #90). High contrast in both, minimum 48dp tap targets, large readable text.
 - **Connection status is always visible** (board connected, LoRa signal/RSSI, board battery) in a compact top status bar.
 
 Platform: **Flutter, Android first.** Cross-platform code, but test and tune on Android.
@@ -42,7 +42,7 @@ Do not add other UI/animation/icon packages without asking.
 
 All styling lives in `lib/theme/`. **Never hardcode** colors, durations, curves, haptics, or icons inside screens or widgets. Import from these files.
 
-- `app_colors.dart` — dark theme palette first; semantic names (`surface`, `bubbleOutgoing`, `bubbleIncoming`, `success`, `error`, `warning`, `signalStrong/Medium/Weak`).
+- `app_colors.dart` — `AppPalette.dark` and `.light`; semantic names. Getters follow the palette in use, so never put one in a `const` or a field. Text needs 4.5:1 on its surface in both (`test/ui/theme_test.dart`). Names (`surface`, `bubbleOutgoing`, `bubbleIncoming`, `success`, `error`, `warning`, `signalStrong/Medium/Weak`).
 - `app_motion.dart` — named durations (`fast` ~150ms, `normal` ~250ms, `slow` ~400ms), curves, and spring descriptions (`springSnappy`, `springBouncy`).
 - `app_haptics.dart` — a static `AppHaptics` class with one method per event (see Haptics table). Screens call `AppHaptics.delivered()`, never `Vibration.vibrate(...)` directly.
 - `app_icons.dart` — every icon the app uses, as named getters. Screens never reference `PhosphorIcons` or `Icons` directly.
@@ -71,6 +71,15 @@ Each outgoing message bubble moves through these states:
 - **Navigation:** conversation list → thread uses `OpenContainer` or `SharedAxisTransition` (horizontal). No default instant route swaps.
 - **Tab bar:** selected icon switches light → fill with a small spring scale bounce (~1.0 → 1.15 → 1.0).
 - **Incoming message:** bubble slides up and fades in from the bottom.
+
+### Message effects (DECISIONS #91)
+`message_effects.dart` holds them all. An effect plays once, has a Replay button and a haptic. Shapes move and fade; **never flash more than 3 times per second**. With reduced motion, a bubble fades and a full-screen effect is one soft tint.
+
+### Glass (DECISIONS #90)
+Bars, menus and sheets use `GlassSurface` / `showGlassSheet`. Nothing else does: no glass on bubbles, list rows or anything with much text. "Reduce glass" and low-end phones get a solid surface.
+
+### Pictures of people (DECISIONS #93)
+Always `PersonAvatar` (people) or `ConversationAvatar` (chats), never an icon. Avatars are drawn in `avatar_art.dart`: original shapes only.
 
 ### Accessibility
 If `MediaQuery.of(context).disableAnimations` is true, replace springs, shakes, and ripples with simple short fades. State changes must still be clear without motion (color + icon change).
