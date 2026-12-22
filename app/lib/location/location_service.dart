@@ -429,12 +429,16 @@ class LocationService extends ChangeNotifier {
   void _retryWhenConnected() {
     if (_listening) return;
     _listening = true;
-    var was = service.link.state;
+    // Sending needs the board's node id, which comes just after connecting.
+    bool ready() =>
+        service.link.state == LinkState.connected &&
+        service.link.nodeInfo != null;
+    var was = ready();
     void onLink() {
-      final s = service.link.state;
-      if (s == was) return;
-      was = s;
-      if (s != LinkState.connected) return;
+      final now = ready();
+      if (now == was) return;
+      was = now;
+      if (!now) return;
       _running.where((r) => r.lastError != null).toList().forEach(_sendSos);
     }
 

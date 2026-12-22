@@ -61,7 +61,10 @@ class _BubbleEffectState extends State<BubbleEffect>
   @override
   void didUpdateWidget(BubbleEffect old) {
     super.didUpdateWidget(old);
-    if (widget.replay != old.replay) _start();
+    if (widget.replay == old.replay) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _start();
+    });
   }
 
   void _start() {

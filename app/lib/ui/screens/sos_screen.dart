@@ -267,19 +267,22 @@ class _SosScreenState extends State<SosScreen> {
                     icon: Icon(AppIcons.chats(), size: AppSizes.icon),
                     label: Text('See replies in ${room ?? '#mesh'}'),
                   ),
-                  const SizedBox(height: AppSizes.gapLarge),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.success,
-                      foregroundColor: AppColors.textOnAccent,
-                      minimumSize: const Size.fromHeight(
-                        AppSizes.minTapTarget + 8,
-                      ),
-                    ),
-                    onPressed: _safe,
-                    child: const Text("I'm safe: cancel SOS"),
-                  ),
                 ],
+              ),
+            ),
+            // Always in reach, whatever the list is scrolled to.
+            Padding(
+              padding: const EdgeInsets.all(AppSizes.pagePadding),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  foregroundColor: AppColors.textOnAccent,
+                  minimumSize: const Size.fromHeight(
+                    AppSizes.minTapTarget + 8,
+                  ),
+                ),
+                onPressed: _safe,
+                child: const Text("I'm safe: cancel SOS"),
               ),
             ),
           ],

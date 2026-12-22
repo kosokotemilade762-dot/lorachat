@@ -205,24 +205,28 @@ void main() {
       'burn this',
       timer: DisappearTimer.fiveMinutes,
     );
+    final burn = c.room.messages.singleWhere((m) => m.text == 'burn this');
     c.fake.elapse(const Duration(minutes: 30));
-    expect(c.room.messages.last.text, 'burn this', reason: 'not read yet');
+    expect(c.room.messages, contains(burn), reason: 'not read yet');
 
     // The chat is open, but the phone is in a pocket: still unread.
     store
       ..foreground = false
       ..openConversationId = crew;
     c.fake.elapse(const Duration(minutes: 10));
-    expect(c.room.messages.last.readAt, isNull);
+    expect(burn.readAt, isNull);
 
     store
       ..foreground = true
       ..markRead(crew, c.h.link.now());
     c.fake.elapse(const Duration(minutes: 4));
-    expect(c.room.messages.last.text, 'burn this');
+    expect(c.room.messages, contains(burn));
     c.fake.elapse(const Duration(minutes: 1, seconds: 6));
-    expect(c.room.messages.where((m) => m.text == 'burn this'), isEmpty);
-    expect(c.h.events.last.kind, ChatEventKind.expired);
+    expect(c.room.messages, isNot(contains(burn)));
+    expect(
+      c.h.events.where((e) => e.kind == ChatEventKind.expired),
+      hasLength(1),
+    );
   });
 
   crewTest('the setting is shared, noted once, and the newest wins', (c) {
