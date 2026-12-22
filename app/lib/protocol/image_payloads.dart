@@ -34,6 +34,10 @@ const int imageHashLength = 8;
 const int imageReqMacLength = 8;
 const int imageMimeWebp = 1;
 
+/// A profile picture (PROTOCOL.md §3.6.3): never shown in the chat.
+const int imageMimeProfile = 2;
+bool _knownMime(int m) => m == imageMimeWebp || m == imageMimeProfile;
+
 /// Fixed part of the offer plaintext, before chunk 0.
 const int imageOfferHeaderLength = 32;
 
@@ -126,7 +130,7 @@ class ImageOfferInner {
     if (b.length != imageOfferHeaderLength + chunk0Len) {
       _bad('img chunk 0 length');
     }
-    if (b[29] != imageMimeWebp) _bad('img mime ${b[29]}');
+    if (!_knownMime(b[29])) _bad('img mime ${b[29]}');
     if (b[30] == 0 || b[31] == 0) _bad('img dimensions');
     return ImageOfferInner(
       sender: readU32(b, 0),
@@ -148,7 +152,7 @@ class ImageOfferInner {
     if (size < 1 || size > maxImageBytes) _bad('img size $size');
     final chunk0Len = size < imageChunk0Bytes ? size : imageChunk0Bytes;
     if (chunk0.length != chunk0Len) _bad('chunk 0 must be $chunk0Len bytes');
-    if (mime != imageMimeWebp) _bad('mime $mime');
+    if (!_knownMime(mime)) _bad('mime $mime');
     if (width < 1 || width > 255 || height < 1 || height > 255) {
       _bad('dimensions must be 1..255');
     }

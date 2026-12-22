@@ -143,6 +143,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         AppHaptics.failed();
       case ChatEventKind.firstSuccess:
         _celebrate();
+      case ChatEventKind.sosSeen:
+      case ChatEventKind.expired:
+        break;
     }
   }
 

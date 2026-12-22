@@ -179,7 +179,8 @@ but a typed body. Byte 8 is the body kind:
 | `0xFA` | `LOCATION` | see §3.6.2 | A shared position: a one-off pin or a live-sharing update (Phase 6c). |
 | `0xFB` | `SOS` | see §3.6.2 | "I need help", with position if known. Only sent in #mesh (Phase 6c). |
 | `0xFC` | `URGENT` | text (1–140 B UTF-8) | A message the receiver's phone alerts loudly and repeats until it's opened (fix 10, DECISIONS #79). |
-| `0xFD`–`0xFF` | reserved | — | Invalid (ignored). |
+| `0xFD` | `EXTENDED` | `sub` (1) + body, see §3.6.3 | Effects, disappearing timers, pins, polls, group SOS, profiles (DECISIONS #91). |
+| `0xFE`–`0xFF` | reserved | — | Invalid (ignored). |
 
 - `ref_msg_id` is the `msg_id` of the frame that carried the referenced message. msg_ids are
   random 32-bit values, so a reference is looked up within one conversation only.
@@ -265,6 +266,68 @@ largest SOS is 2 + 12 + 119 + 16 = 149 bytes (162-byte frame). Both fit in 187.
 
 Older apps treat `0xFA`/`0xFB` as reserved (invalid) and ignore them, as §3.6.1 intended.
 
+#### 3.6.3 EXTENDED bodies (DECISIONS #91)
+
+Only three kinds were left, so one of them opens a second byte. `sub` follows `0xFD`; the
+offsets below start after `sub` (byte 10 of the inner plaintext). Apps ignore a `sub` they don't
+know, and apps from before this section ignore all of them, so **everyone in a group should
+update**. Boards see nothing new.
+
+| `sub` | Name | Body | Where |
+|---|---|---|---|
+| 1 | `RICH_TEXT` | `style` (1) + text (1–140 B UTF-8) | rooms, DMs |
+| 2 | `RICH_REPLY` | `style` (1) + `ref_msg_id` (4) + text (1–140 B UTF-8) | rooms, DMs |
+| 3 | `PIN` | `ref_msg_id` (4) + `on` (1: 0 or 1) | private rooms, DMs |
+| 4 | `TIMER_SET` | `timer` (1) | private rooms, DMs |
+| 5 | `POLL` | `n` (1: 2–4), then the question and `n` choices, each `len` (1) + UTF-8 | private rooms |
+| 6 | `VOTE` | `poll_msg_id` (4) + `choice` (1: 0–3) | private rooms |
+| 7 | `POLL_CLOSE` | `poll_msg_id` (4) + `counts` (4 × 1; unused choices 0) | private rooms |
+| 8 | `GROUP_SOS` | `sos_id` (4) + `lat_e7` (4) + `lon_e7` (4) + `accuracy` (1) + `state` (1) + `type` (1) + note (0–100 B UTF-8) | private rooms |
+| 9 | `SOS_SEEN` | `to_user` (4) + `sos_id` (4) | private rooms |
+| 10 | `PROFILE_REQ` | `code` (8) + `have_version` (2) + `want_pic` (1: 0 or 1) | DMs |
+| 11 | `PROFILE` | `version` (2, not 0) + `avatar` (4) + `pic` (1) + bio (0–80 B UTF-8) | DMs |
+
+Every length is exact unless a text ends the body; anything else is invalid.
+
+**`style`** packs two values, so a 140-byte reply still fits a DM (8 + 1 + 1 + 1 + 4 + 140 = 155
+bytes of plaintext, a 200-byte frame):
+- high 4 bits = **effect**: 0 none, 1 slam, 2 loud, 3 gentle, 4 hidden until tapped, 5 confetti,
+  6 fireworks, 7 lasers, 15 urgent (as `0xFC`); others are shown as none;
+- low 4 bits = **timer**: 0 off, 1 = 5 min, 2 = 1 h, 3 = 8 h, 4 = 24 h, 5 = 7 days; 6–15 invalid.
+
+`style` 0 is invalid: such a message uses the plain formats (§3.6, `REPLY`), which older apps
+can read. RICH_TEXT and RICH_REPLY are ACKed and retried like any text (§5.8, §5.11). In #mesh,
+receivers show effects 5–7 as none.
+
+**Disappearing messages.** Each message carries its own timer, so it works even if someone missed
+the `TIMER_SET`. It counts down on each phone separately: from when it's **read** there, and on
+the sender's phone from when it was sent. The newest `TIMER_SET` (by `sent_at`) is the chat's
+setting. Thumbnails and polls have no timer field and use the receiver's setting for the chat.
+
+**Pins, votes, timer, poll, close:** when two disagree, the newer `sent_at` wins. In rooms these
+frames are sent a **second time, byte for byte, 20 s later**, like room locations (§3.6.2); in DMs
+they are ACKed. At most 3 pins show (the newest). Only the poll's sender can close it; `counts` is
+what the sender's phone counted. Question 1–60 B, choices 1–20 B: the largest poll is 156 bytes of
+plaintext, one full frame.
+
+**GROUP_SOS** is an SOS only one room can read. Position, accuracy and `state` are as in §3.6.2.
+`type`: 0 none, 1 medical, 2 lost, 3 unsafe, 4 other (others = none). `sos_id` is random and stays
+the same for every repeat (every 60 s, new `msg_id`, TTL 4). Cancelled twice, 15 s apart. A member
+who taps "I see it" sends `SOS_SEEN` after a random 1–8 s, repeated like a pin.
+
+The **public** SOS (`0xFB`) has no type field, and adding one would make older apps drop a real
+SOS. The type goes at the start of the note instead, as text: `[Medical] `, `[Lost] `, `[Unsafe] `
+or `[Other] `. Newer apps show it as an icon.
+
+**Profiles** (avatar, bio, picture) only go to people who scanned your QR code (§5.7). The scanner
+sends `PROFILE_REQ` with the code from the QR; a wrong code gets no answer. The answer is
+`PROFILE`, unless `have_version` is already the current one. `pic` is 0 for no picture, otherwise a
+number that changes with the picture; a receiver without that picture asks again with `want_pic` =
+1 and gets an `IMG_OFFER` with `mime` 2, whose chunks it requests at once. After a change, the owner
+sends the new `PROFILE` to people who have the code when they're next heard, at most once an hour
+each. A receiver ignores a `PROFILE` or `mime` 2 offer from someone whose code it never scanned.
+`avatar` = character, color, face, accessory, one byte each (values past the app's list wrap).
+
 ### 3.9 ROOM_ACK (DECISIONS #76)
 
 Tells a room message's sender that someone in the room got it. Broadcast, so the other members'
@@ -335,14 +398,14 @@ Offer plaintext (**32 + chunk 0** bytes):
 | 18 | 2 | `size` | 1 … 3072 |
 | 20 | 1 | `chunks` | must equal the formula in §3.8.1 |
 | 21 | 8 | `hash8` | |
-| 29 | 1 | `mime` | 1 = WebP. Others reserved (invalid). |
+| 29 | 1 | `mime` | 1 = WebP thumbnail in the chat; 2 = WebP profile picture (§3.6.3), never shown in the chat. Others reserved (invalid). |
 | 30 | 1 | `width` | pixels, 1 … 255 |
 | 31 | 1 | `height` | pixels, 1 … 255 |
 | 32 | 1 … 123 | chunk 0 | exactly min(`size`, 123) bytes |
 
 Invalid if: the payload is shorter than 65 bytes (4 + 12 + 16 + 33); the plaintext is shorter
 than 33 bytes; `size` is 0 or > 3072; `chunks` doesn't match `size`; chunk 0 has the wrong
-length; `mime` ≠ 1; `width` or `height` is 0.
+length; `mime` not 1 or 2; `width` or `height` is 0.
 
 The offer is a DM in every other way: the receiver answers with an ordinary `DM_ACK` (§3.4) for
 the offer's `msg_id`, and the sender retries it like a DM (§5.8: same `msg_id`, fresh nonce;
@@ -621,7 +684,15 @@ lorachat:v1:<base64url(X25519 public key), 43 characters, no '=' padding>
 ```
 
 That's 55 characters in total. A scanner accepts the code only if it has this prefix and decodes
-to exactly 32 bytes. Leading and trailing whitespace is ignored. The scanned key is accepted
+to exactly 32 bytes. Apps now show **version 2**, which adds a random 8-byte **profile code**
+(§3.6.3), and still accept version 1 (it verifies, but gives no profile):
+
+```
+lorachat:v2:<base64url(X25519 public key), 43 characters>:<base64url(profile code), 11 characters>
+```
+
+"Reset my QR code" makes a new profile code, so old photos of the QR stop working for profiles.
+ Leading and trailing whitespace is ignored. The scanned key is accepted
 as verified only if it's **byte-for-byte equal** to the key in that person's ANNOUNCE. If nobody
 with that key has been heard yet, the app saves the key and marks the person verified when their
 first ANNOUNCE with that exact key arrives (DECISIONS #88).

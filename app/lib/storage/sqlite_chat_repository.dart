@@ -303,7 +303,9 @@ class SqliteChatRepository implements ChatRepository {
     );
   }
 
-  static ChatMessage _message(Map<String, Object?> r) => ChatMessage(
+  static ChatMessage _message(Map<String, Object?> r) {
+    final x = ChatMessage.decodeExtra(r['extra'] as String?);
+    return ChatMessage(
     msgId: r['msg_id'] as int,
     text: r['text'] as String,
     outgoing: r['outgoing'] == 1,
@@ -321,7 +323,14 @@ class SqliteChatRepository implements ChatRepository {
         : DateTime.fromMillisecondsSinceEpoch(r['sent_at_ms'] as int),
     heardBy: (r['heard_by'] as int?) ?? 0,
     urgent: r['urgent'] == 1,
+    effect: x.effect,
+    effectSeen: x.effectSeen,
+    timer: x.timer,
+    readAt: x.readAt,
+    poll: x.poll,
+    notice: x.notice,
   );
+  }
 
   /// A thumbnail from its stored offer (null when missing or unreadable).
   /// Without the bytes it comes back as "tap to load".
@@ -397,6 +406,7 @@ class SqliteChatRepository implements ChatRepository {
         'sent_at_ms': m.sentAt?.millisecondsSinceEpoch,
         'heard_by': m.heardBy,
         'urgent': m.urgent ? 1 : 0,
+        'extra': m.encodeExtra(),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override

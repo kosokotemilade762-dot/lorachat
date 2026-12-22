@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../geo/geo.dart';
+import '../protocol/payloads.dart' show DisappearTimer, MessageEffect;
 
 /// Outgoing message lifecycle (UI_GUIDELINES.md §1, PLAN.md §8).
 /// Room messages end at [transmitted]; only DMs reach [delivered] (DECISIONS #18).
@@ -32,6 +33,14 @@ class Peer {
     this.keyChangedFrom,
     this.alias,
     this.blocked = false,
+    this.avatar,
+    this.bio = '',
+    this.pic = 0,
+    this.profileVersion = 0,
+    this.profileCode,
+    this.scannedMe = false,
+    this.sentVersion = 0,
+    this.sentAt,
   });
   final int userId;
 
@@ -43,6 +52,26 @@ class Peer {
 
   /// You blocked them: their messages are hidden here (DECISIONS #89).
   bool blocked;
+
+  // Their profile (PROTOCOL.md §3.6.3), only after you scanned their QR.
+  int? avatar;
+  String bio;
+
+  /// The number of their picture, 0 = none. The bytes are the blob `pic:<id>`.
+  int pic;
+
+  /// 0 = no profile received yet.
+  int profileVersion;
+
+  /// The profile code from their QR (base64url), or null: never scanned.
+  String? profileCode;
+
+  /// They asked for your profile with your code: they get your updates.
+  bool scannedMe;
+
+  /// Your profile version they have, and when you sent it.
+  int sentVersion;
+  DateTime? sentAt;
 
   /// What the app calls them everywhere: your name for them, else theirs.
   String get displayName => alias ?? nickname;
@@ -71,18 +100,43 @@ class Peer {
     keyChangedFrom: keyChangedFrom,
     alias: alias,
     blocked: blocked,
+    avatar: avatar,
+    bio: bio,
+    pic: pic,
+    profileVersion: profileVersion,
+    profileCode: profileCode,
+    scannedMe: scannedMe,
+    sentVersion: sentVersion,
+    sentAt: sentAt,
   );
 
   /// Everything newer than the first schema, as JSON (null = nothing set).
   String? encodeExtra() => _encodeExtra({
     if (alias != null) 'al': alias,
     if (blocked) 'bl': true,
+    if (avatar != null) 'av': avatar,
+    if (bio.isNotEmpty) 'bio': bio,
+    if (pic != 0) 'pic': pic,
+    if (profileVersion != 0) 'pv': profileVersion,
+    if (profileCode != null) 'pc': profileCode,
+    if (scannedMe) 'sm': true,
+    if (sentVersion != 0) 'sv': sentVersion,
+    if (sentAt != null) 'sa': sentAt!.millisecondsSinceEpoch,
   });
 
   void applyExtra(String? s) {
     final j = _decodeExtra(s);
     alias = j['al'] as String?;
     blocked = j['bl'] == true;
+    avatar = j['av'] as int?;
+    bio = j['bio'] as String? ?? '';
+    pic = j['pic'] as int? ?? 0;
+    profileVersion = j['pv'] as int? ?? 0;
+    profileCode = j['pc'] as String?;
+    scannedMe = j['sm'] == true;
+    sentVersion = j['sv'] as int? ?? 0;
+    final sa = j['sa'] as int?;
+    sentAt = sa == null ? null : DateTime.fromMillisecondsSinceEpoch(sa);
   }
 }
 
@@ -114,6 +168,12 @@ class ChatMessage {
     this.sentAt,
     this.heardBy = 0,
     this.urgent = false,
+    this.effect = MessageEffect.none,
+    this.effectSeen = false,
+    this.timer = DisappearTimer.off,
+    this.readAt,
+    this.poll,
+    this.notice = false,
   }) : reactions = reactions ?? {};
   final int msgId;
   final String text;
@@ -151,6 +211,72 @@ class ChatMessage {
   /// Sent as URGENT (PROTOCOL.md §3.6.1, fix 10).
   final bool urgent;
 
+  /// How it's shown (PROTOCOL.md §3.6.3).
+  final MessageEffect effect;
+
+  /// The effect has played, or a hidden message was tapped open.
+  bool effectSeen;
+
+  /// Disappears this long after [readAt] (off = stays).
+  final DisappearTimer timer;
+
+  /// When it was read on this phone (your own: when you sent it).
+  DateTime? readAt;
+
+  /// When it goes away, or null: no timer, or not read yet.
+  DateTime? get expiresAt => timer == DisappearTimer.off || readAt == null
+      ? null
+      : readAt!.add(timer.duration);
+
+  /// A poll (PROTOCOL.md §3.6.3), updated in place as votes arrive.
+  final PollState? poll;
+
+  /// A small line in the chat ("Ada turned on disappearing messages"), not a
+  /// message anyone sent.
+  final bool notice;
+
+  /// A hidden message nobody tapped yet on this phone.
+  bool get concealed =>
+      effect == MessageEffect.hidden && !effectSeen && !outgoing;
+
+  /// The text for lists, notifications and quotes: a hidden message stays
+  /// hidden there too.
+  String get preview => concealed ? hiddenPreview : text;
+  static const hiddenPreview = 'Hidden message · tap to see';
+
+  /// Everything newer than the first schema, as JSON (null = nothing set).
+  String? encodeExtra() => _encodeExtra({
+    if (effect != MessageEffect.none) 'fx': effect.code,
+    if (effectSeen) 'fs': true,
+    if (timer != DisappearTimer.off) 'dt': timer.index,
+    if (readAt != null && timer != DisappearTimer.off)
+      'ra': readAt!.millisecondsSinceEpoch,
+    if (poll != null) 'po': poll!.toJson(),
+    if (notice) 'no': true,
+  });
+
+  /// The fields in [encodeExtra]'s JSON, for the database.
+  static ({
+    MessageEffect effect,
+    bool effectSeen,
+    DisappearTimer timer,
+    DateTime? readAt,
+    PollState? poll,
+    bool notice,
+  })
+  decodeExtra(String? s) {
+    final j = _decodeExtra(s);
+    final ra = j['ra'] as int?;
+    return (
+      effect: MessageEffect.of(j['fx'] as int? ?? 0),
+      effectSeen: j['fs'] == true,
+      timer: DisappearTimer.of(j['dt'] as int? ?? 0),
+      readAt: ra == null ? null : DateTime.fromMillisecondsSinceEpoch(ra),
+      poll: PollState.fromJson(j['po']),
+      notice: j['no'] == true,
+    );
+  }
+
   /// How long an incoming message took to arrive, or null if unknown.
   /// A sender clock ahead of ours counts as no delay.
   Duration? get delay {
@@ -180,7 +306,105 @@ class ChatMessage {
     sentAt: sentAt,
     heardBy: heardBy,
     urgent: urgent,
+    effect: effect,
+    effectSeen: effectSeen,
+    timer: timer,
+    readAt: readAt,
+    poll: poll?.copy(),
+    notice: notice,
   );
+}
+
+/// A poll in a group chat and the votes this phone has heard.
+class PollState {
+  PollState({
+    required this.question,
+    required this.choices,
+    Map<int, (int, int)>? votes,
+    this.finalCounts,
+  }) : votes = votes ?? {};
+  final String question;
+  final List<String> choices;
+
+  /// user id -> (choice, sent_at). The newest vote of each person counts.
+  final Map<int, (int, int)> votes;
+
+  /// Set once its sender closed it: the result their phone counted.
+  List<int>? finalCounts;
+  bool get closed => finalCounts != null;
+
+  static const previewPrefix = '📊';
+
+  List<int> votersOf(int choice) => [
+    for (final e in votes.entries)
+      if (e.value.$1 == choice) e.key,
+  ];
+
+  List<int> get counts =>
+      finalCounts ??
+      [for (var i = 0; i < choices.length; i++) votersOf(i).length];
+
+  PollState copy() => PollState(
+    question: question,
+    choices: choices,
+    votes: Map.of(votes),
+    finalCounts: finalCounts == null ? null : List.of(finalCounts!),
+  );
+
+  Map<String, Object?> toJson() => {
+    'q': question,
+    'c': choices,
+    if (votes.isNotEmpty)
+      'v': [
+        for (final e in votes.entries) [e.key, e.value.$1, e.value.$2],
+      ],
+    if (finalCounts != null) 'f': finalCounts,
+  };
+
+  static PollState? fromJson(Object? o) {
+    if (o is! Map) return null;
+    return PollState(
+      question: o['q'] as String,
+      choices: (o['c'] as List).cast<String>(),
+      votes: {
+        for (final v in (o['v'] as List? ?? const []).cast<List<Object?>>())
+          v[0]! as int: (v[1]! as int, v[2]! as int),
+      },
+      finalCounts: (o['f'] as List?)?.cast<int>(),
+    );
+  }
+}
+
+/// The kind of emergency (DECISIONS #92). In a public SOS it travels as text at
+/// the start of the note, so older apps still show the SOS.
+enum SosType {
+  none(''),
+  medical('Medical'),
+  lost('Lost'),
+  unsafe('Unsafe'),
+  other('Other');
+
+  const SosType(this.label);
+  final String label;
+
+  static SosType of(int code) =>
+      code >= 0 && code < values.length ? values[code] : none;
+
+  /// "[Medical] twisted ankle".
+  static String tag(SosType t, String note) =>
+      t == none ? note : '[${t.label}] $note'.trimRight();
+
+  /// Splits a tagged note back into its type and the note itself.
+  static (SosType, String) parse(String note) {
+    for (final t in values.skip(1)) {
+      final p = '[${t.label}]';
+      if (note.startsWith(p)) return (t, note.substring(p.length).trim());
+    }
+    return (none, note);
+  }
+
+  /// Bytes the longest tag takes from the note's 100.
+  static const maxTagBytes = 10;
 }
 
 /// Where a thumbnail bubble is (UI_GUIDELINES: placeholder → progress → image).
@@ -270,7 +494,19 @@ class SharedLocation {
     this.approximate = false,
     this.removed = false,
     this.untilStopped = false,
-  });
+    this.sosId,
+    Set<int>? seenBy,
+  }) : seenBy = seenBy ?? {};
+
+  /// Private SOS in a group chat: its id, the same for every repeat.
+  int? sosId;
+
+  /// Your own private SOS: who tapped "I see it".
+  final Set<int> seenBy;
+
+  /// The SOS type, and the note without its tag.
+  SosType get sosType => SosType.parse(note).$1;
+  String get plainNote => SosType.parse(note).$2;
 
   final LocationKind kind;
 
@@ -347,6 +583,8 @@ class SharedLocation {
     approximate: approximate,
     removed: removed,
     untilStopped: untilStopped,
+    sosId: sosId,
+    seenBy: Set.of(seenBy),
   );
 
   Map<String, Object?> toJson() => {
@@ -362,6 +600,8 @@ class SharedLocation {
     if (approximate) 'ap': true,
     if (removed) 'rm': true,
     if (untilStopped) 'us': true,
+    if (sosId != null) 'si': sosId,
+    if (seenBy.isNotEmpty) 'sb': seenBy.toList(),
   };
 
   static SharedLocation? fromJson(Map<String, Object?> j) {
@@ -384,6 +624,8 @@ class SharedLocation {
       approximate: j['ap'] == true,
       removed: j['rm'] == true,
       untilStopped: j['us'] == true,
+      sosId: j['si'] as int?,
+      seenBy: (j['sb'] as List?)?.cast<int>().toSet(),
     );
   }
 
@@ -471,12 +713,37 @@ class Conversation {
   static const muteStep = Duration(hours: 1);
   bool isMuted(DateTime now) => mutedUntil?.isAfter(now) ?? false;
 
+  /// Disappearing messages: the chat's setting, and the `sent_at` of the
+  /// change that set it (the newest wins).
+  DisappearTimer timer = DisappearTimer.off;
+  int timerSetAt = 0;
+
+  /// Pinned messages, on and off (PROTOCOL.md §3.6.3), by msg_id.
+  final Map<int, MessagePin> pins = {};
+  static const maxPins = 3;
+
+  /// The pins to show, newest first.
+  List<MessagePin> get activePins =>
+      (pins.values.where((p) => p.on).toList()
+            ..sort((a, b) => b.at.compareTo(a.at)))
+          .take(maxPins)
+          .toList();
+
+  /// A picture for a room, picked on this phone (an avatar code), or null.
+  int? avatar;
+
   /// This chat's own look, or null to use the main one (DECISIONS #90).
   ChatStyle? style;
 
   /// Everything newer than the first schema, as JSON (null = nothing set).
   String? encodeExtra() => _encodeExtra({
     if (style != null) 'st': style!.toJson(),
+    if (timerSetAt != 0) 'ti': [timer.index, timerSetAt],
+    if (pins.isNotEmpty)
+      'pm': [
+        for (final p in pins.values) [p.msgId, p.at, p.on ? 1 : 0, p.by],
+      ],
+    if (avatar != null) 'av': avatar,
     if (pinOrder != null) 'pin': pinOrder,
     if (mutedUntil != null) 'mu': mutedUntil!.millisecondsSinceEpoch,
   });
@@ -485,6 +752,17 @@ class Conversation {
     final j = _decodeExtra(s);
     pinOrder = j['pin'] as int?;
     style = ChatStyle.fromJson(j['st']);
+    avatar = j['av'] as int?;
+    final ti = (j['ti'] as List?)?.cast<int>();
+    if (ti != null) {
+      timer = DisappearTimer.of(ti[0]);
+      timerSetAt = ti[1];
+    }
+    pins.clear();
+    for (final p in (j['pm'] as List? ?? const []).cast<List<Object?>>()) {
+      final v = p.cast<int>();
+      pins[v[0]] = MessagePin(msgId: v[0], at: v[1], on: v[2] == 1, by: v[3]);
+    }
     final mu = j['mu'] as int?;
     mutedUntil = mu == null ? null : DateTime.fromMillisecondsSinceEpoch(mu);
   }
@@ -512,6 +790,24 @@ class Conversation {
   }
 
   ChatMessage? get last => messages.isEmpty ? null : messages.last;
+}
+
+/// One message pinned (or unpinned) in a chat; the newest change wins.
+class MessagePin {
+  const MessagePin({
+    required this.msgId,
+    required this.at,
+    required this.on,
+    required this.by,
+  });
+  final int msgId;
+
+  /// `sent_at` of the change (Unix seconds).
+  final int at;
+  final bool on;
+
+  /// Who did it (user id).
+  final int by;
 }
 
 /// A folder of chats (DECISIONS #89): just a named list of conversation ids,

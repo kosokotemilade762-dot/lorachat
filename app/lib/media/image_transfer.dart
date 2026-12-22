@@ -210,6 +210,7 @@ class ImageTransfers {
     required int peerNodeId,
     required int offerMsgId,
     required int sentAt,
+    int mime = imageMimeWebp,
   }) async {
     final keySalt = Uint8List.fromList(
       List.generate(imageKeySaltLength, (_) => _rng.nextInt(256)),
@@ -238,6 +239,7 @@ class ImageTransfers {
       keySalt: keySalt,
       size: thumb.size,
       hash8: imageHash8(thumb.bytes),
+      mime: mime,
       width: thumb.width,
       height: thumb.height,
       chunk0: parts[0],

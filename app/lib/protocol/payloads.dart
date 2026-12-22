@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'crc16.dart';
 
+part 'ext_payloads.dart';
+
 /// Payload layouts, built and parsed by the app only. Spec: protocol/PROTOCOL.md §3.
 /// These are byte layouts only — encryption lives elsewhere (Phase 5/6).
 const int publicKeyLength = 32;
@@ -216,6 +218,7 @@ const int innerKindReaction = 0xF9;
 const int innerKindLocation = 0xFA;
 const int innerKindSos = 0xFB;
 const int innerKindUrgent = 0xFC;
+const int innerKindExt = 0xFD;
 
 /// Reactions 1–6 (PROTOCOL.md §3.6.1); 0 removes your reaction.
 const int maxReaction = 6;
@@ -307,7 +310,25 @@ class InnerPlaintext {
     this.text = '',
     this.replyTo,
     this.urgent = false,
+    this.effect = 0,
+    this.timer = 0,
   }) : reactsTo = null,
+       reaction = null,
+       location = null,
+       sos = null,
+       ext = null;
+
+  /// An EXTENDED body other than rich text (PROTOCOL.md §3.6.3).
+  InnerPlaintext.extended({
+    required this.sender,
+    required this.sentAt,
+    required ExtBody this.ext,
+  }) : text = '',
+       replyTo = null,
+       urgent = false,
+       effect = 0,
+       timer = 0,
+       reactsTo = null,
        reaction = null,
        location = null,
        sos = null;
@@ -320,6 +341,9 @@ class InnerPlaintext {
   }) : text = '',
        replyTo = null,
        urgent = false,
+       effect = 0,
+       timer = 0,
+       ext = null,
        location = null,
        sos = null;
 
@@ -330,6 +354,9 @@ class InnerPlaintext {
   }) : text = '',
        replyTo = null,
        urgent = false,
+       effect = 0,
+       timer = 0,
+       ext = null,
        reactsTo = null,
        reaction = null,
        sos = null;
@@ -343,6 +370,9 @@ class InnerPlaintext {
   }) : text = note,
        replyTo = null,
        urgent = false,
+       effect = 0,
+       timer = 0,
+       ext = null,
        reactsTo = null,
        reaction = null,
        location = null;
@@ -362,6 +392,16 @@ class InnerPlaintext {
 
   /// URGENT (PROTOCOL.md §3.6.1, fix 10): alert loudly until opened.
   final bool urgent;
+
+  /// How it's shown (PROTOCOL.md §3.6.3): 0 none, 1–7 an effect. Urgent is
+  /// [urgent], not an effect here.
+  final int effect;
+
+  /// Disappearing timer code, 0 = off ([DisappearTimer]).
+  final int timer;
+
+  /// Pins, polls, group SOS, profiles... or null.
+  final ExtBody? ext;
 
   /// msg_id of the message reacted to, and the reaction 0–6 (REACTION).
   final int? reactsTo;
@@ -421,6 +461,7 @@ class InnerPlaintext {
         note: _utf8Strict(b.sublist(sosHeaderLength)),
       );
     }
+    if (kind == innerKindExt) return _decodeExt(b, sender, sentAt);
     int? replyTo;
     var textStart = 8;
     final urgent = kind == innerKindUrgent;
@@ -443,6 +484,50 @@ class InnerPlaintext {
       text: _utf8Strict(b.sublist(textStart)),
       replyTo: replyTo,
       urgent: urgent,
+    );
+  }
+
+  /// RICH_TEXT / RICH_REPLY: only when there's an effect or a timer.
+  void _writeRich(BytesBuilder out, List<int> t) {
+    if (t.isEmpty) _bad('rich message without text');
+    if (timer < 0 || timer > DisappearTimer.maxCode) _bad('timer $timer');
+    if (effect < 0 || effect > 15) _bad('effect $effect');
+    if (urgent && replyTo != null) _bad('an urgent message is not a reply');
+    final e = urgent ? MessageEffect.urgentCode : effect;
+    out
+      ..addByte(innerKindExt)
+      ..addByte(replyTo == null ? 1 : 2)
+      ..addByte((e << 4) | timer);
+    if (replyTo != null) writeU32(out, replyTo!);
+    out.add(t);
+  }
+
+  static InnerPlaintext _decodeExt(Uint8List b, int sender, int sentAt) {
+    if (b.length < 10) _bad('extended body without sub-type');
+    final sub = b[9];
+    final body = Uint8List.sublistView(b, 10);
+    if (sub != 1 && sub != 2) {
+      return InnerPlaintext.extended(
+        sender: sender,
+        sentAt: sentAt,
+        ext: ExtBody._decode(sub, body),
+      );
+    }
+    final head = sub == 1 ? 1 : 5;
+    if (body.length <= head) _bad('rich message without text');
+    if (body.length - head > maxTextBytes) _bad('rich text too long');
+    final e = body[0] >> 4;
+    final timer = body[0] & 0x0F;
+    if (body[0] == 0) _bad('style 0: use the plain format');
+    if (timer > DisappearTimer.maxCode) _bad('timer $timer');
+    return InnerPlaintext(
+      sender: sender,
+      sentAt: sentAt,
+      text: _utf8Strict(body.sublist(head)),
+      replyTo: sub == 2 ? readU32(body, 1) : null,
+      urgent: e == MessageEffect.urgentCode,
+      effect: e == MessageEffect.urgentCode ? 0 : e,
+      timer: timer,
     );
   }
 
@@ -487,8 +572,20 @@ class InnerPlaintext {
         ..add(note);
       return out.toBytes();
     }
+    final extBody = ext;
+    if (extBody != null) {
+      out
+        ..addByte(innerKindExt)
+        ..addByte(extBody.sub);
+      extBody._write(out);
+      return out.toBytes();
+    }
     final t = utf8.encode(text);
     if (t.length > maxTextBytes) _bad('text longer than $maxTextBytes bytes');
+    if (effect != 0 || timer != 0) {
+      _writeRich(out, t);
+      return out.toBytes();
+    }
     if (urgent && replyTo != null) _bad('an urgent message is not a reply');
     if (urgent && t.isEmpty) _bad('urgent without text');
     if (replyTo != null) {

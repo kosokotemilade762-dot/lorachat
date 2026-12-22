@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../storage/chat_repository.dart';
 import '../geo/geo.dart';
+import '../protocol/payloads.dart' show DisappearTimer;
 import 'models.dart';
 import 'user_id.dart';
 
@@ -21,6 +22,12 @@ enum ChatEventKind {
 
   /// Someone in range sent an SOS (PROTOCOL.md §3.6.2). Always alerts.
   sos,
+
+  /// You tapped "I see it" on a private SOS: its sender is told.
+  sosSeen,
+
+  /// Disappearing messages went away: their notification goes too.
+  expired,
 }
 
 class ChatEvent {
@@ -57,6 +64,11 @@ class ChatStore extends ChangeNotifier {
   /// (user id -> public key). They become verified when their ANNOUNCE arrives.
   final Map<int, Uint8List> _preVerified = {};
   static const _kPreVerified = 'pre_verified';
+
+  /// Profile codes from those QR codes (kept until the app closes; scanning
+  /// again brings it back).
+  final Map<int, String> _preCodes = {};
+  void addPreCode(int userId, String code) => _preCodes[userId] = code;
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;
   Future<void> _writes = Future.value();
@@ -312,7 +324,7 @@ class ChatStore extends ChangeNotifier {
 
   ChatMessage? lastVisible(Conversation c) {
     for (final m in c.messages.reversed) {
-      if (isVisible(m)) return m;
+      if (isVisible(m) && !m.notice) return m;
     }
     return null;
   }
@@ -484,6 +496,7 @@ class ChatStore extends ChangeNotifier {
     final existing = _peers[p.userId];
     final Peer saved;
     if (existing == null) {
+      p.profileCode ??= _preCodes.remove(p.userId);
       final pre = _preVerified.remove(p.userId);
       if (pre != null) {
         if (listEquals(pre, p.publicKey)) {
@@ -583,6 +596,15 @@ class ChatStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A small line in the chat: no badge, no notification.
+  void addNotice(String conversationId, ChatMessage m) {
+    final c = _conversations[conversationId];
+    if (c == null) return;
+    c.messages.add(m);
+    _persist(() => repo.upsertMessage(c.id, m));
+    notifyListeners();
+  }
+
   void addMessage(
     String conversationId,
     ChatMessage m, {
@@ -592,9 +614,12 @@ class ChatStore extends ChangeNotifier {
     c.messages.add(m);
     _persist(() => repo.upsertMessage(c.id, m));
     if (!m.outgoing) {
-      if (openConversationId != conversationId) {
+      if (!isReading(conversationId)) {
         c.unread++;
         _persist(() => repo.upsertConversation(c));
+      } else if (m.timer != DisappearTimer.off) {
+        m.readAt = m.at;
+        _persist(() => repo.upsertMessage(c.id, m));
       }
       _events.add(ChatEvent(event, conversationId, message: m));
     }
@@ -646,6 +671,7 @@ class ChatStore extends ChangeNotifier {
               : r.untilStopped
           ..updatedAt = loc.updatedAt
           ..note = loc.kind == LocationKind.sos ? loc.note : r.note
+          ..sosId = loc.sosId ?? r.sosId
           ..rssi = loc.rssi ?? r.rssi;
         _persist(() => repo.upsertMessage(conversationId, running));
         notifyListeners();
@@ -750,11 +776,19 @@ class ChatStore extends ChangeNotifier {
 
   /// Your newest SOS bubble in #mesh if it was never cancelled (the app was
   /// closed while it was on).
-  (String, ChatMessage)? get unfinishedOwnSos {
+  (String, ChatMessage)? get unfinishedOwnSos => _unfinishedSos(group: false);
+
+  /// The same for a private SOS in a group chat.
+  (String, ChatMessage)? get unfinishedGroupSos => _unfinishedSos(group: true);
+
+  (String, ChatMessage)? _unfinishedSos({required bool group}) {
     for (final c in _conversations.values) {
       for (final m in c.messages.reversed) {
-        if (!m.outgoing || m.location?.kind != LocationKind.sos) continue;
-        return m.location!.ended ? null : (c.id, m);
+        final l = m.location;
+        if (!m.outgoing || l?.kind != LocationKind.sos) continue;
+        if ((l!.sosId != null) != group) continue;
+        if (l.ended) break; // the newest one here is over
+        return (c.id, m);
       }
     }
     return null;
@@ -784,10 +818,24 @@ class ChatStore extends ChangeNotifier {
     if (_ack(msgId)) notifyListeners();
   }
 
+  /// Tells [ChatEventKind.sosSeen] listeners about a private SOS you saw.
+  void _announceSeen(int msgId) {
+    for (final c in _conversations.values) {
+      for (final m in c.messages.reversed) {
+        if (m.msgId != msgId || m.outgoing || m.location?.sosId == null) {
+          continue;
+        }
+        _events.add(ChatEvent(ChatEventKind.sosSeen, c.id, message: m));
+        return;
+      }
+    }
+  }
+
   bool isSosAcknowledged(int msgId) => _ackedSos.contains(msgId);
 
   bool _ack(int msgId) {
     if (!_ackedSos.add(msgId)) return false;
+    _announceSeen(msgId);
     while (_ackedSos.length > _maxAckedSos) {
       _ackedSos.remove(_ackedSos.first);
     }
@@ -846,12 +894,153 @@ class ChatStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void markRead(String conversationId) {
+  /// False while the app is in the background: nothing counts as read then.
+  bool foreground = true;
+
+  /// The user is looking at this chat right now.
+  bool isReading(String conversationId) =>
+      foreground && openConversationId == conversationId;
+
+  /// The chat was opened: clears the badge, and disappearing messages start
+  /// counting down ([now]).
+  void markRead(String conversationId, [DateTime? now]) {
     final c = _conversations[conversationId];
-    if (c == null || c.unread == 0) return;
-    c.unread = 0;
-    _persist(() => repo.upsertConversation(c));
+    if (c == null) return;
+    var changed = false;
+    for (final m in c.messages) {
+      if (m.timer == DisappearTimer.off || m.readAt != null) continue;
+      m.readAt = now ?? DateTime.now();
+      changed = true;
+      _persist(() => repo.upsertMessage(c.id, m));
+    }
+    if (c.unread != 0) {
+      c.unread = 0;
+      changed = true;
+      _persist(() => repo.upsertConversation(c));
+    }
+    if (changed) notifyListeners();
+  }
+
+  // ------------------------------------------- effects, timers, pins, polls
+
+  /// The effect played, or a hidden message was tapped open.
+  void setEffectSeen(String conversationId, ChatMessage m) {
+    if (m.effectSeen) return;
+    m.effectSeen = true;
+    _persist(() => repo.upsertMessage(conversationId, m));
     notifyListeners();
+  }
+
+  /// True while any message here has a disappearing timer.
+  bool get hasTimedMessages => _conversations.values.any(
+    (c) => c.messages.any((m) => m.timer != DisappearTimer.off),
+  );
+
+  /// Messages whose time is up, by conversation.
+  Map<String, List<ChatMessage>> expiredMessages(DateTime now) => {
+    for (final c in _conversations.values)
+      if (c.messages.where((m) => _expired(m, now)).toList() case final gone
+          when gone.isNotEmpty)
+        c.id: gone,
+  };
+
+  static bool _expired(ChatMessage m, DateTime now) {
+    final e = m.expiresAt;
+    return e != null && !e.isAfter(now);
+  }
+
+  void notifyExpired(String conversationId) =>
+      _events.add(ChatEvent(ChatEventKind.expired, conversationId));
+
+  /// The chat's disappearing setting. False if a newer change is known.
+  bool setTimer(String conversationId, DisappearTimer t, int sentAt) {
+    final c = _conversations[conversationId];
+    if (c == null || sentAt < c.timerSetAt) return false;
+    if (sentAt == c.timerSetAt && t == c.timer) return false; // a repeat
+    final changed = t != c.timer;
+    c
+      ..timer = t
+      ..timerSetAt = sentAt;
+    _saveConversation(c);
+    return changed;
+  }
+
+  void setPin(String conversationId, MessagePin p) {
+    final c = _conversations[conversationId];
+    if (c == null) return;
+    final old = c.pins[p.msgId];
+    if (old != null && (p.at < old.at || (p.at == old.at && p.on == old.on))) {
+      return;
+    }
+    c.pins[p.msgId] = p;
+    // Unpinned ones are only kept to outvote late "pin" frames.
+    if (c.pins.length > 40) {
+      final oldest = c.pins.values.where((x) => !x.on).toList()
+        ..sort((a, b) => a.at.compareTo(b.at));
+      if (oldest.isNotEmpty) c.pins.remove(oldest.first.msgId);
+    }
+    _saveConversation(c);
+  }
+
+  /// Counts a vote. False when the poll isn't on this phone (yet).
+  bool addVote(
+    String conversationId,
+    int pollId,
+    int userId,
+    int choice,
+    int sentAt,
+  ) {
+    final m = findMessage(conversationId, pollId);
+    final p = m?.poll;
+    if (m == null || p == null) return false;
+    if (p.closed || choice >= p.choices.length) return true;
+    final old = p.votes[userId];
+    if (old != null && (sentAt < old.$2 || (sentAt == old.$2 && choice == old.$1))) {
+      return true;
+    }
+    p.votes[userId] = (choice, sentAt);
+    _persist(() => repo.upsertMessage(conversationId, m));
+    notifyListeners();
+    return true;
+  }
+
+  /// Only the poll's sender can close it. False when it isn't here (yet).
+  bool closePoll(String conversationId, int pollId, int by, List<int> counts) {
+    final m = findMessage(conversationId, pollId);
+    final p = m?.poll;
+    if (m == null || p == null) return false;
+    if (p.closed || m.senderUserId != by) return true;
+    p.finalCounts = counts.take(p.choices.length).toList();
+    _persist(() => repo.upsertMessage(conversationId, m));
+    notifyListeners();
+    return true;
+  }
+
+  /// [userId] tapped "I see it" on your private SOS [sosId].
+  void addSosSeen(String conversationId, int sosId, int userId) {
+    final c = _conversations[conversationId];
+    if (c == null) return;
+    for (final m in c.messages.reversed) {
+      final l = m.location;
+      if (!m.outgoing || l?.sosId != sosId) continue;
+      if (!l!.seenBy.add(userId)) return;
+      _persist(() => repo.upsertMessage(conversationId, m));
+      notifyListeners();
+      return;
+    }
+  }
+
+  /// Saves changes someone made to [p] (profile fields).
+  void savePeer(Peer p) {
+    _persist(() => repo.upsertPeer(p));
+    notifyListeners();
+  }
+
+  void setRoomAvatar(String conversationId, int? avatar) {
+    final c = _conversations[conversationId];
+    if (c == null) return;
+    c.avatar = avatar;
+    _saveConversation(c);
   }
 
   /// Returns the (conversation, message) for an outgoing msgId, if any.

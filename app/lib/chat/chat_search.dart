@@ -37,6 +37,7 @@ abstract final class ChatSearch {
     final messages = <(Conversation, ChatMessage)>[];
     for (final c in store.activeConversations) {
       for (final m in store.visibleMessages(c)) {
+        if (m.notice || m.concealed) continue;
         if (has(searchableText(m))) messages.add((c, m));
       }
     }
@@ -52,5 +53,7 @@ abstract final class ChatSearch {
   static String searchableText(ChatMessage m) =>
       m.location?.kind == LocationKind.sos
       ? '${m.text} ${m.location!.note}'
+      : m.poll != null
+      ? '${m.text} ${m.poll!.choices.join(' ')}'
       : m.text;
 }

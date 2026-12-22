@@ -360,6 +360,7 @@ void main() {
               keySalt: unhex(f['key_salt_hex']),
               size: f['size'],
               hash8: unhex(f['hash8_hex']),
+              mime: f['mime'],
               width: f['width'],
               height: f['height'],
               chunk0: unhex(f['chunk0_hex']),
@@ -367,6 +368,75 @@ void main() {
           case 'PING':
             expect(PingPayload.decode(raw).replyTo, f['reply_to']);
             reencoded = PingPayload(replyTo: f['reply_to']).encode();
+          case 'INNER_EXT':
+            final p = InnerPlaintext.decode(raw);
+            expect([p.sender, p.sentAt], [f['sender'], f['sent_at']]);
+            if (f['ext'] == 'rich') {
+              expect(
+                [
+                  p.urgent ? MessageEffect.urgentCode : p.effect,
+                  p.timer,
+                  p.text,
+                  p.replyTo,
+                ],
+                [f['effect'], f['timer'], f['text'], f['reply_to']],
+              );
+              reencoded = InnerPlaintext(
+                sender: f['sender'],
+                sentAt: f['sent_at'],
+                text: f['text'],
+                replyTo: f['reply_to'],
+                urgent: f['effect'] == MessageEffect.urgentCode,
+                effect: f['effect'] == MessageEffect.urgentCode
+                    ? 0
+                    : f['effect'],
+                timer: f['timer'],
+              ).encode();
+              break;
+            }
+            final ExtBody want = switch (f['ext'] as String) {
+              'pin' => PinBody(ref: f['ref'], on: f['on']),
+              'timer' => TimerBody(f['timer']),
+              'poll' => PollBody(
+                question: f['question'],
+                choices: (f['choices'] as List).cast<String>(),
+              ),
+              'vote' => VoteBody(poll: f['poll'], choice: f['choice']),
+              'close' => PollCloseBody(
+                poll: f['poll'],
+                counts: (f['counts'] as List).cast<int>(),
+              ),
+              'group_sos' => GroupSosBody(
+                sosId: f['sos_id'],
+                sos: SosBody(
+                  latE7: f['lat_e7'],
+                  lonE7: f['lon_e7'],
+                  accuracy: f['accuracy'],
+                  active: f['state'] == 1,
+                ),
+                type: f['type'],
+                note: f['note'],
+              ),
+              'seen' => SosSeenBody(toUser: f['to_user'], sosId: f['sos_id']),
+              'profile_req' => ProfileReqBody(
+                code: unhex(f['code_hex']),
+                haveVersion: f['have_version'],
+                wantPic: f['want_pic'],
+              ),
+              'profile' => ProfileBody(
+                version: f['version'],
+                avatar: f['avatar'],
+                pic: f['pic'],
+                bio: f['bio'],
+              ),
+              final x => fail('unknown ext $x'),
+            };
+            expect(p.ext!.toString(), want.toString());
+            reencoded = InnerPlaintext.extended(
+              sender: f['sender'],
+              sentAt: f['sent_at'],
+              ext: want,
+            ).encode();
           case 'INNER' when f['location'] != null || f['sos'] != null:
             final p = InnerPlaintext.decode(raw);
             expect(

@@ -1120,6 +1120,288 @@
           "height": 64,
           "chunk0_hex": "b8f0874a44144de5e2f11f9d37c3ea0ce033687e8a8415eb6c201c04405402696fff0641594f7006912a5b270ad617f5e5b48a533267f27c7c729025d4f26692c0c41dd5df1a9b3b70e2640ec159ef021c535144fc318a529b430b040cb368af7a209d3718d8926b6b6551c6d4475a57d5edf9c249e17f5c2ffb65"
         }
+      },
+      {
+        "name": "img offer inner, profile picture (mime 2)",
+        "frame_type": "IMG_INNER",
+        "hex": "4b0eea0d000000030304e0e5fc1f00569a89012c033f9439d442badebd024040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 3,
+          "img_id": 772,
+          "key_salt_hex": "e0e5fc1f00569a89",
+          "size": 300,
+          "chunks": 3,
+          "hash8_hex": "3f9439d442badebd",
+          "mime": 2,
+          "width": 64,
+          "height": 64,
+          "chunk0_hex": "e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d"
+        }
+      },
+      {
+        "name": "rich text slam",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc566949bc40fd0110534f4c44204f5554",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1766440000,
+          "ext": "rich",
+          "effect": 1,
+          "timer": 0,
+          "text": "SOLD OUT",
+          "reply_to": null
+        }
+      },
+      {
+        "name": "rich text 1 h timer",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000001fd0102676f6e6520736f6f6e",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 1,
+          "ext": "rich",
+          "effect": 0,
+          "timer": 2,
+          "text": "gone soon",
+          "reply_to": null
+        }
+      },
+      {
+        "name": "rich text urgent with timer",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000002fd01f1676174652043206e6f77",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 2,
+          "ext": "rich",
+          "effect": 15,
+          "timer": 1,
+          "text": "gate C now",
+          "reply_to": null
+        }
+      },
+      {
+        "name": "rich reply 140 bytes (largest DM)",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc5600000003fd0275cafef00d7979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 3,
+          "ext": "rich",
+          "effect": 7,
+          "timer": 5,
+          "text": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+          "reply_to": 3405705229
+        }
+      },
+      {
+        "name": "pin on",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc5600000004fd03cafef00d01",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 4,
+          "ext": "pin",
+          "ref": 3405705229,
+          "on": true
+        }
+      },
+      {
+        "name": "pin off",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000005fd030000000100",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 5,
+          "ext": "pin",
+          "ref": 1,
+          "on": false
+        }
+      },
+      {
+        "name": "timer set 7 days",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc5600000006fd0405",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 6,
+          "ext": "timer",
+          "timer": 5
+        }
+      },
+      {
+        "name": "timer off",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000007fd0400",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 7,
+          "ext": "timer",
+          "timer": 0
+        }
+      },
+      {
+        "name": "poll 3 choices",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc5600000008fd05030a57686f206f70656e733f03416461044b6f6669034d6961",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 8,
+          "ext": "poll",
+          "question": "Who opens?",
+          "choices": [
+            "Ada",
+            "Kofi",
+            "Mia"
+          ]
+        }
+      },
+      {
+        "name": "poll largest",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000009fd05043c717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171146161616161616161616161616161616161616161146262626262626262626262626262626262626262146363636363636363636363636363636363636363146464646464646464646464646464646464646464",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 9,
+          "ext": "poll",
+          "question": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "choices": [
+            "aaaaaaaaaaaaaaaaaaaa",
+            "bbbbbbbbbbbbbbbbbbbb",
+            "cccccccccccccccccccc",
+            "dddddddddddddddddddd"
+          ]
+        }
+      },
+      {
+        "name": "vote",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d0000000afd06cafef00d02",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 10,
+          "ext": "vote",
+          "poll": 3405705229,
+          "choice": 2
+        }
+      },
+      {
+        "name": "poll close",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc560000000bfd07cafef00d03000700",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 11,
+          "ext": "close",
+          "poll": 3405705229,
+          "counts": [
+            3,
+            0,
+            7,
+            0
+          ]
+        }
+      },
+      {
+        "name": "group sos with note",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc560000000cfd08123456781849b7f5d3e6aefc0c01017477697374656420616e6b6c6520627920676174652043",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 12,
+          "ext": "group_sos",
+          "sos_id": 305419896,
+          "lat_e7": 407484405,
+          "lon_e7": -739856644,
+          "accuracy": 12,
+          "state": 1,
+          "type": 1,
+          "note": "twisted ankle by gate C"
+        }
+      },
+      {
+        "name": "group sos cancelled, position unknown",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d0000000dfd08000000017fffffff7fffffff000000",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 13,
+          "ext": "group_sos",
+          "sos_id": 1,
+          "lat_e7": null,
+          "lon_e7": null,
+          "accuracy": 0,
+          "state": 0,
+          "type": 0,
+          "note": ""
+        }
+      },
+      {
+        "name": "sos seen",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d0000000efd0986bcbc5612345678",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 14,
+          "ext": "seen",
+          "to_user": 2260515926,
+          "sos_id": 305419896
+        }
+      },
+      {
+        "name": "profile request",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d0000000ffd0a8c4e5ef58536ca96000000",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 15,
+          "ext": "profile_req",
+          "code_hex": "8c4e5ef58536ca96",
+          "have_version": 0,
+          "want_pic": false
+        }
+      },
+      {
+        "name": "profile request, picture",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000010fd0a8c4e5ef58536ca96010201",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 16,
+          "ext": "profile_req",
+          "code_hex": "8c4e5ef58536ca96",
+          "have_version": 258,
+          "want_pic": true
+        }
+      },
+      {
+        "name": "profile",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc5600000011fd0b0004020501030946726f6e7420726f77206f72206e6f7468696e6720e29c8c",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 17,
+          "ext": "profile",
+          "version": 4,
+          "avatar": 33882371,
+          "pic": 9,
+          "bio": "Front row or nothing ✌"
+        }
+      },
+      {
+        "name": "profile empty bio, no picture",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000012fd0bffff0000000000",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 18,
+          "ext": "profile",
+          "version": 65535,
+          "avatar": 0,
+          "pic": 0,
+          "bio": ""
+        }
       }
     ],
     "invalid": [
@@ -1196,9 +1478,9 @@
         "error": "INVALID"
       },
       {
-        "name": "img inner mime 2",
+        "name": "img inner mime 3",
         "frame_type": "IMG_INNER",
-        "hex": "86bcbc560000000100070000000000000000012c033f9439d442badebd024040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
+        "hex": "86bcbc560000000100070000000000000000012c033f9439d442badebd034040e8233675d8ce0053b0bda7a55093d755b8617cd5c431f33a4e37b0c2570d9c6caa41ecaeca7c4eb0217f3e021818a1101d290b6078f41bbb8efe10ccf692fa1f5a2ed43cfb1169f2cda6bd1b58e9be422f4069da1cf75bdff6b28fb1d5c13f0afd9d6f4bed2700eab6793dc2f47fa5f1c3fd1b4bbfcdcc21118a2d",
         "error": "INVALID"
       },
       {
@@ -1322,9 +1604,9 @@
         "error": "INVALID"
       },
       {
-        "name": "inner reserved kind 0xfd",
+        "name": "inner reserved kind 0xfe",
         "frame_type": "INNER",
-        "hex": "0000000000000000fd0000000000",
+        "hex": "0000000000000000fe0000000000",
         "error": "INVALID"
       },
       {
@@ -1421,6 +1703,228 @@
         "name": "inner sos lat out of range",
         "frame_type": "INNER",
         "hex": "0000000000000000fbca5b16ff000000000001",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext without sub",
+        "frame_type": "INNER",
+        "hex": "0000000000000000fd",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext sub 0",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext sub 12",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0c00",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext rich style 0",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd01006869",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext rich timer 6",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd01166869",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext rich no text",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0110",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext rich text 141 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0110787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext rich bad utf8",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0110c3",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext rich reply short ref",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0210000001",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext rich reply no text",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd021000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext pin on 2",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd030000000002",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext pin 4 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0300000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext timer 6",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0406",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext timer 2 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd040101",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext poll 1 choice",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd050101710161",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext poll 5 choices",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0505017101610161016101610161",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext poll empty question",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd05020001610162",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext poll question 61 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd05023d7171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717171717101610162",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext poll choice 21 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd05020171156161616161616161616161616161616161616161610162",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext poll cut short",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0502017101610562",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext poll extra byte",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd050201710161016200",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext poll bad utf8",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd050201c301610162",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext vote choice 4",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd060000000004",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext vote 6 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd06000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext close 7 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0700000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext group sos 14 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd080000000000000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext group sos state 2",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd08000000000000000000000000000200",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext group sos note 101 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd080000000000000000000000000001006e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext group sos half-unknown",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd08000000007fffffff00000000000100",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext group sos lat out of range",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd080000000035a4e90100000000000100",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext seen 7 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0900000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext profile req want 2",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0a0000000000000000000002",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext profile req 10 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0a00000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext profile version 0",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0b00000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext profile 6 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0b000100000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext profile bio 81 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0b00010000000000626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext profile bad utf8",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0b00010000000000c3",
         "error": "INVALID"
       }
     ]

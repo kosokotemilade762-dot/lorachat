@@ -28,6 +28,7 @@ IMG_CHUNK0 = 123      # bytes of the image inside the offer
 IMG_CHUNK = 168       # bytes per IMG_CHUNK frame
 IMG_MAX_IDX = 18
 MIME_WEBP = 1
+MIME_PROFILE = 2  # a profile picture (§3.6.3)
 
 
 def det_bytes(label: str, n: int) -> bytes:
@@ -190,6 +191,121 @@ def inner_sos(sender, sent_at, lat_e7, lon_e7, acc, state, note: str) -> bytes:
             + i32(lat_e7) + i32(lon_e7) + bytes([acc, state]) + n)
 
 
+KIND_EXT = 0xFD
+POLL_Q_MAX, POLL_C_MAX, BIO_MAX = 60, 20, 80
+
+
+def inner_ext(sender, sent_at, sub: int, body: bytes) -> bytes:
+    return (sender.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + bytes([KIND_EXT, sub]) + body)
+
+
+def inner_rich(sender, sent_at, effect, timer, text: str, ref=None) -> bytes:
+    t = text.encode("utf-8")
+    assert 1 <= len(t) <= 140 and (effect or timer) and timer <= 5
+    style = bytes([(effect << 4) | timer])
+    if ref is None:
+        return inner_ext(sender, sent_at, 1, style + t)
+    return inner_ext(sender, sent_at, 2, style + ref.to_bytes(4, "big") + t)
+
+
+def poll_body(question: str, choices) -> bytes:
+    out = bytes([len(choices)])
+    for s, m in [(question, POLL_Q_MAX)] + [(c, POLL_C_MAX) for c in choices]:
+        b = s.encode("utf-8")
+        assert 1 <= len(b) <= m
+        out += bytes([len(b)]) + b
+    return out
+
+
+def group_sos_body(sos_id, lat, lon, acc, state, type_, note: str) -> bytes:
+    n = note.encode("utf-8")
+    assert len(n) <= 100
+    return sos_id.to_bytes(4, "big") + i32(lat) + i32(lon) + bytes([acc, state, type_]) + n
+
+
+def ext_vectors(a: int, b: int):
+    """Valid EXTENDED bodies (PROTOCOL.md §3.6.3)."""
+    def v(name, sender, sent_at, raw, **fields):
+        assert len(raw) <= 155 or fields.get("ext") == "poll", (name, len(raw))
+        assert len(raw) <= 157, (name, len(raw))
+        return {"name": name, "frame_type": "INNER_EXT", "hex": raw.hex(),
+                "fields": {"sender": sender, "sent_at": sent_at, **fields}}
+    code = det_bytes("profile-code", 8)
+    q, cs = "Who opens?", ["Ada", "Kofi", "Mia"]
+    big_q, big_cs = "q" * 60, [c * 20 for c in "abcd"]
+    lat, lon = e7(40.7484405), e7(-73.9856644)
+    return [
+        v("rich text slam", a, 1766440000, inner_rich(a, 1766440000, 1, 0, "SOLD OUT"),
+          ext="rich", effect=1, timer=0, text="SOLD OUT", reply_to=None),
+        v("rich text 1 h timer", b, 1, inner_rich(b, 1, 0, 2, "gone soon"),
+          ext="rich", effect=0, timer=2, text="gone soon", reply_to=None),
+        v("rich text urgent with timer", b, 2, inner_rich(b, 2, 15, 1, "gate C now"),
+          ext="rich", effect=15, timer=1, text="gate C now", reply_to=None),
+        v("rich reply 140 bytes (largest DM)", a, 3, inner_rich(a, 3, 7, 5, "y" * 140, ref=0xCAFEF00D),
+          ext="rich", effect=7, timer=5, text="y" * 140, reply_to=0xCAFEF00D),
+        v("pin on", a, 4, inner_ext(a, 4, 3, bytes.fromhex("CAFEF00D01")), ext="pin", ref=0xCAFEF00D, on=True),
+        v("pin off", b, 5, inner_ext(b, 5, 3, bytes.fromhex("0000000100")), ext="pin", ref=1, on=False),
+        v("timer set 7 days", a, 6, inner_ext(a, 6, 4, b"\x05"), ext="timer", timer=5),
+        v("timer off", b, 7, inner_ext(b, 7, 4, b"\x00"), ext="timer", timer=0),
+        v("poll 3 choices", a, 8, inner_ext(a, 8, 5, poll_body(q, cs)), ext="poll", question=q, choices=cs),
+        v("poll largest", b, 9, inner_ext(b, 9, 5, poll_body(big_q, big_cs)), ext="poll",
+          question=big_q, choices=big_cs),
+        v("vote", b, 10, inner_ext(b, 10, 6, bytes.fromhex("CAFEF00D02")), ext="vote", poll=0xCAFEF00D, choice=2),
+        v("poll close", a, 11, inner_ext(a, 11, 7, bytes.fromhex("CAFEF00D") + bytes([3, 0, 7, 0])),
+          ext="close", poll=0xCAFEF00D, counts=[3, 0, 7, 0]),
+        v("group sos with note", a, 12,
+          inner_ext(a, 12, 8, group_sos_body(0x12345678, lat, lon, 12, 1, 1, "twisted ankle by gate C")),
+          ext="group_sos", sos_id=0x12345678, lat_e7=lat, lon_e7=lon, accuracy=12, state=1, type=1,
+          note="twisted ankle by gate C"),
+        v("group sos cancelled, position unknown", b, 13,
+          inner_ext(b, 13, 8, group_sos_body(1, POS_UNKNOWN, POS_UNKNOWN, 0, 0, 0, "")),
+          ext="group_sos", sos_id=1, lat_e7=None, lon_e7=None, accuracy=0, state=0, type=0, note=""),
+        v("sos seen", b, 14, inner_ext(b, 14, 9, a.to_bytes(4, "big") + bytes.fromhex("12345678")),
+          ext="seen", to_user=a, sos_id=0x12345678),
+        v("profile request", b, 15, inner_ext(b, 15, 10, code + bytes([0, 0, 0])),
+          ext="profile_req", code_hex=code.hex(), have_version=0, want_pic=False),
+        v("profile request, picture", b, 16, inner_ext(b, 16, 10, code + bytes([1, 2, 1])),
+          ext="profile_req", code_hex=code.hex(), have_version=258, want_pic=True),
+        v("profile", a, 17,
+          inner_ext(a, 17, 11, bytes([0, 4, 2, 5, 1, 3, 9]) + "Front row or nothing ✌".encode()),
+          ext="profile", version=4, avatar=0x02050103, pic=9, bio="Front row or nothing ✌"),
+        v("profile empty bio, no picture", b, 18, inner_ext(b, 18, 11, bytes([255, 255, 0, 0, 0, 0, 0])),
+          ext="profile", version=65535, avatar=0, pic=0, bio=""),
+    ]
+
+
+def ext_invalid():
+    def v(name, sub, body: bytes):
+        return {"name": "ext " + name, "frame_type": "INNER", "hex": inner_ext(1, 2, sub, body).hex()}
+    pos = i32(0) + i32(0)
+    return [
+        {"name": "ext without sub", "frame_type": "INNER", "hex": (bytes(8) + bytes([KIND_EXT])).hex()},
+        v("sub 0", 0, b"\x00"), v("sub 12", 12, b"\x00"),
+        v("rich style 0", 1, b"\x00hi"), v("rich timer 6", 1, b"\x16hi"), v("rich no text", 1, b"\x10"),
+        v("rich text 141 bytes", 1, b"\x10" + b"x" * 141), v("rich bad utf8", 1, b"\x10\xc3"),
+        v("rich reply short ref", 2, b"\x10\x00\x00\x01"), v("rich reply no text", 2, b"\x10" + bytes(4)),
+        v("pin on 2", 3, bytes(4) + b"\x02"), v("pin 4 bytes", 3, bytes(4)),
+        v("timer 6", 4, b"\x06"), v("timer 2 bytes", 4, b"\x01\x01"),
+        v("poll 1 choice", 5, b"\x01\x01q\x01a"), v("poll 5 choices", 5, b"\x05\x01q" + b"\x01a" * 5),
+        v("poll empty question", 5, b"\x02\x00\x01a\x01b"),
+        v("poll question 61 bytes", 5, b"\x02\x3d" + b"q" * 61 + b"\x01a\x01b"),
+        v("poll choice 21 bytes", 5, b"\x02\x01q\x15" + b"a" * 21 + b"\x01b"),
+        v("poll cut short", 5, b"\x02\x01q\x01a\x05b"), v("poll extra byte", 5, b"\x02\x01q\x01a\x01b\x00"),
+        v("poll bad utf8", 5, b"\x02\x01\xc3\x01a\x01b"),
+        v("vote choice 4", 6, bytes(4) + b"\x04"), v("vote 6 bytes", 6, bytes(6)),
+        v("close 7 bytes", 7, bytes(7)),
+        v("group sos 14 bytes", 8, bytes(14)), v("group sos state 2", 8, bytes(4) + pos + bytes([0, 2, 0])),
+        v("group sos note 101 bytes", 8, bytes(4) + pos + bytes([0, 1, 0]) + b"n" * 101),
+        v("group sos half-unknown", 8, bytes(4) + i32(POS_UNKNOWN) + i32(0) + bytes([0, 1, 0])),
+        v("group sos lat out of range", 8, bytes(4) + i32(900000001) + i32(0) + bytes([0, 1, 0])),
+        v("seen 7 bytes", 9, bytes(7)),
+        v("profile req want 2", 10, bytes(10) + b"\x02"), v("profile req 10 bytes", 10, bytes(10)),
+        v("profile version 0", 11, bytes(7)), v("profile 6 bytes", 11, b"\x00\x01" + bytes(4)),
+        v("profile bio 81 bytes", 11, b"\x00\x01" + bytes(5) + b"b" * 81),
+        v("profile bad utf8", 11, b"\x00\x01" + bytes(5) + b"\xc3"),
+    ]
+
+
 def inner_reply(sender: int, sent_at: int, ref: int, text: str) -> bytes:
     t = text.encode("utf-8")
     assert len(t) <= 140
@@ -203,13 +319,13 @@ def inner_reaction(sender: int, sent_at: int, ref: int, reaction: int) -> bytes:
             + ref.to_bytes(4, "big") + bytes([reaction]))
 
 
-def img_inner_vector(name, sender, sent_at, img_id, key_salt, image, w, h):
+def img_inner_vector(name, sender, sent_at, img_id, key_salt, image, w, h, mime=MIME_WEBP):
     return {"name": name, "frame_type": "IMG_INNER",
-            "hex": img_offer_inner(sender, sent_at, img_id, key_salt, image, w, h).hex(),
+            "hex": img_offer_inner(sender, sent_at, img_id, key_salt, image, w, h, mime).hex(),
             "fields": {"sender": sender, "sent_at": sent_at, "img_id": img_id,
                        "key_salt_hex": key_salt.hex(), "size": len(image),
                        "chunks": img_chunk_count(len(image)), "hash8_hex": hash8(image).hex(),
-                       "mime": MIME_WEBP, "width": w, "height": h,
+                       "mime": mime, "width": w, "height": h,
                        "chunk0_hex": image[:IMG_CHUNK0].hex()}}
 
 
@@ -346,7 +462,9 @@ def payload_vectors():
                          det_bytes("key-salt-2", 8), det_bytes("image-123", 123), 255, 255),
         img_inner_vector("img offer inner, 3072-byte image (19 chunks)", uid_a, 2, 0x0102,
                          det_bytes("key-salt-3", 8), det_bytes("image-3072", 3072), 64, 64),
-    ]
+        img_inner_vector("img offer inner, profile picture (mime 2)", uid_b, 3, 0x0304,
+                         det_bytes("key-salt-4", 8), det_bytes("image-300", 300), 64, 64, mime=MIME_PROFILE),
+    ] + ext_vectors(uid_a, uid_b)
     good_inner = img_offer_inner(uid_a, 1, 7, bytes(8), det_bytes("image-300", 300), 64, 64)
 
     def inner_with(**changes):
@@ -378,8 +496,8 @@ def payload_vectors():
          "hex": good_inner[:-1].hex()},
         {"name": "img inner chunk 0 too long", "frame_type": "IMG_INNER",
          "hex": (good_inner + b"\x00").hex()},
-        {"name": "img inner mime 2", "frame_type": "IMG_INNER",
-         "hex": inner_with(m=(29, b"\x02")).hex()},
+        {"name": "img inner mime 3", "frame_type": "IMG_INNER",
+         "hex": inner_with(m=(29, b"\x03")).hex()},
         {"name": "img inner width 0", "frame_type": "IMG_INNER",
          "hex": inner_with(w=(30, b"\x00")).hex()},
         {"name": "img inner height 0", "frame_type": "IMG_INNER",
@@ -411,8 +529,8 @@ def payload_vectors():
          "hex": (bytes(8) + bytes([KIND_REACTION]) + bytes(4) + b"\x07").hex()},
         {"name": "inner reaction 15 bytes", "frame_type": "INNER",
          "hex": (bytes(8) + bytes([KIND_REACTION]) + bytes(4) + b"\x01\x00").hex()},
-        {"name": "inner reserved kind 0xfd", "frame_type": "INNER",
-         "hex": (bytes(8) + b"\xfd" + bytes(5)).hex()},
+        {"name": "inner reserved kind 0xfe", "frame_type": "INNER",
+         "hex": (bytes(8) + b"\xfe" + bytes(5)).hex()},
         {"name": "inner urgent empty text", "frame_type": "INNER",
          "hex": (bytes(8) + bytes([KIND_URGENT])).hex()},
         {"name": "inner urgent text 141 bytes", "frame_type": "INNER",
@@ -445,7 +563,7 @@ def payload_vectors():
          "hex": (bytes(8) + bytes([KIND_SOS]) + i32(POS_UNKNOWN) + i32(0) + bytes([0, 1])).hex()},
         {"name": "inner sos lat out of range", "frame_type": "INNER",
          "hex": (bytes(8) + bytes([KIND_SOS]) + i32(-900000001) + i32(0) + bytes([0, 1])).hex()},
-    ]
+    ] + ext_invalid()
     for v in invalid:
         v["error"] = "INVALID"
     return {"valid": valid, "invalid": invalid}

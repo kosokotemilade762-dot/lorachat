@@ -107,6 +107,10 @@ class ChatService {
           ..onIncomingChanged = _onIncomingImage
           ..onOutgoingChanged = _onOutgoingImage;
     _sub = link.messages.listen(_onMessage);
+    _storeSub = store.events.listen((e) {
+      if (e.kind == ChatEventKind.sosSeen) _tellSosSeen(e);
+    });
+    if (store.hasTimedMessages) _watchExpiry();
     link.addListener(_onLinkChanged);
   }
 
@@ -203,6 +207,18 @@ class ChatService {
   final Random _rng;
 
   late final StreamSubscription<BleMessage> _sub;
+  late final StreamSubscription<ChatEvent> _storeSub;
+
+  // Hooks for ProfileService (PROTOCOL.md §3.6.3).
+  void Function(Peer peer, ProfileReqBody req)? onProfileRequest;
+  void Function(Peer peer, ProfileBody profile)? onProfile;
+  void Function(Peer peer)? onPeerHeard;
+
+  /// A profile picture finished loading.
+  void Function(int userId, Uint8List bytes)? onProfilePicture;
+
+  /// Whether to accept a profile picture from someone (you scanned them).
+  bool Function(Peer peer)? wantsProfileFrom;
   final Map<int, _Pending> _pending = {};
   final Set<int> _seen = {}; // src * 2^32 + msgId of frames already handled
 
@@ -388,11 +404,15 @@ class ChatService {
     String text, {
     int? replyTo,
     bool urgent = false,
+    MessageEffect effect = MessageEffect.none,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return 'Nothing to send';
     if (urgent && conversationId == meshRoomId) {
       return 'Urgent works in direct messages and private rooms';
+    }
+    if (effect.fullScreen && conversationId == meshRoomId) {
+      return "Full-screen effects don't work in #mesh";
     }
     if (urgent) replyTo = null;
     if (utf8.encode(trimmed).length > maxTextBytes) {
@@ -414,8 +434,12 @@ class ChatService {
         senderName: store.me.nickname,
         replyTo: replyTo,
         urgent: urgent,
+        effect: effect,
+        timer: conv!.timer,
+        readAt: now, // you wrote it: your copy counts down from now
       ),
     );
+    if (conv.timer != DisappearTimer.off) _watchExpiry();
 
     final inner = InnerPlaintext(
       sender: store.me.userId,
@@ -423,8 +447,10 @@ class ChatService {
       text: trimmed,
       replyTo: replyTo,
       urgent: urgent,
+      effect: effect.code,
+      timer: conv.timer.index,
     ).encode();
-    await _queue(msgId, conv!, peer, nodeId!, inner, roomAck: peer == null);
+    await _queue(msgId, conv, peer, nodeId!, inner, roomAck: peer == null);
     return null;
   }
 
@@ -491,9 +517,12 @@ class ChatService {
           chunks: offer.chunks,
           bytes: thumb.bytes,
         ),
+        timer: conv!.timer,
+        readAt: now,
       ),
     );
-    await _queue(msgId, conv!, peer, nodeId!, inner, imageOffer: true);
+    if (conv.timer != DisappearTimer.off) _watchExpiry();
+    await _queue(msgId, conv, peer, nodeId!, inner, imageOffer: true);
     return null;
   }
 
@@ -537,6 +566,11 @@ class ChatService {
   Future<void> setTxPower(int dbm) => link.send(BleSetPower(dbm));
 
   void _onIncomingImage(IncomingImage img) {
+    if (img.offer.mime == imageMimeProfile) {
+      final bytes = img.bytes;
+      if (bytes != null) onProfilePicture?.call(img.peerUserId, bytes);
+      return;
+    }
     final state = switch (img.state) {
       IncomingImageState.offered => ImageState.offered,
       IncomingImageState.loading => ImageState.loading,
@@ -684,18 +718,25 @@ class ChatService {
   /// cancel when [active] is false. [fix] may be null before the first GPS
   /// fix. Returns the bubble's msg_id, or a user-facing error. The bubble is
   /// created even when the board isn't connected, so the screen shows it.
+  ///
+  /// With [groupId] and [sosId] it's a private SOS: only that room can read
+  /// it (PROTOCOL.md §3.6.3). [note] may start with an SosType tag.
   Future<(int?, String?)> sendSos({
     required bool active,
     GeoFix? fix,
     String note = '',
     int? bubbleId,
+    String? groupId,
+    int? sosId,
   }) async {
+    final room = groupId ?? meshRoomId;
+    if (store.conversation(room) == null) return (null, 'Room not found');
     final now = link.now();
     var id = bubbleId;
     if (id == null) {
       id = _rng.nextInt(0xFFFFFFFF) + 1;
       store.addMessage(
-        meshRoomId,
+        room,
         _ownLocationMessage(
           id,
           now,
@@ -706,11 +747,12 @@ class ChatService {
             accuracyM: fix?.accuracyByte ?? 0,
             ended: !active,
             note: note,
+            sosId: sosId,
           ),
         ),
       );
     } else {
-      store.updateLocation(meshRoomId, id, (l) {
+      store.updateLocation(room, id, (l) {
         l
           ..point = fix?.point ?? l.point
           ..accuracyM = fix?.accuracyByte ?? l.accuracyM
@@ -719,19 +761,33 @@ class ChatService {
           ..updatedAt = now;
       });
     }
-    final (conv, _, nodeId, error) = _ready(meshRoomId);
+    final (conv, _, nodeId, error) = _ready(room);
     if (error != null) return (id, error);
-    final inner = InnerPlaintext.sos(
-      sender: store.me.userId,
-      sentAt: now.millisecondsSinceEpoch ~/ 1000,
-      sos: SosBody(
-        latE7: fix?.point.latE7,
-        lonE7: fix?.point.lonE7,
-        accuracy: fix?.accuracyByte ?? 0,
-        active: active,
-      ),
-      note: note,
-    ).encode();
+    final body = SosBody(
+      latE7: fix?.point.latE7,
+      lonE7: fix?.point.lonE7,
+      accuracy: fix?.accuracyByte ?? 0,
+      active: active,
+    );
+    final sentAt = now.millisecondsSinceEpoch ~/ 1000;
+    final (type, plain) = SosType.parse(note);
+    final inner = groupId == null
+        ? InnerPlaintext.sos(
+            sender: store.me.userId,
+            sentAt: sentAt,
+            sos: body,
+            note: note,
+          ).encode()
+        : InnerPlaintext.extended(
+            sender: store.me.userId,
+            sentAt: sentAt,
+            ext: GroupSosBody(
+              sosId: sosId!,
+              sos: body,
+              type: type.index,
+              note: plain,
+            ),
+          ).encode();
     if (bubbleId == null) {
       _latestFrame[id] = id;
       await _queue(id, conv!, null, nodeId!, inner, ttl: sosTtl);
@@ -802,6 +858,386 @@ class ChatService {
     senderName: store.me.nickname,
     location: loc,
   );
+
+  int randomId() => _rng.nextInt(0xFFFFFFFF) + 1;
+
+  // ---------------------------------------------------- extended messages
+
+  int _nowS() => link.now().millisecondsSinceEpoch ~/ 1000;
+
+  /// Sends an EXTENDED body to a chat. In rooms it goes out twice, 20 s
+  /// apart; in DMs it's ACKed and retried.
+  Future<String?> _sendExt(
+    String conversationId,
+    ExtBody ext, {
+    int? sentAt,
+    int? msgId,
+  }) async {
+    final (conv, peer, nodeId, error) = _ready(conversationId);
+    if (error != null) return error;
+    await _queue(
+      msgId ?? randomId(),
+      conv!,
+      peer,
+      nodeId!,
+      InnerPlaintext.extended(
+        sender: store.me.userId,
+        sentAt: sentAt ?? _nowS(),
+        ext: ext,
+      ).encode(),
+      repeat: true,
+    );
+    return null;
+  }
+
+  /// For ProfileService: an EXTENDED body straight to one person.
+  Future<String?> sendExtTo(Peer peer, ExtBody ext) =>
+      _sendExt(store.ensureDirect(peer).id, ext);
+
+  /// For ProfileService: your profile picture, outside the chat.
+  Future<String?> sendProfilePicture(Peer peer, Thumbnail thumb) async {
+    final (conv, p, nodeId, error) = _ready(store.ensureDirect(peer).id);
+    if (error != null) return error;
+    final msgId = randomId();
+    final offer = await images.newOffer(
+      thumb: thumb,
+      peerUserId: peer.userId,
+      peerNodeId: peer.nodeId,
+      offerMsgId: msgId,
+      sentAt: _nowS(),
+      mime: imageMimeProfile,
+    );
+    if (offer == null) return 'No key for this contact yet';
+    await _queue(msgId, conv!, p, nodeId!, offer.encode(), imageOffer: true);
+    return null;
+  }
+
+  /// Sets the chat's disappearing timer for everyone in it.
+  Future<String?> setTimer(String conversationId, DisappearTimer t) async {
+    if (conversationId == meshRoomId) {
+      return "Disappearing messages don't work in #mesh";
+    }
+    final at = _nowS();
+    final id = randomId();
+    final error = await _sendExt(
+      conversationId,
+      TimerBody(t.index),
+      sentAt: at,
+      msgId: id,
+    );
+    if (error != null) return error;
+    if (store.setTimer(conversationId, t, at)) {
+      _timerNotice(conversationId, t, store.me.userId, 'You', id, link.now());
+    }
+    return null;
+  }
+
+  void _timerNotice(
+    String conversationId,
+    DisappearTimer t,
+    int userId,
+    String who,
+    int msgId,
+    DateTime at,
+  ) => store.addNotice(
+    conversationId,
+    ChatMessage(
+      msgId: msgId,
+      text: t == DisappearTimer.off
+          ? '$who turned off disappearing messages'
+          : '$who set messages to disappear ${t.label} after they\'re read',
+      outgoing: userId == store.me.userId,
+      at: at,
+      senderUserId: userId,
+      senderName: who,
+      status: DeliveryStatus.delivered,
+      notice: true,
+    ),
+  );
+
+  /// Pins or unpins a message for everyone in the chat. In #mesh, where
+  /// anyone can post, only for you.
+  Future<String?> pinMessage(String conversationId, int msgId, bool on) async {
+    final c = store.conversation(conversationId);
+    if (c == null || store.findMessage(conversationId, msgId) == null) {
+      return 'Message not found';
+    }
+    if (on && c.activePins.length >= Conversation.maxPins) {
+      return 'A chat can have ${Conversation.maxPins} pins. Unpin one first.';
+    }
+    final at = _nowS();
+    if (conversationId != meshRoomId) {
+      final error = await _sendExt(
+        conversationId,
+        PinBody(ref: msgId, on: on),
+        sentAt: at,
+      );
+      if (error != null) return error;
+    }
+    store.setPin(
+      conversationId,
+      MessagePin(msgId: msgId, at: at, on: on, by: store.me.userId),
+    );
+    return null;
+  }
+
+  /// One new poll per 5 minutes.
+  static const pollEvery = Duration(minutes: 5);
+  DateTime? _lastPollAt;
+
+  Future<String?> sendPoll(
+    String conversationId,
+    String question,
+    List<String> choices,
+  ) async {
+    final c = store.conversation(conversationId);
+    if (c?.kind != ConversationKind.room || conversationId == meshRoomId) {
+      return 'Polls work in group chats';
+    }
+    final now = link.now();
+    final last = _lastPollAt;
+    if (last != null && now.difference(last) < pollEvery) {
+      final wait = pollEvery - now.difference(last);
+      return 'You can send another poll in ${wait.inMinutes + 1} min';
+    }
+    final Uint8List inner;
+    try {
+      inner = InnerPlaintext.extended(
+        sender: store.me.userId,
+        sentAt: _nowS(),
+        ext: PollBody(question: question, choices: choices),
+      ).encode();
+    } on PayloadFormatException {
+      return 'Fill in the question and at least two choices';
+    }
+    final (conv, _, nodeId, error) = _ready(conversationId);
+    if (error != null) return error;
+    _lastPollAt = now;
+    final msgId = randomId();
+    store.addMessage(
+      conversationId,
+      ChatMessage(
+        msgId: msgId,
+        text: '${PollState.previewPrefix} $question',
+        outgoing: true,
+        at: now,
+        senderUserId: store.me.userId,
+        senderName: store.me.nickname,
+        poll: PollState(question: question, choices: choices),
+        timer: conv!.timer,
+        readAt: now,
+      ),
+    );
+    if (conv.timer != DisappearTimer.off) _watchExpiry();
+    await _queue(msgId, conv, null, nodeId!, inner, repeat: true);
+    return null;
+  }
+
+  Future<String?> vote(String conversationId, int pollId, int choice) async {
+    final p = store.findMessage(conversationId, pollId)?.poll;
+    if (p == null) return 'Poll not found';
+    if (p.closed) return 'This poll is closed';
+    final at = _nowS();
+    final error = await _sendExt(
+      conversationId,
+      VoteBody(poll: pollId, choice: choice),
+      sentAt: at,
+    );
+    if (error != null) return error;
+    store.addVote(conversationId, pollId, store.me.userId, choice, at);
+    return null;
+  }
+
+  Future<String?> closePoll(String conversationId, int pollId) async {
+    final m = store.findMessage(conversationId, pollId);
+    final p = m?.poll;
+    if (m == null || p == null || !m.outgoing) return 'Poll not found';
+    final counts = p.counts;
+    final error = await _sendExt(
+      conversationId,
+      PollCloseBody(poll: pollId, counts: counts),
+    );
+    if (error != null) return error;
+    store.closePoll(conversationId, pollId, store.me.userId, counts);
+    return null;
+  }
+
+  /// Votes and closes heard before their poll, by "conversation|poll".
+  final Map<String, List<(int, int, ExtBody)>> _early = {};
+
+  void _keepEarly(String conv, int poll, int sender, int sentAt, ExtBody e) {
+    final list = _early.putIfAbsent('$conv|$poll', () => []);
+    if (list.length < 64) list.add((sender, sentAt, e));
+    if (_early.length > 32) _early.remove(_early.keys.first);
+  }
+
+  /// An EXTENDED body someone sent to [conv] (already decrypted, and not from
+  /// a blocked person unless it's an SOS).
+  void _onExt(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    int rssi,
+    DateTime at,
+  ) {
+    final ext = inner.ext!;
+    final isRoom = conv.kind == ConversationKind.room;
+    if (conv.id == meshRoomId) return; // none of these belong in #mesh
+    final peer = store.peer(inner.sender);
+    switch (ext) {
+      case PinBody():
+        store.setPin(
+          conv.id,
+          MessagePin(
+            msgId: ext.ref,
+            at: inner.sentAt,
+            on: ext.on,
+            by: inner.sender,
+          ),
+        );
+      case TimerBody():
+        final t = DisappearTimer.of(ext.timer);
+        if (store.setTimer(conv.id, t, inner.sentAt)) {
+          _timerNotice(
+            conv.id,
+            t,
+            inner.sender,
+            peer?.displayName ?? 'Someone',
+            f.msgId,
+            at,
+          );
+        }
+      case PollBody() when isRoom:
+        final already =
+            store.isDeleted(conv.id, inner.sender, f.msgId) ||
+            conv.messages.any(
+              (m) => m.msgId == f.msgId && m.senderUserId == inner.sender,
+            );
+        if (already) return;
+        final base = _incoming(f, inner, rssi, at);
+        store.addMessage(
+          conv.id,
+          ChatMessage(
+            msgId: f.msgId,
+            text: '${PollState.previewPrefix} ${ext.question}',
+            outgoing: false,
+            at: at,
+            senderUserId: inner.sender,
+            senderName: base.senderName,
+            status: DeliveryStatus.delivered,
+            rssi: rssi,
+            sentAt: base.sentAt,
+            poll: PollState(question: ext.question, choices: ext.choices),
+            timer: conv.timer,
+          ),
+        );
+        if (conv.timer != DisappearTimer.off) _watchExpiry();
+        for (final (who, when, e)
+            in _early.remove('${conv.id}|${f.msgId}') ?? const []) {
+          _onPollUpdate(conv.id, who, when, e);
+        }
+      case VoteBody() || PollCloseBody() when isRoom:
+        _onPollUpdate(conv.id, inner.sender, inner.sentAt, ext);
+      case GroupSosBody() when isRoom:
+        final loc = SharedLocation(
+          kind: LocationKind.sos,
+          updatedAt: at,
+          point: ext.sos.hasPosition
+              ? GeoPoint.fromE7(ext.sos.latE7!, ext.sos.lonE7!)
+              : null,
+          accuracyM: ext.sos.accuracy,
+          rssi: rssi,
+          ended: !ext.sos.active,
+          note: SosType.tag(SosType.of(ext.type), ext.note),
+          sosId: ext.sosId,
+        );
+        final base = _incoming(f, inner, rssi, at);
+        store.applyIncomingLocation(
+          conv.id,
+          ChatMessage(
+            msgId: f.msgId,
+            text: SharedLocation.previewText(LocationKind.sos),
+            outgoing: false,
+            at: at,
+            senderUserId: inner.sender,
+            senderName: base.senderName,
+            status: DeliveryStatus.delivered,
+            rssi: rssi,
+            sentAt: base.sentAt,
+            location: loc,
+          ),
+        );
+      case SosSeenBody() when isRoom:
+        if (ext.toUser == store.me.userId) {
+          store.addSosSeen(conv.id, ext.sosId, inner.sender);
+        }
+      case ProfileReqBody() when !isRoom && peer != null:
+        onProfileRequest?.call(peer, ext);
+      case ProfileBody() when !isRoom && peer != null:
+        onProfile?.call(peer, ext);
+      default:
+        break; // right body, wrong kind of chat
+    }
+  }
+
+  void _onPollUpdate(String conv, int sender, int sentAt, ExtBody e) {
+    final (poll, known) = switch (e) {
+      VoteBody() => (
+        e.poll,
+        store.addVote(conv, e.poll, sender, e.choice, sentAt),
+      ),
+      PollCloseBody() => (
+        e.poll,
+        store.closePoll(conv, e.poll, sender, e.counts),
+      ),
+      _ => (0, true),
+    };
+    if (!known) _keepEarly(conv, poll, sender, sentAt, e);
+  }
+
+  // ------------------------------------------------- disappearing messages
+
+  Timer? _expiryTimer;
+  static const _expiryEvery = Duration(seconds: 5);
+
+  /// Runs only while some message has a timer.
+  void _watchExpiry() {
+    _expiryTimer ??= Timer.periodic(_expiryEvery, (_) => removeExpired());
+    removeExpired();
+  }
+
+  /// Deletes messages whose time is up (also right after a restart).
+  void removeExpired() {
+    store.expiredMessages(link.now()).forEach((conv, gone) {
+      deleteForMe(conv, gone);
+      store.notifyExpired(conv);
+    });
+    if (!store.hasTimedMessages) {
+      _expiryTimer?.cancel();
+      _expiryTimer = null;
+    }
+  }
+
+  // ------------------------------------------------------------- SOS seen
+
+  final Set<Timer> _seenTimers = {};
+
+  /// "I see it" on a private SOS: tell its sender after a random 1–8 s, so
+  /// a whole group doesn't answer at once.
+  void _tellSosSeen(ChatEvent e) {
+    final m = e.message;
+    final id = m?.location?.sosId;
+    if (m == null || id == null) return;
+    late final Timer t;
+    t = Timer(Duration(milliseconds: 1000 + _rng.nextInt(7000)), () {
+      _seenTimers.remove(t);
+      _sendExt(
+        e.conversationId,
+        SosSeenBody(toUser: m.senderUserId, sosId: id),
+      );
+    });
+    _seenTimers.add(t);
+  }
 
   /// Checks that [conversationId] can be sent to right now.
   (Conversation?, Peer?, int?, String?) _ready(String conversationId) {
@@ -976,6 +1412,7 @@ class ChatService {
       found.$2.text,
       replyTo: found.$2.replyTo,
       urgent: found.$2.urgent,
+      effect: found.$2.effect,
     );
     if (error == null) store.removeMessage(conversationId, msgId);
     return error;
@@ -1217,7 +1654,11 @@ class ChatService {
         keyChangedFrom: replaced?.userId,
       ),
     );
-    if (ageS == 0) _onPeerHeard(uid);
+    if (ageS == 0) {
+      _onPeerHeard(uid);
+      final p = store.peer(uid);
+      if (p != null) onPeerHeard?.call(p);
+    }
   }
 
   /// [userId] just announced: DMs waiting for their ACK go again now, and a
@@ -1253,6 +1694,8 @@ class ChatService {
         text: m.text,
         replyTo: m.replyTo,
         urgent: m.urgent,
+        effect: m.effect.code,
+        timer: m.timer.index,
       ).encode();
       store.setStatus(m.msgId, DeliveryStatus.queued);
       _queue(m.msgId, conv, peer, nodeId, inner);
@@ -1334,13 +1777,19 @@ class ChatService {
   // ---------------------------------------------------------------- verify
 
   /// Our own verification QR code text.
-  String get myVerifyCode => VerifyCode.encode(keys.identity.publicKey);
+  String get myVerifyCode =>
+      VerifyCode.encode(keys.identity.publicKey, profileCode: profileCode);
+
+  /// Your random profile code (ProfileService sets it), shown in your QR.
+  Uint8List? profileCode;
 
   /// Checks a scanned QR code. With [expectUserId], the code must belong to
   /// that contact; otherwise any known person is accepted.
   VerifyOutcome verifyScanned(String code, {int? expectUserId}) {
-    final pub = VerifyCode.decode(code);
-    if (pub == null) return VerifyOutcome.notACode;
+    final scanned = VerifyCode.read(code);
+    if (scanned == null) return VerifyOutcome.notACode;
+    final pub = scanned.publicKey;
+    final profile = scanned.profileCode;
     final uid = userIdFromPublicKey(pub);
     if (uid == store.me.userId) return VerifyOutcome.yourOwn;
     if (expectUserId != null && uid != expectUserId) {
@@ -1349,10 +1798,13 @@ class ChatService {
     final peer = store.peer(uid);
     if (peer == null) {
       store.addPreVerified(pub);
+      if (profile != null) store.addPreCode(uid, base64Url.encode(profile));
       return VerifyOutcome.savedForLater;
     }
     if (!_equal(peer.publicKey, pub)) return VerifyOutcome.mismatch;
+    if (profile != null) peer.profileCode = base64Url.encode(profile);
     store.setVerified(uid, true);
+    onPeerHeard?.call(peer); // asks for their profile
     return VerifyOutcome.verified;
   }
 
@@ -1378,10 +1830,17 @@ class ChatService {
       if (inner.sender == store.me.userId) return;
       // Someone you blocked: nothing shows, except an SOS (it could be real).
       final hidden = store.isBlocked(inner.sender);
-      if (hidden && inner.sos == null) {
-        if (!inner.isReaction && inner.location == null && !stored) {
+      if (hidden && inner.sos == null && inner.ext is! GroupSosBody) {
+        if (!inner.isReaction &&
+            inner.location == null &&
+            inner.ext == null &&
+            !stored) {
           _scheduleRoomAck(conv, f); // so they can't tell, and don't retry
         }
+        return;
+      }
+      if (inner.ext != null) {
+        _onExt(conv, f, inner, rssi, at);
         return;
       }
       if (inner.location != null || inner.sos != null) {
@@ -1412,7 +1871,7 @@ class ChatService {
                   m.msgId == f.msgId &&
                   m.senderUserId == inner.sender,
             );
-        if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi, at));
+        if (!already) _addIncoming(conv, f, inner, rssi, at);
         if (!stored) _scheduleRoomAck(conv, f); // stale by now: no ACK
       }
       return;
@@ -1443,7 +1902,10 @@ class ChatService {
         return;
       }
       final conv = store.ensureDirect(peer);
-      if (inner.location != null) {
+      if (inner.ext != null) {
+        // A retried copy changes nothing: each of these is "newest wins".
+        _onExt(conv, f, inner, rssi, at);
+      } else if (inner.location != null) {
         // A retried copy re-applies the same position: harmless.
         final already = _haveDm(conv, peer.userId, f.msgId);
         if (!already) {
@@ -1464,7 +1926,7 @@ class ChatService {
         );
       } else {
         final already = _haveDm(conv, peer.userId, f.msgId);
-        if (!already) store.addMessage(conv.id, _incoming(f, inner, rssi, at));
+        if (!already) _addIncoming(conv, f, inner, rssi, at);
       }
       await _sendAck(peer, f);
       return;
@@ -1490,6 +1952,20 @@ class ChatService {
       if (offer.sender != peer.userId) continue;
       if (peer.blocked) {
         await _sendAck(peer, f);
+        return;
+      }
+      if (offer.mime == imageMimeProfile) {
+        // A profile picture: loads by itself, never shows in the chat. Only
+        // from someone whose code you scanned.
+        await _sendAck(peer, f);
+        if (!(wantsProfileFrom?.call(peer) ?? false)) return;
+        await images.onOffer(
+          peerUserId: peer.userId,
+          peerNodeId: f.src,
+          offerMsgId: f.msgId,
+          offer: offer,
+        );
+        await images.load(peer.userId, f.msgId);
         return;
       }
       final conv = store.ensureDirect(peer);
@@ -1522,8 +1998,10 @@ class ChatService {
               chunks: offer.chunks,
               bytes: img.bytes, // tiny images arrive whole in the offer
             ),
+            timer: conv.timer,
           ),
         );
+        if (conv.timer != DisappearTimer.off) _watchExpiry();
       }
       await _sendAck(peer, f);
       return;
@@ -1566,7 +2044,27 @@ class ChatService {
     store.setStatus(p.bubbleId, DeliveryStatus.delivered);
   }
 
-  ChatMessage _incoming(Frame f, InnerPlaintext inner, int rssi, DateTime at) {
+  void _addIncoming(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    int rssi,
+    DateTime at,
+  ) {
+    final mesh = conv.id == meshRoomId;
+    final m = _incoming(f, inner, rssi, at, mesh: mesh);
+    store.addMessage(conv.id, m);
+    if (m.timer != DisappearTimer.off) _watchExpiry();
+  }
+
+  ChatMessage _incoming(
+    Frame f,
+    InnerPlaintext inner,
+    int rssi,
+    DateTime at, {
+    bool mesh = false,
+  }) {
+    final effect = MessageEffect.of(inner.effect);
     final peer = store.peer(inner.sender);
     return ChatMessage(
       msgId: f.msgId,
@@ -1582,6 +2080,9 @@ class ChatService {
       replyTo: inner.replyTo,
       sentAt: _sentAt(inner.sentAt),
       urgent: inner.urgent,
+      // #mesh is public: no full-screen effects or timers from strangers.
+      effect: mesh && effect.fullScreen ? MessageEffect.none : effect,
+      timer: mesh ? DisappearTimer.off : DisappearTimer.of(inner.timer),
     );
   }
 
@@ -1667,6 +2168,11 @@ class ChatService {
     images.dispose();
     boardStatus.dispose();
     _sub.cancel();
+    _storeSub.cancel();
+    _expiryTimer?.cancel();
+    for (final t in _seenTimers) {
+      t.cancel();
+    }
     link.removeListener(_onLinkChanged);
     for (final p in _pending.values) {
       p.ackTimer?.cancel();

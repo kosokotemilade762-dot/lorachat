@@ -113,6 +113,10 @@ class MessageNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    store.foreground = _foreground;
+    // Back in an open chat: what arrived meanwhile is read now.
+    final open = store.openConversationId;
+    if (_foreground && open != null) store.markRead(open, _now());
     // Open: the full-screen alert takes over. Closed: the notification does.
     _syncSos();
   }
@@ -130,6 +134,10 @@ class MessageNotifier with WidgetsBindingObserver {
 
   void _onEvent(ChatEvent e) {
     if (e.kind == ChatEventKind.incoming && _startUrgent(e)) return;
+    if (e.kind == ChatEventKind.expired) {
+      sink.cancel(notificationId(e.conversationId));
+      return;
+    }
     final alert = switch (e.kind) {
       ChatEventKind.incoming => _incomingAlert(e),
       ChatEventKind.reaction => _reactionAlert(e),
@@ -165,12 +173,12 @@ class MessageNotifier with WidgetsBindingObserver {
         : store.findMessage(c.id, m.replyTo!);
     final prefix = quoted == null
         ? ''
-        : 'Replied to "${_short(quoted.text)}": ';
+        : 'Replied to "${_short(quoted.preview)}": ';
     return MessageAlert(
       id: notificationId(c.id),
       conversationId: c.id,
       title: isRoom ? c.title : m.senderName,
-      body: isRoom ? '${m.senderName}: $prefix${m.text}' : '$prefix${m.text}',
+      body: isRoom ? '${m.senderName}: $prefix${m.preview}' : '$prefix${m.preview}',
       loud: !_foreground,
     );
   }
@@ -188,7 +196,7 @@ class MessageNotifier with WidgetsBindingObserver {
       conversationId: c.id,
       title: c.kind == ConversationKind.room ? c.title : who,
       body:
-          '$who ${Reactions.verbs[r]} "${_short(m.text)}" ${Reactions.emoji[r]}',
+          '$who ${Reactions.verbs[r]} "${_short(m.preview)}" ${Reactions.emoji[r]}',
       loud: !_foreground,
     );
   }
@@ -255,7 +263,7 @@ class MessageNotifier with WidgetsBindingObserver {
       id: urgentNotificationId(c.id),
       conversationId: c.id,
       title: '‼️ Urgent from ${m.senderName}',
-      body: c.kind == ConversationKind.room ? '${c.title}: ${m.text}' : m.text,
+      body: c.kind == ConversationKind.room ? '${c.title}: ${m.preview}' : m.preview,
       loud: true,
       urgent: true,
     );
