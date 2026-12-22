@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../chat/chat_store.dart';
 import '../../crypto/key_ring.dart';
 import '../../demo/demo_world.dart';
+import '../../home_widgets/home_widgets.dart';
 import '../../link/switchable_node_link.dart';
 import '../../map/tile_store.dart';
 import '../../link/node_link.dart';
@@ -209,6 +210,36 @@ class SettingsScreen extends StatelessWidget {
             final n => '$n people',
           },
         ),
+        if (HomeWidgets.supported) ...[
+          section('Home Screen widgets'),
+          for (final k in HomeWidgetKind.values)
+            action(
+              switch (k) {
+                HomeWidgetKind.unread => AppIcons.chats(),
+                HomeWidgetKind.board => AppIcons.loraBoard,
+                HomeWidgetKind.pinned => AppIcons.pin,
+                HomeWidgetKind.sos => AppIcons.sos,
+              },
+              k.label,
+              () => _addWidget(context, k),
+              subtitle: k.about,
+            ),
+          SwitchListTile(
+            secondary: Icon(AppIcons.show, size: AppSizes.icon),
+            title: Text('Show message text', style: text.bodyLarge),
+            subtitle: Text(
+              'Off: widgets show names and counts. Anyone who sees your Home '
+              'Screen can read them. Hidden and disappearing messages never '
+              'show.',
+              style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+            ),
+            value: settings.widgetText,
+            onChanged: (v) {
+              settings.widgetText = v;
+              AppHaptics.selection();
+            },
+          ),
+        ],
         section('Map'),
         _OfflineMapsTile(),
         const _LocationHistoryTile(),
@@ -395,6 +426,20 @@ class SettingsScreen extends StatelessWidget {
 }
 
 /// Saved map areas: how much is stored, and a button to delete it.
+Future<void> _addWidget(BuildContext context, HomeWidgetKind kind) async {
+  final messenger = ScaffoldMessenger.of(context);
+  AppHaptics.selection();
+  if (await HomeWidgets.add(kind)) return; // Android asks where to put it
+  messenger.showSnackBar(
+    const SnackBar(
+      content: Text(
+        'Press and hold an empty spot on your Home Screen, tap Widgets, and '
+        'look for LoRaChat.',
+      ),
+    ),
+  );
+}
+
 /// Android 14+ only: shows while SOS alerts may not cover the lock screen.
 class _SosPermissionTile extends StatefulWidget {
   const _SosPermissionTile();

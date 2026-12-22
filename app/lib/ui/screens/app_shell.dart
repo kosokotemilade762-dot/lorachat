@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../app.dart';
 import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
+import '../../home_widgets/home_widgets.dart';
 import '../../link/node_link.dart';
 import '../../notify/message_notifier.dart';
 import '../../settings/app_settings.dart';
@@ -24,6 +25,7 @@ import '../widgets/status_bar.dart';
 import 'board_screen.dart';
 import 'chats_screen.dart';
 import 'find_screen.dart';
+import 'group_sos_sheet.dart';
 import 'map_screen.dart';
 import 'people_screen.dart';
 import 'settings_screen.dart';
@@ -70,6 +72,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _notifier!.attachNavigator(_openConversation);
         _notifier!.requestPermission();
+        HomeWidgets.onOpen(_openWidgetRoute);
       });
     }
     if (_link == null) {
@@ -122,6 +125,25 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     nav.popUntil((r) => r.isFirst);
     setState(() => _tab = AppShell.chatsTab);
     nav.push(slideRoute<void>(ThreadScreen(conversationId: conversationId)));
+  }
+
+  /// A Home Screen widget was tapped (DECISIONS #94).
+  void _openWidgetRoute(String route) {
+    if (!mounted) return;
+    const chat = 'chat:';
+    if (route.startsWith(chat)) {
+      final id = route.substring(chat.length);
+      if (_store?.conversation(id) != null) return _openConversation(id);
+    }
+    appNavigatorKey.currentState?.popUntil((r) => r.isFirst);
+    setState(
+      () => _tab = switch (route) {
+        'board' => AppShell.boardTab,
+        'sos' => AppShell.mapTab,
+        _ => AppShell.chatsTab,
+      },
+    );
+    if (route == 'sos') startPublicSos(context);
   }
 
   void _onChatEvent(ChatEvent e) {

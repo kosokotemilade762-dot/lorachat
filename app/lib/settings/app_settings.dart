@@ -40,12 +40,23 @@ class AppSettings extends ChangeNotifier {
   static const _kTutorial = 'tutorial_seen';
   static const _kTheme = 'theme';
   static const _kReduceGlass = 'reduce_glass';
+  static const _kWidgetText = 'widget_text';
 
   ThemeChoice _theme = ThemeChoice.dark;
   ThemeChoice get theme => _theme;
   set theme(ThemeChoice v) {
     _theme = v;
     repo.setSetting(_kTheme, v.name);
+    notifyListeners();
+  }
+
+  bool _widgetText = false;
+
+  /// Home Screen widgets show message text, not only names and counts.
+  bool get widgetText => _widgetText;
+  set widgetText(bool v) {
+    _widgetText = v;
+    repo.setSetting(_kWidgetText, '$v');
     notifyListeners();
   }
 
@@ -100,6 +111,7 @@ class AppSettings extends ChangeNotifier {
     _mapRadar = saved[_kMapRadar] == 'true';
     _theme = ThemeChoice.values.asNameMap()[saved[_kTheme]] ?? ThemeChoice.dark;
     _reduceGlass = saved[_kReduceGlass] == 'true';
+    _widgetText = saved[_kWidgetText] == 'true';
     _tutorialSeen = saved[_kTutorial] == 'true';
   }
 

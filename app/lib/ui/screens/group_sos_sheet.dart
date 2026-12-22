@@ -13,33 +13,53 @@ import 'sos_screen.dart';
 
 /// Starts a private SOS: only this room's members get it (DECISIONS #92).
 /// Goes straight to the SOS screen when one is already on.
-Future<void> startGroupSos(BuildContext context, Conversation room) async {
+Future<void> startGroupSos(BuildContext context, Conversation room) => _start(
+  context,
+  groupId: room.id,
+  title: 'SOS to ${room.title}',
+  about:
+      'Everyone in ${room.title} gets a loud full-screen alarm and your '
+      'location every minute, until you say you are safe. '
+      "People outside the group can't read it. For help from anyone nearby, "
+      'use the SOS on the map.',
+);
+
+/// The same for the SOS to everyone nearby (the Home Screen widget).
+Future<void> startPublicSos(BuildContext context) => _start(
+  context,
+  title: 'SOS to everyone nearby',
+  about:
+      'Everyone with a LoRaChat board in range gets a loud full-screen alarm '
+      'and your location every minute, until you say you are safe.',
+);
+
+Future<void> _start(
+  BuildContext context, {
+  String? groupId,
+  required String title,
+  required String about,
+}) async {
   final nav = Navigator.of(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
   final loc = context.read<LocationService>();
-  void open() =>
-      nav.push(slideRoute<void>(SosScreen(groupId: room.id)));
-  if (loc.sosIn(room.id) != null) return open();
+  void open() => nav.push(slideRoute<void>(SosScreen(groupId: groupId)));
+  if (loc.sosIn(groupId) != null) return open();
   final go = await showGlassSheet<bool>(
     context: context,
     isScrollControlled: true,
     builder: (sheet) {
       final text = Theme.of(sheet).textTheme;
-      final connected =
-          sheet.watch<NodeLink>().state == LinkState.connected;
+      final connected = sheet.watch<NodeLink>().state == LinkState.connected;
       return SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: AppSizes.pagePadding),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('SOS to ${room.title}', style: text.titleLarge),
+              Text(title, style: text.titleLarge),
               const SizedBox(height: AppSizes.gap),
               Text(
-                'Everyone in ${room.title} gets a loud full-screen alarm and '
-                'your location every minute, until you say you are safe. '
-                "People outside the group can't read it. For help from "
-                'anyone nearby, use the SOS on the map.',
+                about,
                 textAlign: TextAlign.center,
                 style: text.bodyMedium?.copyWith(
                   color: AppColors.textSecondary,
@@ -67,8 +87,8 @@ Future<void> startGroupSos(BuildContext context, Conversation room) async {
   );
   if (go != true) return;
   // Not awaited: the screen shows how the sending goes.
-  final started = loc.startSos(groupId: room.id);
-  if (loc.sosIn(room.id) != null) return open();
+  final started = loc.startSos(groupId: groupId);
+  if (loc.sosIn(groupId) != null) return open();
   final error = await started;
   if (error != null) messenger?.showSnackBar(SnackBar(content: Text(error)));
 }

@@ -45,6 +45,23 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        widgets = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/widgets").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "update" -> {
+                        HomeWidgets.save(applicationContext, call.arguments as String)
+                        result.success(null)
+                    }
+                    "add" -> result.success(HomeWidgets.add(applicationContext, call.arguments as String))
+                    // The widget that opened the app, asked once at start-up.
+                    "takeRoute" -> {
+                        result.success(widgetRoute)
+                        widgetRoute = null
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/thumbnail")
             .setMethodCallHandler { call, result ->
                 if (call.method == "pickImage") {
@@ -75,6 +92,17 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+    }
+
+    private var widgets: MethodChannel? = null
+    private var widgetRoute: String? = null
+
+    private fun routeOf(intent: Intent?): String? =
+        if (intent?.action == HomeWidgets.ACTION_OPEN) intent.data?.schemeSpecificPart else null
+
+    override fun onDestroy() {
+        if (isFinishing) HomeWidgets.markClosed(applicationContext)
+        super.onDestroy()
     }
 
     /** Android 14+ lets the user refuse full-screen alerts (DECISIONS #92). */
@@ -164,6 +192,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A rotated or restored activity keeps its old intent: only a new start counts.
+        if (savedInstanceState == null) widgetRoute = routeOf(intent)
         super.onCreate(savedInstanceState)
         wakeForSos(intent)
     }
@@ -171,6 +201,7 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         wakeForSos(intent)
+        routeOf(intent)?.let { widgets?.invokeMethod("open", it) }
     }
 
     override fun onStop() {

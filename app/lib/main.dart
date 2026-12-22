@@ -24,6 +24,7 @@ import 'location/position_source.dart';
 import 'map/tile_store.dart';
 import 'notify/message_notifier.dart';
 import 'notify/notification_sink.dart';
+import 'home_widgets/home_widgets.dart';
 import 'profile/profile_service.dart';
 import 'settings/app_settings.dart';
 import 'storage/chat_repository.dart';
@@ -223,5 +224,14 @@ Future<void> main() async {
   // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
   runApp(ColoredBox(color: AppColors.background));
   await AppHaptics.init();
-  runApp(buildApp(await createServices()));
+  final services = await createServices();
+  if (HomeWidgets.supported) {
+    HomeWidgets(
+      store: services.store,
+      link: services.link,
+      settings: services.settings,
+      location: services.location,
+    ).start();
+  }
+  runApp(buildApp(services));
 }
