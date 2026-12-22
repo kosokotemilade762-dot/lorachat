@@ -227,6 +227,21 @@ class FakeNodeLink extends NodeLink {
     _hear(await world.sosFrame(mia, active: false));
   }
 
+  int _crewSosId = 0;
+
+  /// Kofi sends a private SOS to #crew, and is safe again 40 s later.
+  Future<void> simulateCrewSos() async {
+    if (state != LinkState.connected) return;
+    final kofi = world.peers.firstWhere((p) => p.nickname == 'Kofi');
+    final id = ++_crewSosId;
+    _hear(await world.crewSosFrame(kofi, id, active: true));
+    _worldTimers.add(
+      Timer(const Duration(seconds: 40), () async {
+        _hear(await world.crewSosFrame(kofi, id, active: false));
+      }),
+    );
+  }
+
   bool get sosRunning => _sosTimer?.isActive ?? false;
 
   void _startLocations() {

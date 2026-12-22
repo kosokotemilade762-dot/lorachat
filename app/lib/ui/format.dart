@@ -117,6 +117,13 @@ String formatOutgoingTimes(ChatMessage m) => m.heardBy > 0
     ? '${formatTime(m.at)} · heard by ${m.heardBy}'
     : formatTime(m.at);
 
+/// "Medical", "Medical: twisted ankle" or just the note (a non-empty SOS note).
+String sosLine(SharedLocation l) => switch ((l.sosType, l.plainNote)) {
+  (SosType.none, final n) => '"$n"',
+  (final t, '') => t.label,
+  (final t, final n) => '${t.label}: "$n"',
+};
+
 String hex4(int v) => v.toRadixString(16).toUpperCase().padLeft(4, '0');
 
 /// "just now", "3 min ago", "2 h ago" for shared locations.

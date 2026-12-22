@@ -61,7 +61,7 @@ class _SosButtonState extends State<SosButton>
     return Semantics(
       button: true,
       label:
-          'SOS. Press and hold for 3 seconds to ask everyone nearby for help',
+          'SOS. Press and hold for 3 seconds to ask for help',
       onLongPress: widget.onTriggered,
       child: GestureDetector(
         onTapDown: (_) => _down(),

@@ -187,6 +187,29 @@ class DemoWorld {
     );
   }
 
+  /// [p] sends (or cancels) a private SOS in #crew. Only shows if you joined.
+  Future<Frame> crewSosFrame(DemoPeer p, int sosId, {required bool active}) {
+    final f = positionOf(p);
+    return _roomFrameInner(
+      _rooms[1],
+      p,
+      _extInner(
+        p,
+        GroupSosBody(
+          sosId: sosId,
+          sos: SosBody(
+            latE7: f.point.latE7,
+            lonE7: f.point.lonE7,
+            accuracy: f.accuracyByte,
+            active: active,
+          ),
+          type: 2, // lost
+          note: 'by the food trucks',
+        ),
+      ),
+    );
+  }
+
   /// [p] sends (or cancels) an SOS in #mesh.
   Future<Frame> sosFrame(DemoPeer p, {required bool active}) {
     final f = positionOf(p);

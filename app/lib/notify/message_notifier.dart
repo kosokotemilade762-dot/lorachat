@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
+import '../ui/format.dart' show sosLine;
 import 'notification_sink.dart';
 import 'urgent_alerts.dart';
 import 'reply_port_stub.dart' if (dart.library.io) 'reply_port_io.dart';
@@ -240,7 +241,8 @@ class MessageNotifier with WidgetsBindingObserver {
           conversationId: p.conversationId,
           title: '🆘 ${p.name} needs help',
           body:
-              '${note.isEmpty ? '' : '"$note" '}'
+              '${note.isEmpty ? '' : '${sosLine(p.location)}. '}'
+              '${p.location.sosId == null ? '' : 'Private SOS to ${store.conversation(p.conversationId)?.title}. '}'
               'Tap to find them, or "I see it" to stop the alarm.',
           loud: true,
           sosMsgId: p.message.msgId,

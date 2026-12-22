@@ -548,9 +548,12 @@ void main() {
         expect(loc.sos!.lastError, isNotNull);
         expect(loc.sos!.sent, 0);
         h.connect(fake);
-        fake.elapse(const Duration(seconds: 60));
+        // Sent the moment the board connects (DECISIONS #92)...
         expect(loc.sos!.lastError, isNull);
         expect(loc.sos!.sent, 1);
+        // ...and then every minute as usual.
+        fake.elapse(const Duration(seconds: 60));
+        expect(loc.sos!.sent, 2);
         loc.dispose();
       });
     });

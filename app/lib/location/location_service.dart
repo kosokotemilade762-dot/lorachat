@@ -6,6 +6,7 @@ import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
 import '../geo/geo.dart';
+import '../link/node_link.dart';
 import 'position_source.dart';
 
 /// Your running live share (one at a time).
@@ -51,10 +52,28 @@ enum LocationHistory {
 
 /// Your SOS while it's on.
 class SosState {
-  SosState({required this.startedAt, this.note = ''});
+  SosState({
+    required this.startedAt,
+    this.text = '',
+    this.type = SosType.none,
+    this.groupId,
+    this.sosId,
+  });
   final DateTime startedAt;
   int? bubbleId;
-  String note;
+
+  /// What you typed, and the kind of emergency you picked.
+  String text;
+  SosType type;
+
+  /// Private SOS: the room it goes to and its id. Null = #mesh, everyone.
+  final String? groupId;
+  final int? sosId;
+
+  /// As stored and sent: "[Medical] twisted ankle".
+  String get note => SosType.tag(type, text);
+
+  Timer? _timer;
 
   /// Times it went out over the radio.
   int sent = 0;
@@ -138,8 +157,11 @@ class LocationService extends ChangeNotifier {
   Timer? _liveTimer;
 
   SosState? _sos;
-  Timer? _sosTimer;
-  Timer? _cancelTimer;
+  SosState? _groupSos;
+
+  /// Cancels still to be sent, by room ("I'm safe" goes out twice).
+  final Map<String, Timer> _cancels = {};
+  bool _listening = false;
 
   /// Latest position of this phone (null until the first fix).
   GeoFix? get fix => _fix;
@@ -148,7 +170,17 @@ class LocationService extends ChangeNotifier {
   /// True when [fix] is the demo stand-in, not GPS.
   bool get usingDemoPosition => _usingDemoPosition;
   LiveShare? get live => _live;
+
+  /// Your SOS to everyone nearby, and your private one to a room. Both can
+  /// be on at the same time.
   SosState? get sos => _sos;
+  SosState? get groupSos => _groupSos;
+  SosState? sosIn(String? groupId) => groupId == null
+      ? _sos
+      : _groupSos?.groupId == groupId
+      ? _groupSos
+      : null;
+  Iterable<SosState> get _running => [?_sos, ?_groupSos];
 
   /// Asks for permission (once) and starts following the phone's position.
   Future<LocationAccess> start() => _starting ??= _start();
@@ -188,8 +220,7 @@ class LocationService extends ChangeNotifier {
     _fix = f;
     notifyListeners();
     // An SOS that went out without a position gets one as soon as we know it.
-    final s = _sos;
-    if (first && s != null) _sendSos();
+    if (first) _running.toList().forEach(_sendSos);
   }
 
   /// Compass heading stream, or null when the phone has none.
@@ -309,46 +340,121 @@ class LocationService extends ChangeNotifier {
   // ------------------------------------------------------------------- SOS
 
   /// Turns SOS on: sends now (with or without a position), then every
-  /// [sosEvery] until cancelled.
-  Future<void> startSos({String note = ''}) async {
+  /// [sosEvery] until cancelled. With [groupId] only that room gets it.
+  /// Returns why it couldn't start, or null.
+  Future<String?> startSos({String note = '', String? groupId}) async {
+    final other = _groupSos;
+    if (groupId != null && other != null && other.groupId != groupId) {
+      final name = store.conversation(other.groupId!)?.title ?? 'another chat';
+      return 'Your SOS to $name is still on. Cancel it first.';
+    }
     unawaited(start());
-    _cancelTimer?.cancel();
-    _sos ??= SosState(startedAt: _now(), note: note);
+    _retryWhenConnected();
+    var s = sosIn(groupId);
+    if (s == null) {
+      final (type, text) = SosType.parse(note);
+      s = SosState(
+        startedAt: _now(),
+        text: text,
+        type: type,
+        groupId: groupId,
+        sosId: groupId == null ? null : service.randomId(),
+      );
+      _set(s);
+    }
+    await _run(s);
+    return null;
+  }
+
+  void _set(SosState s) {
+    // A new SOS replaces a cancel that still had to go out.
+    _cancels.remove(s.groupId ?? ChatService.meshRoomId)?.cancel();
+    if (s.groupId == null) {
+      _sos = s;
+    } else {
+      _groupSos = s;
+    }
     notifyListeners();
-    await _sendSos();
-    _sosTimer?.cancel();
-    _sosTimer = Timer.periodic(sosEvery, (_) => _sendSos());
+  }
+
+  Future<void> _run(SosState s) async {
+    await _sendSos(s);
+    if (sosIn(s.groupId) != s) return;
+    s._timer?.cancel();
+    s._timer = Timer.periodic(sosEvery, (_) => _sendSos(s));
   }
 
   /// The app was closed while your SOS was on: keep sending it (you never
   /// said you're safe). Called once at startup.
   Future<void> resumeSos() async {
-    final found = store.unfinishedOwnSos;
-    if (found == null || _sos != null) return;
-    final (_, m) = found;
-    _sos = SosState(startedAt: m.at, note: m.location!.note)
-      ..bubbleId = m.msgId;
-    await startSos(note: m.location!.note);
+    for (final found in [store.unfinishedOwnSos, store.unfinishedGroupSos]) {
+      if (found == null) continue;
+      final (room, m) = found;
+      final l = m.location!;
+      final groupId = l.sosId == null ? null : room;
+      if (sosIn(groupId) != null) continue;
+      final s = SosState(
+        startedAt: m.at,
+        text: l.plainNote,
+        type: l.sosType,
+        groupId: groupId,
+        sosId: l.sosId,
+      )..bubbleId = m.msgId;
+      unawaited(start());
+      _retryWhenConnected();
+      _set(s);
+      await _run(s);
+    }
   }
 
   /// Changes the note; it goes out with the next repeat (and now).
-  Future<void> setSosNote(String note) async {
-    final s = _sos;
-    if (s == null || s.note == note) return;
-    s.note = note;
-    await _sendSos();
+  Future<void> setSosNote(String note, {String? groupId}) async {
+    final s = sosIn(groupId);
+    if (s == null || s.text == note) return;
+    s.text = note;
+    notifyListeners();
+    await _sendSos(s);
   }
 
-  Future<void> _sendSos() async {
-    final s = _sos;
-    if (s == null) return;
+  Future<void> setSosType(SosType type, {String? groupId}) async {
+    final s = sosIn(groupId);
+    if (s == null || s.type == type) return;
+    s.type = type;
+    notifyListeners();
+    await _sendSos(s);
+  }
+
+  /// An SOS that couldn't go out is sent the moment a board connects,
+  /// instead of at the next repeat.
+  void _retryWhenConnected() {
+    if (_listening) return;
+    _listening = true;
+    var was = service.link.state;
+    void onLink() {
+      final s = service.link.state;
+      if (s == was) return;
+      was = s;
+      if (s != LinkState.connected) return;
+      _running.where((r) => r.lastError != null).toList().forEach(_sendSos);
+    }
+
+    service.link.addListener(onLink);
+    _stopListening = () => service.link.removeListener(onLink);
+  }
+
+  void Function()? _stopListening;
+
+  Future<void> _sendSos(SosState s) async {
+    if (sosIn(s.groupId) != s) return;
     final (id, error) = await service.sendSos(
       active: true,
       fix: _usingDemoPosition && !_demoAllowed ? null : _fix,
       note: s.note,
       bubbleId: s.bubbleId,
+      groupId: s.groupId,
+      sosId: s.sosId,
     );
-    if (_sos != s) return; // cancelled meanwhile
+    if (sosIn(s.groupId) != s) return; // cancelled meanwhile
     s
       ..bubbleId = id ?? s.bubbleId
       ..lastError = error;
@@ -359,23 +465,43 @@ class LocationService extends ChangeNotifier {
   /// The demo position is only "real" in demo mode, where everyone is fake.
   bool get _demoAllowed => service.link.isDemo;
 
-  /// "I'm safe": cancels the SOS, sent twice [cancelRepeatAfter] apart.
-  Future<void> cancelSos() async {
-    final s = _sos;
+  /// "I'm safe": cancels the SOS, sent twice [cancelRepeatAfter] apart. If no
+  /// board is connected it keeps trying until both went out.
+  Future<void> cancelSos({String? groupId}) async {
+    final s = sosIn(groupId);
     if (s == null) return;
-    _sosTimer?.cancel();
-    _sosTimer = null;
-    _sos = null;
+    s._timer?.cancel();
+    if (groupId == null) {
+      _sos = null;
+    } else {
+      _groupSos = null;
+    }
     notifyListeners();
-    Future<void> send() => service.sendSos(
+    await _sendCancel(s, 2);
+  }
+
+  Future<void> _sendCancel(SosState s, int left) async {
+    final (_, error) = await service.sendSos(
       active: false,
       fix: _fix,
       note: s.note,
       bubbleId: s.bubbleId,
+      groupId: s.groupId,
+      sosId: s.sosId,
     );
-    await send();
-    _cancelTimer = Timer(cancelRepeatAfter, send);
+    // Nobody ever got the SOS, so nobody waits for the all-clear.
+    if (error != null && s.sent == 0) return;
+    final more = error == null ? left - 1 : left;
+    if (more == 0 || _disposed || sosIn(s.groupId) != null) return;
+    final key = s.groupId ?? ChatService.meshRoomId;
+    _cancels[key]?.cancel();
+    _cancels[key] = Timer(cancelRepeatAfter, () {
+      _cancels.remove(key);
+      _sendCancel(s, more);
+    });
   }
+
+  bool _disposed = false;
 
   // ---------------------------------------------------------------- people
 
@@ -386,8 +512,13 @@ class LocationService extends ChangeNotifier {
   void dispose() {
     _sub?.cancel();
     _liveTimer?.cancel();
-    _sosTimer?.cancel();
-    _cancelTimer?.cancel();
+    _disposed = true;
+    _stopListening?.call();
+    _sos?._timer?.cancel();
+    _groupSos?._timer?.cancel();
+    for (final t in _cancels.values) {
+      t.cancel();
+    }
     _historyTimer?.cancel();
     super.dispose();
   }

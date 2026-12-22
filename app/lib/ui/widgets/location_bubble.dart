@@ -31,7 +31,7 @@ class LocationBubbleContent extends StatelessWidget {
     final icon = switch (l.kind) {
       LocationKind.pin => AppIcons.location,
       LocationKind.live => AppIcons.liveLocation,
-      LocationKind.sos => AppIcons.sos,
+      LocationKind.sos => AppIcons.sosType(l.sosType),
     };
     final iconColor = sos && active
         ? AppColors.sos
@@ -46,7 +46,9 @@ class LocationBubbleContent extends StatelessWidget {
                     ? 'Sharing live · until you stop'
                     : 'Sharing live · ${formatTimeLeft(l.liveUntil!.difference(now))}')
               : 'Live location ended',
-        LocationKind.sos => active ? 'Your SOS' : 'Your SOS (cancelled)',
+        LocationKind.sos =>
+          '${l.sosId == null ? 'Your SOS' : 'Your private SOS'}'
+              '${active ? '' : ' (cancelled)'}',
       };
     } else {
       title = sos
@@ -92,7 +94,7 @@ class LocationBubbleContent extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              '"${l.note}"',
+              sosLine(l),
               style: text.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
             ),
           ),

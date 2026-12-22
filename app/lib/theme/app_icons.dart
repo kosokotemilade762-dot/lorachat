@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../chat/models.dart' show SosType;
 import 'phosphor.dart';
 
 /// Every icon the app uses (UI_GUIDELINES.md §4). Screens never touch Phosphor
@@ -99,6 +100,14 @@ abstract final class AppIcons {
 
   /// Always Fill: SOS must read as solid and urgent.
   static IconData get sos => PhosphorFill.siren;
+
+  /// The kind of emergency, always Fill (DECISIONS #92).
+  static IconData sosType(SosType t) => switch (t) {
+    SosType.medical => PhosphorFill.firstAid,
+    SosType.lost => PhosphorFill.question,
+    SosType.unsafe => PhosphorFill.warningCircle,
+    _ => sos,
+  };
 
   // Board / radio
   static IconData get bluetooth => PhosphorLight.bluetooth;

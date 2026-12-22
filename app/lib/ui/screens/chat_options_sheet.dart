@@ -16,6 +16,7 @@ import '../routes.dart';
 import '../widgets/name_dialog.dart';
 import 'chat_style_screen.dart';
 import 'folders_sheet.dart';
+import 'group_sos_sheet.dart';
 import 'send_options_sheet.dart';
 
 /// Everything you can do with one chat (DECISIONS #89): opened with a
@@ -204,6 +205,13 @@ class _ChatOptions extends StatelessWidget {
               () => then((p) => showFoldersSheet(p, conversationId: c.id)),
               detail: inFolders.isEmpty ? null : inFolders,
             ),
+            if (canLeave)
+              item(
+                AppIcons.sos,
+                'SOS to this group',
+                () => then((p) => startGroupSos(p, c)),
+                detail: 'Only its members get it',
+              ),
             if (c.id != ChatService.meshRoomId)
               item(
                 AppIcons.disappearing,

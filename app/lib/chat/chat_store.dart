@@ -654,6 +654,14 @@ class ChatStore extends ChangeNotifier {
       return;
     }
     final running = _latestLocation(conversationId, m.senderUserId, loc.kind);
+    final id = loc.sosId;
+    if (id != null && running?.location!.sosId == id) {
+      if (running!.location!.ended) return; // a late copy of one that's over
+    } else if (id != null && running != null && !running.location!.ended) {
+      // Its cancel never arrived; this is a new private SOS.
+      running.location!.ended = true;
+      _persist(() => repo.upsertMessage(conversationId, running));
+    }
     if (running != null && !running.location!.ended) {
       final r = running.location!;
       if (loc.kind == LocationKind.live &&

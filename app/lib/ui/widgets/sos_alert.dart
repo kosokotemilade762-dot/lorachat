@@ -3,6 +3,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 
 import '../../chat/chat_store.dart';
+import '../../chat/models.dart';
 import '../../geo/geo.dart';
 import '../../location/location_service.dart';
 import '../../theme/app_colors.dart';
@@ -81,8 +82,12 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
       store.acknowledgeSos(p.message.msgId);
     }
 
+    final type = l.sosType;
+    final room = l.sosId == null
+        ? null
+        : store.conversation(p.conversationId)?.title;
     final icon = Icon(
-      AppIcons.sos,
+      AppIcons.sosType(type),
       size: AppSizes.sosAlertIcon,
       color: AppColors.onSos,
     );
@@ -114,7 +119,10 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: AppSizes.gapLarge * 1.5),
                 Text(
-                  'SOS',
+                  [
+                    'SOS',
+                    if (type != SosType.none) type.label.toUpperCase(),
+                  ].join(' · '),
                   textAlign: TextAlign.center,
                   style: text.titleLarge?.copyWith(
                     color: AppColors.onSos,
@@ -131,10 +139,18 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                if (l.note.isNotEmpty) ...[
+                if (room != null) ...[
+                  const SizedBox(height: AppSizes.gap),
+                  Text(
+                    'Private SOS to $room',
+                    textAlign: TextAlign.center,
+                    style: text.bodyLarge?.copyWith(color: AppColors.onSos),
+                  ),
+                ],
+                if (l.plainNote.isNotEmpty) ...[
                   const SizedBox(height: AppSizes.gapLarge),
                   Text(
-                    '"${l.note}"',
+                    '"${l.plainNote}"',
                     textAlign: TextAlign.center,
                     style: text.headlineSmall?.copyWith(
                       color: AppColors.onSos,

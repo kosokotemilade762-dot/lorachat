@@ -8,6 +8,7 @@ import '../../link/switchable_node_link.dart';
 import '../../map/tile_store.dart';
 import '../../link/node_link.dart';
 import '../../location/location_service.dart';
+import '../../notify/sos_permission.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
@@ -182,6 +183,7 @@ class SettingsScreen extends StatelessWidget {
                 }
               : null,
         ),
+        const _SosPermissionTile(),
         section('Privacy'),
         action(
           AppIcons.block,
@@ -214,6 +216,14 @@ class SettingsScreen extends StatelessWidget {
             subtitle:
                 'A red banner appears on every tab; tap it to find her. '
                 'Kofi shares a pin and Ada her live location by themselves.',
+          ),
+          action(
+            AppIcons.sos,
+            'Simulate: Kofi sends a private SOS',
+            connected ? demo.simulateCrewSos : null,
+            subtitle:
+                'Join the room #crew first (password: backstage). He is safe '
+                'again after 40 s.',
           ),
           action(
             AppIcons.notification,
@@ -376,6 +386,62 @@ class SettingsScreen extends StatelessWidget {
 }
 
 /// Saved map areas: how much is stored, and a button to delete it.
+/// Android 14+ only: shows while SOS alerts may not cover the lock screen.
+class _SosPermissionTile extends StatefulWidget {
+  const _SosPermissionTile();
+
+  @override
+  State<_SosPermissionTile> createState() => _SosPermissionTileState();
+}
+
+class _SosPermissionTileState extends State<_SosPermissionTile>
+    with WidgetsBindingObserver {
+  bool _allowed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check(); // back from settings
+  }
+
+  Future<void> _check() async {
+    final ok = await SosPermission.allowed;
+    if (mounted && ok != _allowed) setState(() => _allowed = ok);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_allowed) return const SizedBox.shrink();
+    final text = Theme.of(context).textTheme;
+    return ListTile(
+      leading: Icon(
+        AppIcons.sos,
+        size: AppSizes.icon,
+        color: AppColors.warning,
+      ),
+      title: Text('Let an SOS cover the lock screen', style: text.bodyLarge),
+      subtitle: Text(
+        "Android is blocking full-screen alerts, so a friend's SOS would "
+        'only show as a notification. Tap to allow it.',
+        style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+      ),
+      onTap: SosPermission.openSettings,
+    );
+  }
+}
+
 class _OfflineMapsTile extends StatefulWidget {
   @override
   State<_OfflineMapsTile> createState() => _OfflineMapsTileState();

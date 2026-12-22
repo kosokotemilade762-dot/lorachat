@@ -23,16 +23,27 @@ class SosBanner extends StatelessWidget {
     final loc = context.watch<LocationService>();
     final text = Theme.of(context).textTheme;
     final others = store.activeSos;
-    final mine = loc.sos;
+    final mine = [?loc.sos, ?loc.groupSos];
 
     Widget? bar;
-    if (mine != null) {
-      bar = _bar(
-        context,
-        title: 'Your SOS is on',
-        subtitle: mine.lastError ?? 'Tap to add a note or cancel',
-        onTap: () =>
-            Navigator.of(context).push(slideRoute<void>(const SosScreen())),
+    if (mine.isNotEmpty) {
+      bar = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final s in mine)
+            _bar(
+              context,
+              title: s.groupId == null
+                  ? 'Your SOS is on'
+                  : 'Your SOS to '
+                        '${store.conversation(s.groupId!)?.title ?? 'a group'} '
+                        'is on',
+              subtitle: s.lastError ?? 'Tap to add a note or cancel',
+              onTap: () => Navigator.of(
+                context,
+              ).push(slideRoute<void>(SosScreen(groupId: s.groupId))),
+            ),
+        ],
       );
     } else if (others.isNotEmpty) {
       final p = others.first;

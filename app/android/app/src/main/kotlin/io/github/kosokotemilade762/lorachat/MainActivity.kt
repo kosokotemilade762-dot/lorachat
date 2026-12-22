@@ -1,13 +1,17 @@
 package io.github.kosokotemilade762.lorachat
 
 import android.app.Activity
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
@@ -30,6 +34,17 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/heading")
             .setStreamHandler(HeadingStreamHandler(applicationContext))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/alerts")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canFullScreen" -> result.success(canFullScreen())
+                    "openFullScreenSettings" -> {
+                        openFullScreenSettings()
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/thumbnail")
             .setMethodCallHandler { call, result ->
                 if (call.method == "pickImage") {
@@ -60,6 +75,28 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+    }
+
+    /** Android 14+ lets the user refuse full-screen alerts (DECISIONS #92). */
+    private fun canFullScreen(): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        return getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+    }
+
+    private fun openFullScreenSettings() {
+        if (Build.VERSION.SDK_INT < 34) return
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        } catch (e: ActivityNotFoundException) {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+            )
+        }
     }
 
     private val thumbnailWorker = Executors.newSingleThreadExecutor()
