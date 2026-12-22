@@ -92,6 +92,15 @@ jobs:
           # 2.4 kbps: reported, not gated (images are slow and costly there).
           ./build/sim/lorachat_sim --radio e220 --rate 2.4 --img-every 2400 --compare --minutes 20
 
+          # Votes and pins (DECISIONS #91): 50 people who each send one about
+          # every 20 minutes. Text delivery drops 0.8 points on average over 8
+          # layouts; one layout alone swings by a few points, hence the guard.
+          for seed in 1 2; do
+            ./build/sim/lorachat_sim --nodes 50 --area 1500 --range 600 --minutes 20 \
+              --room-every 300 --dm-every 600 --seed $seed --extra-every 1200 --compare \
+              --max-text-drop 0.04
+          done
+
   app:
     runs-on: ubuntu-24.04
     defaults:

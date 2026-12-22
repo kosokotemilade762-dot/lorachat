@@ -329,6 +329,7 @@ class DemoWorld {
           return const [];
         }
         if (got.isReaction) return const [];
+        if (got.ext != null) return _reactToExt(room, sent, got.ext!);
         final sos = got.sos;
         if (sos != null) {
           // Someone nearby answers your SOS once.
@@ -402,6 +403,49 @@ class DemoWorld {
     }
   }
 
+  final Set<int> _extSeen = {};
+
+  /// Polls get votes, a private SOS gets "I see it"; the rest is quiet.
+  Future<List<DemoReaction>> _reactToExt(
+    _DemoRoom room,
+    Frame sent,
+    ExtBody ext,
+  ) async {
+    final once = switch (ext) {
+      PollBody() => sent.msgId,
+      GroupSosBody() => ext.sosId,
+      _ => null,
+    };
+    if (once == null || !_extSeen.add(once)) return const [];
+    final me = _phones[sent.src]?.$1;
+    final out = <DemoReaction>[];
+    for (final p in room.members.map(_named)) {
+      final answer = switch (ext) {
+        PollBody() => VoteBody(
+          poll: sent.msgId,
+          choice: _rng.nextInt(ext.choices.length),
+        ),
+        GroupSosBody() when ext.sos.active && me != null => SosSeenBody(
+          toUser: me,
+          sosId: ext.sosId,
+        ),
+        _ => null,
+      };
+      if (answer == null) continue;
+      out.add((
+        delay: Duration(milliseconds: 2500 + _rng.nextInt(5000)),
+        frame: await _roomFrameInner(room, p, _extInner(p, answer)),
+      ));
+    }
+    return out;
+  }
+
+  Uint8List _extInner(DemoPeer p, ExtBody ext) => InnerPlaintext.extended(
+    sender: p.userId,
+    sentAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    ext: ext,
+  ).encode();
+
   Future<List<DemoReaction>> _reactToDm(Frame sent) async {
     final peer = peerOnNode(sent.dst);
     final phone = _phones[sent.src];
@@ -455,6 +499,7 @@ class DemoWorld {
     // Your reactions and live updates get an ACK and nothing else.
     final quiet =
         got.isReaction ||
+        got.ext != null ||
         (got.location != null && got.location!.mode != LocationMode.pin);
     if (!firstCopy || quiet) return reactions;
     final roll = _rng.nextDouble();

@@ -82,6 +82,9 @@ struct Options {
   bool shrinkRange = false;  // higher rates hear less far: range x0.8 per doubling
   double imgEverySec = 0;    // per node, mean (0 = no images)
   int imgBytes = 900;
+  // Votes, pins, timer changes (PROTOCOL.md §3.6.3): 58-byte room frames sent
+  // twice, 20 s apart, never ACKed. Per node, mean (0 = none).
+  double extraEverySec = 0;
   bool compare = false;      // run without and with images, same seed
   double maxTextDrop = 0;    // --compare: fail if room or DM delivery drops more (0 = no check)
   double maxLatencyRise = 0; // --compare: fail if room/DM p95 latency rises more (seconds)
@@ -664,6 +667,31 @@ struct SimPhone : PhoneLink {
     if (world->opt.roomAcks) roomPending.push_back(RoomPending{id, 0, world->now + kRoomWaits[0]});
   }
 
+  struct ExtraPending { uint32_t id; std::vector<uint8_t> payload; uint32_t at; };
+  std::vector<ExtraPending> extras;
+
+  void sendExtra(std::mt19937& rng) {
+    std::vector<uint8_t> payload(58 - 16);
+    for (auto& b : payload) b = static_cast<uint8_t>(rng());
+    const int tag = world->groupOf[index] + 1;
+    payload[0] = static_cast<uint8_t>(tag >> 8);
+    payload[1] = static_cast<uint8_t>(tag);
+    const uint32_t id = rng();
+    send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, id, payload);
+    extras.push_back(ExtraPending{id, payload, world->now + 20000});
+  }
+
+  void extrasDue() {
+    for (auto e = extras.begin(); e != extras.end();) {
+      if (world->now < e->at) {
+        ++e;
+        continue;
+      }
+      send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, e->id, e->payload);
+      e = extras.erase(e);
+    }
+  }
+
   // Same msg_id, fresh nonce: new bytes, same length as before is not needed.
   void resendRoom(uint32_t id) {
     std::uniform_int_distribution<int> text(10, 100);
@@ -769,6 +797,7 @@ struct SimPhone : PhoneLink {
   }
 
   void tick() {
+    extrasDue();
     announceIfDue();
     roomAcksDue();
     for (Pending& p : pending) {
@@ -894,6 +923,7 @@ void usage() {
       "  --rate R           E220: 2.4 | 4.8 | 9.6 | 19.2 (2.4); RAK preset 0-3 (2 = SF7/125)\n"
       "  --shrink-range                higher rates hear less far (range x0.8 per doubling)\n"
       "  --img-every S      (0 = off)  per node, average; each to a random node\n"
+      "  --extra-every S    (0 = off)  votes/pins per node, average, each sent twice\n"
       "  --img-bytes B      (900)      thumbnail size\n"
       "  --compare                     run without images, then with; same seed\n"
       "  --max-text-drop F  (0)        --compare: fail if room or DM delivery drops by more\n"
@@ -959,6 +989,7 @@ bool parse(int argc, char** argv, Options& o) {
       else if (a == "--backoff") o.backoffMaxMs = static_cast<int>(v);
       else if (a == "--slots") o.relaySlots = static_cast<int>(v);
       else if (a == "--img-every") o.imgEverySec = v;
+      else if (a == "--extra-every") o.extraEverySec = v;
       else if (a == "--img-bytes") o.imgBytes = static_cast<int>(v);
       else if (a == "--max-text-drop") o.maxTextDrop = v;
       else if (a == "--max-latency-rise") o.maxLatencyRise = v;
@@ -1081,6 +1112,11 @@ Results runOnce(const Options& opt) {
   std::mt19937 imgRng(w.opt.seed * 7919 + 1);
   for (int i = 0; i < n; i++) nextImg[i] = images ? imgGap(imgRng) : 1e18;
   std::uniform_int_distribution<int> pick(0, n - 1);
+  const bool extras = w.opt.extraEverySec > 0;
+  std::exponential_distribution<double> extraGap(extras ? 1.0 / (w.opt.extraEverySec * 1000) : 1.0);
+  std::mt19937 extraRng(w.opt.seed * 104729 + 5);
+  std::vector<double> nextExtra(n);
+  for (int i = 0; i < n; i++) nextExtra[i] = extras ? extraGap(extraRng) : 1e18;
 
   for (w.now = 0; w.now < end; w.now++) {
     w.finishReceptions();
@@ -1101,6 +1137,10 @@ Results runOnce(const Options& opt) {
           w.phones[i]->sendDm(to);
           nextDm[i] += dmGap(sched);
         }
+      }
+      if (extras && w.now < stopSending && w.now >= nextExtra[i]) {
+        w.phones[i]->sendExtra(extraRng);
+        nextExtra[i] += extraGap(extraRng);
       }
       if (images && w.now < stopImages && w.now >= nextImg[i]) {
         int to = static_cast<int>(imgRng() % n);
@@ -1293,6 +1333,7 @@ int main(int argc, char** argv) {
   if (opt.compare) {
     Options noImg = opt;
     noImg.imgEverySec = 0;
+    noImg.extraEverySec = 0;
     base = runOnce(noImg);
     if (!base.ok) {
       std::printf("Couldn't place %d nodes so that all are within %d hops; widen --range.\n",
@@ -1307,12 +1348,12 @@ int main(int argc, char** argv) {
                 opt.nodes, opt.ttl + 1);
     return 2;
   }
-  report(opt, r, opt.compare ? " [text + thumbnails]" : "");
+  report(opt, r, opt.compare ? (opt.imgEverySec > 0 ? " [text + thumbnails]" : " [text + votes and pins]") : "");
 
   if (opt.compare) {
     const double roomDrop = base.roomRate - r.roomRate, dmDrop = base.ackRate - r.ackRate;
     const double roomRise = r.roomP95 - base.roomP95, dmRise = r.dmP95 - base.dmP95;
-    std::printf("  effect of images on text: room delivery %+.1f pts, DM ACK %+.1f pts, "
+    std::printf("  effect on text: room delivery %+.1f pts, DM ACK %+.1f pts, "
                 "room p95 %+.2f s, DM p95 %+.2f s\n",
                 -100 * roomDrop, -100 * dmDrop, roomRise, dmRise);
     if (opt.maxTextDrop > 0 && (roomDrop > opt.maxTextDrop || dmDrop > opt.maxTextDrop)) {
