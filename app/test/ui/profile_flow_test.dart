@@ -5,12 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/demo/demo_image.dart';
 import 'package:lorachat/profile/avatar_code.dart';
-import 'package:lorachat/ui/screens/my_profile_screen.dart';
 import 'package:lorachat/ui/widgets/avatar_art.dart';
 import 'package:lorachat/ui/widgets/photo_collage.dart';
 
 import 'app_flow_test.dart' show settle;
 import 'inbox_flow_test.dart' show startApp, stopApp;
+import 'people_flow_test.dart' show tallPhone;
 
 ChatMessage photo(int id, {required bool mine}) => ChatMessage(
   msgId: id,
@@ -57,6 +57,7 @@ void main() {
   testWidgets('chat header opens the profile; collage replaces the hangout', (
     tester,
   ) async {
+    tallPhone(tester);
     final s = await startApp(tester);
     await tester.tap(find.text('Ada'));
     await settle(tester);
@@ -80,6 +81,7 @@ void main() {
   });
 
   testWidgets('build an avatar and write a bio', (tester) async {
+    tallPhone(tester);
     final s = await startApp(tester);
     await tester.tap(find.text('Settings'));
     await settle(tester);
@@ -88,16 +90,6 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Drums!');
     await tester.pump();
     expect(find.text('6/80'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.bySemanticsLabel('Face: Grin'),
-      200,
-      scrollable: find
-          .descendant(
-            of: find.byType(MyProfileScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
     await tester.tap(find.bySemanticsLabel('Face: Grin'));
     await tester.pump();
     final before = s.profiles.version;
@@ -111,6 +103,7 @@ void main() {
   });
 
   testWidgets('a group picture stays on this phone', (tester) async {
+    tallPhone(tester);
     final s = await startApp(tester);
     await tester.longPress(find.text('#crew'));
     await settle(tester);

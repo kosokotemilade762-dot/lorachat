@@ -11,29 +11,22 @@ import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
-import 'package:lorachat/ui/screens/contact_screen.dart';
+import 'package:lorachat/ui/widgets/verified_badge.dart';
 
 import 'app_flow_test.dart' show settle;
 
-/// Scrolls the profile page until [f] shows.
-Future<void> reveal(WidgetTester tester, Finder f, {bool up = false}) async {
-  await tester.scrollUntilVisible(
-    f,
-    up ? -200 : 200,
-    scrollable: find
-        .descendant(
-          of: find.byType(ContactScreen),
-          matching: find.byType(Scrollable),
-        )
-        .first,
-  );
-  await settle(tester);
+/// A tall phone, so a whole profile page is on screen.
+void tallPhone(WidgetTester tester) {
+  tester.view.physicalSize = const Size(412, 1900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
 }
 
 void main() {
   testWidgets('People: verify Ada in person, then her key changes', (
     tester,
   ) async {
+    tallPhone(tester);
     final world = (await tester.runAsync(() async {
       await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
       return DemoWorld.create(random: Random(1), ackLossRate: 0);
@@ -70,7 +63,6 @@ void main() {
     // Contact screen -> compare fingerprints -> they match.
     await tester.tap(find.text('Ada'));
     await settle(tester);
-    await reveal(tester, find.text('Compare fingerprints instead'));
     expect(find.text('Not verified'), findsOneWidget);
     await tester.tap(find.text('Compare fingerprints instead'));
     await settle(tester);
@@ -78,8 +70,7 @@ void main() {
     await tester.tap(find.text('They match'));
     await settle(tester);
     expect(find.text('Verified in person'), findsOneWidget);
-    await reveal(tester, find.bySemanticsLabel('Verified'), up: true);
-    expect(find.bySemanticsLabel('Verified'), findsOneWidget);
+    expect(find.byType(VerifiedBadge), findsOneWidget);
     await tester.tap(find.byTooltip('Back'));
     await settle(tester);
 
@@ -95,7 +86,6 @@ void main() {
     await tester.tap(find.text('Dismiss'));
     await tester.pump();
     expect(find.text('New key for "Ada"'), findsNothing);
-    await reveal(tester, find.text('Not verified')); // the new key isn't
     expect(find.text('Not verified'), findsOneWidget);
 
     await services.link.disconnect();
