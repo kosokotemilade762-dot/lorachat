@@ -21,6 +21,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Keeps Gradle's downloads between runs: Maven Central limits how often
+          # GitHub's machines may ask (HTTP 429).
+          cache: gradle
 
       - uses: subosito/flutter-action@v2
         with:
@@ -53,7 +56,16 @@ jobs:
         run: ../tools/fetch_sr_model.sh || echo "::warning::ESRGAN model not downloaded; APK will use the classic enhancer only"
 
       - run: flutter pub get
-      - run: flutter build apk --release
+      - name: Build APK (again after a minute if a download was refused)
+        run: |
+          set -o pipefail
+          for try in 1 2 3 4; do
+            flutter build apk --release 2>&1 | tee /tmp/build.log && exit 0
+            grep -q "status code 429\|Could not GET" /tmp/build.log || exit 1
+            echo "::warning::download refused, try $try"
+            sleep $((try * 60))
+          done
+          exit 1
 
       - name: Offline only, incl. permissions plugins add (fix 9)
         run: |
