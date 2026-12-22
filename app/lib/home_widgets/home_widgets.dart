@@ -95,7 +95,7 @@ class HomeWidgets {
         .where((p) => !p.blocked && now.difference(p.lastSeen) < _nearby)
         .length;
     return {
-      'unread': unread.fold(0, (n, c) => n + c.unread),
+      'unread': unread.fold<int>(0, (n, c) => n + c.unread),
       'chats': [
         for (final c in unread.take(3)) {'id': c.id, 'line': _line(c)},
       ],
