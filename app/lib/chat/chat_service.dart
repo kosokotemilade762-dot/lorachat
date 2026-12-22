@@ -1132,9 +1132,9 @@ class ChatService {
           ),
         );
         if (conv.timer != DisappearTimer.off) _watchExpiry();
-        for (final (who, when, e)
-            in _early.remove('${conv.id}|${f.msgId}') ?? const []) {
-          _onPollUpdate(conv.id, who, when, e);
+        final early = _early.remove('${conv.id}|${f.msgId}');
+        for (final (who, votedAt, e) in early ?? const <(int, int, ExtBody)>[]) {
+          _onPollUpdate(conv.id, who, votedAt, e);
         }
       case VoteBody() || PollCloseBody() when isRoom:
         _onPollUpdate(conv.id, inner.sender, inner.sentAt, ext);
