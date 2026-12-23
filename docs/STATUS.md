@@ -7,6 +7,11 @@ What is built, and what is still waiting for a test. Update this at the end of e
 The newest work is the **big update** on `feature/big-update`, waiting for the owner's phone test
 (`docs/PHASE_BIG_UPDATE.md`). The earlier hardware and phone tests below are also still open.
 
+On top of it: the **workflow rewrite** (built 2026-12-23, DECISIONS #101-#103), pull requests 7 to 18,
+each based on the one before. Large files are split and nothing should look or act differently.
+Pull request 18 contains all of it, so one phone test of its build covers both. Not tested on a
+phone or board.
+
 ## History
 
 **Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware
