@@ -124,6 +124,10 @@ void main() {
     store.ensureDirect(ada);
     store.ensureDirect(sam);
 
+    // The first board opens #mesh by itself.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.tap(find.text('Chats'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));

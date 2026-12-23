@@ -224,7 +224,7 @@ void main() {
       final read = SharedLocation.fromJson(
         (jsonDecode(jsonEncode(stored.toJson())) as Map)
             .cast<String, Object?>(),
-      );
+      )!;
       expect([read.safeOwed, read.ended, read.sosId], [
         true,
         true,
