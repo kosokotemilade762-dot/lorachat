@@ -82,7 +82,11 @@ void main() {
     final s = await startApp(tester, extra: 3);
     await tester.tap(find.text('#crew').first);
     await settle(tester);
-    await tester.enterText(find.byType(TextField), 'half a thought');
+    // No board here, so the field is off: put the draft in directly.
+    tester
+        .widget<Composer>(find.byType(Composer))
+        .controller!
+        .text = 'half a thought';
     await tester.longPress(find.text('filler number 2'));
     await settle(tester);
     await tester.tap(find.text('Select'));
@@ -175,7 +179,7 @@ void main() {
     expect(menu.overlaps(bar), isFalse);
   });
 
-  testWidgets('a swipe taken over by a scroll is not a reply', (tester) async {
+  testWidgets('a swipe the system interrupts is not a reply', (tester) async {
     var replies = 0;
     await tester.pumpWidget(
       host(

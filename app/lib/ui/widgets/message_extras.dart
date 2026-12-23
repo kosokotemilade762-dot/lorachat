@@ -173,11 +173,12 @@ class _SwipeToReplyState extends State<SwipeToReply>
       behavior: HitTestBehavior.translucent,
       onHorizontalDragUpdate: _update,
       onHorizontalDragEnd: _end,
-      onHorizontalDragCancel: () {
-        _armed = false; // taken over by a scroll: not a reply
-        _end();
-      },
-      child: Stack(
+      onHorizontalDragCancel: _end,
+      child: Listener(
+        // The system took the touch away (a call, a gesture): that also ends
+        // the drag, but it isn't you letting go.
+        onPointerCancel: (_) => _armed = false,
+        child: Stack(
         alignment: Alignment.centerLeft,
         children: [
           Opacity(
@@ -193,6 +194,7 @@ class _SwipeToReplyState extends State<SwipeToReply>
           ),
           Transform.translate(offset: Offset(_dx, 0), child: widget.child),
         ],
+      ),
       ),
     );
   }
