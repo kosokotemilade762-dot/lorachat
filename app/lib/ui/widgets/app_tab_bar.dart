@@ -53,7 +53,15 @@ class AppTabBar extends StatelessWidget {
         AppSizes.tabBarMargin,
         _below(context),
       ),
-      child: GlassSurface(
+      child: Container(
+        // The glass edge alone can't be seen on a light page.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: round,
+          border: AppColors.palette.isDark
+              ? null
+              : Border.all(color: AppColors.outline),
+        ),
+        child: GlassSurface(
         borderRadius: round,
         child: SizedBox(
           height: AppSizes.tabBarHeight,
@@ -98,6 +106,7 @@ class AppTabBar extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );
