@@ -83,6 +83,8 @@ class _MapScreenState extends State<MapScreen> {
     final me = loc.fix?.point;
     final people = store.peopleLocations;
     final radar = settings.mapRadar;
+    // Behind the floating tab bar.
+    final under = MediaQuery.paddingOf(context).bottom;
 
     // Follow the first real fix once.
     if (me != null && !_centeredOnMe && _mapReady && !loc.usingDemoPosition) {
@@ -134,7 +136,10 @@ class _MapScreenState extends State<MapScreen> {
         Expanded(
           child: Stack(
             children: [
-              Positioned.fill(child: body),
+              Positioned.fill(
+                bottom: radar || center == null ? under : 0,
+                child: body,
+              ),
               if (center != null && people.isEmpty)
                 Positioned(
                   top: AppSizes.gap,
@@ -166,7 +171,7 @@ class _MapScreenState extends State<MapScreen> {
               if (!radar && me != null)
                 Positioned(
                   left: AppSizes.pagePadding,
-                  bottom: AppSizes.pagePadding + 24,
+                  bottom: AppSizes.pagePadding + 24 + under,
                   child: _RoundButton(
                     icon: AppIcons.recenter,
                     label: 'Center on me',
@@ -175,7 +180,7 @@ class _MapScreenState extends State<MapScreen> {
                 ),
               Positioned(
                 right: AppSizes.pagePadding,
-                bottom: AppSizes.pagePadding + 24,
+                bottom: AppSizes.pagePadding + 24 + under,
                 child: loc.sos != null
                     ? _SosOnPill(
                         onTap: () =>
@@ -329,11 +334,16 @@ class _MapScreenState extends State<MapScreen> {
           ],
         ),
         // Bottom center: the corners hold "center on me" and SOS.
-        SimpleAttributionLayer(
-          alignment: Alignment.bottomCenter,
-          backgroundColor: AppColors.surface,
-          foregroundColor: AppColors.textSecondary,
-          builder: (_) => const Text(TileStore.attribution),
+        Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom,
+          ),
+          child: SimpleAttributionLayer(
+            alignment: Alignment.bottomCenter,
+            backgroundColor: AppColors.surface,
+            foregroundColor: AppColors.textSecondary,
+            builder: (_) => const Text(TileStore.attribution),
+          ),
         ),
       ],
     );

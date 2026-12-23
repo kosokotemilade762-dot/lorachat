@@ -268,8 +268,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         onPairBoard: () => _select(AppShell.boardTab),
       ),
       AppShell.peopleTab => const PeopleScreen(),
-      // Controls sit at the bottom of these two: keep them above the glass bar.
-      AppShell.mapTab => const SafeArea(top: false, child: MapScreen()),
+      // The map runs on under the floating bar and keeps its buttons above it.
+      AppShell.mapTab => const MapScreen(),
       AppShell.boardTab => const SafeArea(top: false, child: BoardScreen()),
       _ => const SettingsScreen(),
     };

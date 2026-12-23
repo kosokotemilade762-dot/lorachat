@@ -28,6 +28,9 @@ jobs:
           mkdir -p /tmp/shots
           FLUTTER_ROOT="$(dirname "$(dirname "$(readlink -f "$(which flutter)")")")" \
             flutter test test_screens/big_update_shots_test.dart --dart-define=SHOTS=/tmp/shots
+      - run: |
+          FLUTTER_ROOT="$(dirname "$(dirname "$(readlink -f "$(which flutter)")")")" \
+            flutter test test_screens/tab_bar_shot_test.dart --dart-define=PRINT_SHOTS=true
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -25,7 +25,9 @@ abstract final class AppSizes {
   static const pagePadding = 16.0;
 
   static const statusBarHeight = 44.0;
-  static const tabBarHeight = 72.0;
+  /// The floating tab bar (a pill) and the room around it.
+  static const tabBarHeight = 66.0;
+  static const tabBarMargin = 16.0;
   static const mascot = 132.0;
 
   /// Siren on the full-screen SOS alert.
