@@ -1,0 +1,7 @@
+# Review-only branches: check every file, on any base branch.
+reviews:
+  profile: assertive
+  poem: false
+  auto_review:
+    enabled: true
+    base_branches: [".*"]
