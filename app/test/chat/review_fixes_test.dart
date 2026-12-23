@@ -213,7 +213,8 @@ void main() {
       // The screen says nobody knows yet, and the room can't be left.
       expect([loc.safeWaiting(crew), loc.safeProblem(crew)], [true, isNotNull]);
       expect(c.h.service.cantLeave(crew), isNotNull);
-      c.run(c.h.service.leaveRoom(crew));
+      c.h.service.leaveRoom(crew);
+      c.fake.flushMicrotasks();
       expect(c.h.store.conversation(crew), isNotNull);
       loc.dispose(); // the app is closed
       expect(c.h.store.owedAllClears, hasLength(1));

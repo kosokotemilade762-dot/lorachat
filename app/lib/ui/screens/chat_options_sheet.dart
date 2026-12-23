@@ -248,6 +248,7 @@ class _ChatOptions extends StatelessWidget {
               AppIcons.delete,
               isRoom ? 'Clear messages' : 'Delete chat',
               () async {
+                final messenger = ScaffoldMessenger.maybeOf(page);
                 final yes = await askYesNo(
                   context,
                   title: isRoom
@@ -263,7 +264,6 @@ class _ChatOptions extends StatelessWidget {
                 );
                 if (!yes) return;
                 AppHaptics.selection();
-                final messenger = ScaffoldMessenger.maybeOf(page);
                 final kept = service.deleteChat(c.id);
                 nav.pop(!isRoom && kept == 0);
                 if (kept > 0) {

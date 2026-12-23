@@ -130,15 +130,16 @@ class _MessageActionsLayout extends StatelessWidget {
     // Reaction bar above the bubble if there's room, else below it. A long
     // message can reach past both edges of the screen: then at the top.
     final barAbove = anchor.top - _barHeight - 8 > pad.top;
-    final barTop = (barAbove ? anchor.top - _barHeight - 8 : anchor.bottom + 8)
-        .clamp(top, max(top, bottom - _barHeight));
+    final double barTop = (barAbove ? anchor.top - _barHeight - 8 : anchor.bottom + 8)
+        .clamp(top, max(top, bottom - _barHeight))
+        .toDouble();
     final barFits =
         barAbove || anchor.bottom + 8 + _barHeight + 8 + _menuHeight <= bottom;
     final bar = barFits || !canReact ? barTop : top;
     // Menu below the bubble (or the bar) if there's room, else above.
     final below = (barAbove ? anchor.bottom : bar + _barHeight) + 8;
     final above = (barAbove ? bar : anchor.top) - _menuHeight - 8;
-    final menuTop = below + _menuHeight <= bottom
+    final double menuTop = below + _menuHeight <= bottom
         ? below
         : above >= top
         ? above

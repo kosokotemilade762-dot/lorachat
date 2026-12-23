@@ -76,7 +76,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Flutter stops the tickers of a screen that's fully covered.
-    _visible = TickerMode.of(context);
+    _visible = TickerMode.valuesOf(context).enabled;
     if (_visible) {
       _onScreen = this;
       _store.openConversationId = widget.conversationId;
