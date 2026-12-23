@@ -36,7 +36,11 @@ void BlePhone::begin(uint16_t nodeId) {
 }
 
 void BlePhone::onConnect(NimBLEServer* s, ble_gap_conn_desc* desc) {
-  connectEvent_ = true;
+  portENTER_CRITICAL(&mux_);
+  linkUp_ = true;
+  linkSession_++;
+  pendingMtu_ = 23;  // until this phone asks for more
+  portEXIT_CRITICAL(&mux_);
   // Fix 8: ask for a 30-60 ms connection interval and let the board skip up
   // to 2 idle events (latency): chat-speed, not game-speed. 4 s supervision
   // timeout. The phone decides; Android and iOS usually accept this range.
@@ -45,10 +49,17 @@ void BlePhone::onConnect(NimBLEServer* s, ble_gap_conn_desc* desc) {
 }
 
 void BlePhone::onDisconnect(NimBLEServer*, ble_gap_conn_desc*) {
-  disconnectEvent_ = true;  // advertising restarts by itself (advertiseOnDisconnect)
+  portENTER_CRITICAL(&mux_);
+  linkUp_ = false;
+  portEXIT_CRITICAL(&mux_);
+  // advertising restarts by itself (advertiseOnDisconnect)
 }
 
-void BlePhone::onMTUChange(uint16_t mtu, ble_gap_conn_desc*) { pendingMtu_ = mtu; }
+void BlePhone::onMTUChange(uint16_t mtu, ble_gap_conn_desc*) {
+  portENTER_CRITICAL(&mux_);
+  pendingMtu_ = mtu;
+  portEXIT_CRITICAL(&mux_);
+}
 
 void BlePhone::onWrite(NimBLECharacteristic* c, ble_gap_conn_desc*) {
   NimBLEAttValue v = c->getValue();
@@ -78,20 +89,25 @@ void BlePhone::notify(const uint8_t* data, size_t n) {
 
 BlePhone::Event BlePhone::poll(mesh::MeshNode& node, uint32_t nowMs) {
   Event event = Event::None;
-  if (disconnectEvent_) {
+  // The link as it is now, not the events: a phone can come and go (or come
+  // back) between two loops.
+  portENTER_CRITICAL(&mux_);
+  const bool up = linkUp_;
+  const uint32_t session = linkSession_;
+  const uint16_t mtu = pendingMtu_;
+  portEXIT_CRITICAL(&mux_);
+  if (connected_ && (!up || session != session_)) {
     event = Event::Disconnected;
-    disconnectEvent_ = false;
     connected_ = false;
     outbox_.clear();
-    mtu_ = 23;
   }
-  if (connectEvent_) {
-    connectEvent_ = false;
+  if (up && !connected_) {
     connected_ = true;
+    session_ = session;
     outbox_.clear();
     event = Event::Connected;
   }
-  mtu_ = pendingMtu_;
+  mtu_ = up ? mtu : 23;
 
   // The phone's writes, one at a time, outside the critical section.
   for (;;) {

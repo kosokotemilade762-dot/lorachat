@@ -56,6 +56,10 @@ struct Rng0 : Rng {
 struct Phone : PhoneLink {
   bool isConnected = false;
   bool room = true;
+  bool allSent = true;
+  uint32_t sessionId = 1;
+  bool drained() const override { return allSent; }
+  uint32_t session() const override { return sessionId; }
   std::vector<BleMsg> got;
   bool connected() const override { return isConnected; }
   bool canTakeMore() const override { return isConnected && room; }
@@ -203,4 +207,37 @@ TEST_CASE("MeshNode: the inbox is handed over a couple per tick") {
   CHECK(phone.of(BleKind::Stored).size() == 2);
   for (uint32_t t = 2001; t < 2010; t++) node.tick(t);
   CHECK(phone.of(BleKind::Stored).size() == 10);
+}
+
+TEST_CASE("a phone that leaves mid-handover gets the frames again") {
+  Radio0 radio;
+  Rng0 rng;
+  Phone phone;
+  MeshConfig cfg;
+  cfg.nodeId = kMe;
+  MeshNode node(cfg, radio, rng, &phone);
+  uint32_t now = 1000;
+  const Bytes a = frame(kDm, 0x0C01, 21, kMe);
+  node.onRadioPacket(a.data(), a.size(), -90, now);
+
+  phone.isConnected = true;
+  phone.allSent = false;  // still in the Bluetooth queue
+  node.tick(++now);
+  CHECK(phone.of(BleKind::Stored).size() == 1);
+  CHECK(node.inbox().size() == 1);
+  phone.sessionId = 2;  // dropped and back within one loop
+  node.tick(++now);
+  CHECK(phone.of(BleKind::Stored).size() == 2);
+  phone.allSent = true;
+  node.tick(++now);
+  node.tick(++now);
+  CHECK(phone.of(BleKind::Stored).size() == 2);
+  CHECK(node.inbox().size() == 0);
+  CHECK(node.stats().inboxHanded == 1);
+}
+
+TEST_CASE("the inbox doesn't keep late image pieces, only the offer") {
+  CHECK(PhoneInbox::keeps(static_cast<uint8_t>(FrameType::ImgOffer)));
+  CHECK_FALSE(PhoneInbox::keeps(static_cast<uint8_t>(FrameType::ImgChunk)));
+  CHECK_FALSE(PhoneInbox::keeps(static_cast<uint8_t>(FrameType::ImgReq)));
 }

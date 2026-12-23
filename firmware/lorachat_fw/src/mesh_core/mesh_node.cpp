@@ -38,7 +38,8 @@ void MeshNode::setDefaultTtl(uint8_t ttl) {
 
 uint32_t MeshNode::randomIn(uint32_t lo, uint32_t hi) {
   if (hi <= lo) return lo;
-  return lo + rng_.next() % (hi - lo + 1);
+  const uint32_t span = hi - lo + 1;  // 0 = the whole 32-bit range
+  return span == 0 ? rng_.next() : lo + rng_.next() % span;
 }
 
 uint32_t MeshNode::relayDelay(size_t frameLen, int8_t rssi) {
@@ -177,8 +178,8 @@ bool MeshNode::othersAround(uint16_t exceptSrc, uint32_t nowMs) const {
 
 bool MeshNode::enqueue(const TxItem& item) {
   const bool image = isImageType(item.type);
-  if (image && imageQueued() >= cfg_.imageQueueCap) {
-    // Images may use only a few slots, so text always has room.
+  if (image && (imageQueued() >= cfg_.imageQueueCap || queueLen_ == kQueueCap)) {
+    // Images may use only a few slots, and never push anything out.
     stats_.imageQueueDrops++;
     return false;
   }
@@ -345,15 +346,20 @@ void MeshNode::refillTokens(uint32_t nowMs) {
 
 // Earliest-due item that may go now: relays once their delay is over; our own
 // frames only while the airtime guard has a token.
-int MeshNode::pickNext(uint32_t nowMs) const {
+int MeshNode::pickNext(uint32_t nowMs) {
   int best = -1;
+  if (imagePaced_ && atOrAfter(nowMs, imageNotBeforeMs_)) imagePaced_ = false;
+  // The channel may have become busy since the image frame was queued.
+  const bool busy = cfg_.imageBusyPermille != 0 && imageQueued() > 0 &&
+                    channelBusyPermille(nowMs) > cfg_.imageBusyPermille;
   for (size_t i = 0; i < queueLen_; i++) {
     const TxItem& it = queue_[i];
     if (!atOrAfter(nowMs, it.notBeforeMs)) continue;
     const bool image = isImageType(it.type);
     // Images have their own budget (taken when queued) and pacing instead of
     // the origin guard: one full-frame slot after each image frame.
-    if (image && imagePaced_ && !atOrAfter(nowMs, imageNotBeforeMs_)) continue;
+    if (image && imagePaced_) continue;
+    if (image && busy && it.type != static_cast<uint8_t>(FrameType::ImgOffer)) continue;
     if (!it.relay && !image && budgetMs_ < cfg_.originIntervalMs) continue;
     if (best < 0) {
       best = static_cast<int>(i);
@@ -371,7 +377,18 @@ int MeshNode::pickNext(uint32_t nowMs) const {
   return best;
 }
 
+// Tells the phone SENT only once the radio has really sent its frame.
+void MeshNode::settleTx() {
+  if (!txActive_) return;
+  const TxState state = radio_.txState();
+  if (state == TxState::Pending) return;
+  txActive_ = false;
+  if (state == TxState::Failed) stats_.radioErrors++;
+  if (txFromPhone_) txDone(txMsgId_, state == TxState::Done ? TxStatus::Sent : TxStatus::RadioError);
+}
+
 void MeshNode::tick(uint32_t nowMs) {
+  settleTx();
   refillTokens(nowMs);
   maybeSendStatus(nowMs);
   flushInbox(nowMs);
@@ -382,7 +399,8 @@ void MeshNode::tick(uint32_t nowMs) {
   }
   // Channel access (PLAN §5): quiet for quietMs, then a random backoff. Hearing
   // anything during the backoff starts it over.
-  if (heardAnything_ && !atOrAfter(nowMs, lastRxMs_ + cfg_.quietMs)) {
+  // (Elapsed time: a deadline kept for weeks would look like the future again.)
+  if (heardAnything_ && nowMs - lastRxMs_ < cfg_.quietMs) {
     accessPending_ = false;
     return;
   }
@@ -393,7 +411,7 @@ void MeshNode::tick(uint32_t nowMs) {
     accessRxMark_ = lastRxMs_;
   }
   if (!atOrAfter(nowMs, accessAtMs_)) return;
-  if (!radio_.ready()) return;  // AUX LOW: module busy
+  if (!radio_.ready() || txActive_) return;  // module busy
 
   TxItem item = queue_[next];
   removeAt(static_cast<size_t>(next));
@@ -421,7 +439,10 @@ void MeshNode::tick(uint32_t nowMs) {
     imagePaced_ = true;
     imageNotBeforeMs_ = nowMs + p.airtimeMs(p.maxFrame) + p.handoffMs(p.maxFrame);
   }
-  if (item.fromPhone) txDone(item.msgId, TxStatus::Sent);
+  txActive_ = true;
+  txFromPhone_ = item.fromPhone;
+  txMsgId_ = item.msgId;
+  settleTx();
   if (observer_ != nullptr) {
     Frame f;
     if (decodeFrame(item.bytes, item.n, f) == FrameError::Ok) {
@@ -478,8 +499,11 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
       std::memcpy(m.data, data, n);
       m.dataLen = static_cast<uint8_t>(n);
       toPhone(m);
-    } else if (inbox_.push(data, n, f.type, f.dst == kBroadcastId, rssi, nowMs)) {
-      stats_.inboxKept++;  // no phone: keep it for the next connection
+    } else {
+      handing_ = 0;  // the phone left: whatever it didn't get goes out again
+      if (inbox_.push(data, n, f.type, f.dst == kBroadcastId, rssi, nowMs)) {
+        stats_.inboxKept++;  // no phone: keep it for the next connection
+      }
     }
     // Nodes answer pings directly (PROTOCOL §3.5): reply = request's msg_id.
     if (cfg_.answerPings && f.type == static_cast<uint8_t>(FrameType::Ping) && f.len == 0) {
@@ -508,7 +532,7 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
     item.type = f.type;
     if (isImageType(f.type)) {
       // Queue room first, so a frame we can't queue doesn't use up budget.
-      if (imageQueued() >= cfg_.imageQueueCap) {
+      if (imageQueued() >= cfg_.imageQueueCap || queueLen_ == kQueueCap) {
         stats_.imageQueueDrops++;
         return;
       }
@@ -581,7 +605,8 @@ bool MeshNode::originate(uint8_t type, uint16_t dst, uint32_t msgId, const uint8
   if (item.n == 0) return false;
   item.type = type;
   if (isImageType(type)) {
-    if (imageQueued() >= cfg_.imageQueueCap) {
+    // Queue room first, so a refused frame doesn't use up budget.
+    if (imageQueued() >= cfg_.imageQueueCap || queueLen_ == kQueueCap) {
       stats_.imageQueueDrops++;
       return false;
     }
@@ -611,14 +636,33 @@ void MeshNode::toPhone(const BleMsg& m) {
 
 // Board inbox -> phone, oldest first, at most 2 per tick and only while the
 // link has room, so live RECVs and TX_DONEs still get through.
+// A frame leaves the inbox only after the link has passed it on; if the phone
+// drops off first, it gets it again next time (the app knows copies).
 void MeshNode::flushInbox(uint32_t nowMs) {
-  if (inbox_.size() == 0 || phone_ == nullptr || !phone_->connected()) return;
+  if (phone_ == nullptr || !phone_->connected()) {
+    handing_ = 0;
+    return;
+  }
+  if (phone_->session() != handingSession_) {
+    handingSession_ = phone_->session();
+    handing_ = 0;
+  }
+  const auto arrived = [this] {
+    if (handing_ == 0 || !phone_->drained()) return;
+    inbox_.drop(handing_);
+    stats_.inboxHanded += handing_;
+    handing_ = 0;
+  };
+  arrived();
+  if (inbox_.size() == 0) return;
+  if (handing_ == 0) inbox_.expire(nowMs);
   for (int i = 0; i < 2 && phone_->canTakeMore(); i++) {
     BleMsg m;
-    if (!inbox_.pop(m, nowMs)) return;
+    if (!inbox_.peek(handing_, m, nowMs)) break;
     toPhone(m);
-    stats_.inboxHanded++;
+    handing_++;
   }
+  arrived();
 }
 
 void MeshNode::txDone(uint32_t msgId, TxStatus status) {

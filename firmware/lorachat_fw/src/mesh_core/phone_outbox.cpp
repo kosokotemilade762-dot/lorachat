@@ -4,9 +4,16 @@
 
 namespace mesh {
 
-bool PhoneOutbox::droppable(const Slot& s) {
-  const uint8_t kind = s.bytes[0];
+bool PhoneOutbox::droppable(const uint8_t* bytes) {
+  const uint8_t kind = bytes[0];
   return kind == static_cast<uint8_t>(BleKind::Recv) || kind == static_cast<uint8_t>(BleKind::Peer);
+}
+
+int PhoneOutbox::oldest(bool (*match)(const uint8_t*)) const {
+  for (size_t i = 0; i < len_; i++) {
+    if (match(slots_[(head_ + i) % kCap].bytes)) return static_cast<int>(i);
+  }
+  return -1;
 }
 
 void PhoneOutbox::removeAt(size_t logical) {
@@ -20,15 +27,15 @@ void PhoneOutbox::removeAt(size_t logical) {
 bool PhoneOutbox::push(const uint8_t* data, size_t n) {
   if (n == 0 || n > kMaxBleMsg) return false;
   if (len_ == kCap) {
-    size_t victim = 0;  // oldest message if nothing is droppable
-    for (size_t i = 0; i < len_; i++) {
-      if (droppable(slots_[(head_ + i) % kCap])) {
-        victim = i;
-        break;
-      }
+    int victim = oldest(droppable);
+    if (victim < 0) {
+      victim = oldest([](const uint8_t* b) {
+        return b[0] == static_cast<uint8_t>(BleKind::Status);
+      });
     }
-    removeAt(victim);
     dropped_++;
+    if (victim < 0 && droppable(data)) return false;
+    removeAt(victim < 0 ? 0 : static_cast<size_t>(victim));
   }
   Slot& s = slots_[(head_ + len_) % kCap];
   s.n = static_cast<uint8_t>(n);

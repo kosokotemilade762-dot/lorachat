@@ -27,6 +27,7 @@ class RAK3172 : public mesh::Radio {
   // mesh::Radio
   bool ready() override;
   bool transmit(const uint8_t* data, size_t n) override;
+  mesh::TxState txState() override;
   const mesh::RadioProfile& profile() const override { return profile_; }
   // Air-rate code = RAK preset (SF/bandwidth, radio.h). Saved in flash.
   bool setAirRate(uint8_t code) override;
@@ -59,6 +60,7 @@ class RAK3172 : public mesh::Radio {
   bool handleEvent();
   bool waitBanner(uint32_t timeoutMs);
   bool applySettings();
+  void waitSent();
   bool queryP2pMode();
 
   HardwareSerial& port_;
@@ -68,6 +70,10 @@ class RAK3172 : public mesh::Radio {
   bool cadOn_ = false;  // AT+CAD=1 accepted
   bool busy_ = false;  // waiting for "+EVT:TXP2P DONE"
   uint32_t busySince_ = 0;
+  bool txFailed_ = false;
+  bool reportsDone_ = false;  // this module has said "TXP2P DONE" at least once
+  static constexpr uint32_t kRetryMs = 10000;
+  uint32_t retriedAt_ = 0;
   uint32_t overflows_ = 0;
   TxTiming timing_;
 

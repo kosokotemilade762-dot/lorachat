@@ -74,12 +74,30 @@ jobs:
           # DM every 10 min each. No broadcast storm (transmissions per frame),
           # airtime under budget (the busiest node hears the channel busy at
           # most 55% of the time, room ACKs included: DECISIONS #76), and >= 90% delivery.
-          for seed in 1 2; do
-            for n in 20 50; do
+          # One layout alone swings by about 2 points either way, so the 90% is
+          # the average of 6 layouts (DM ACKs: 95%), with a lower floor for each
+          # one: at 20 people a single lost ACK is already 3 points.
+          set -o pipefail
+          for n in 20 50; do
+            : > /tmp/crowd.txt
+            for seed in 1 2 3 4 5 6; do
               ./build/sim/lorachat_sim --nodes $n --area 1500 --range 600 --minutes 20 \
                 --room-every 300 --dm-every 600 --seed $seed \
-                --min-room 0.90 --min-dm 0.95 --min-dm-ack 0.95 --max-tx-per-msg 15 --max-busy 55
+                --min-room 0.85 --min-dm 0.95 --min-dm-ack 0.90 --max-tx-per-msg 15 --max-busy 55 \
+                | tee -a /tmp/crowd.txt
             done
+            awk -v n=$n '
+              function pct(after) {
+                return match($0, after " [0-9.]+%") ? substr($0, RSTART + length(after) + 1) + 0 : -1
+              }
+              /room messages :/ { room += pct("reached"); runs++ }
+              /DMs  / { ack += pct("ACK back") }
+              END {
+                if (runs != 6) exit 1
+                printf "%d people, %d layouts on average: %.1f%% room delivery, %.1f%% DM ACKs\n",
+                  n, runs, room / runs, ack / runs
+                exit !(room / runs >= 90 && ack / runs >= 95)
+              }' /tmp/crowd.txt
           done
           # Thumbnails (DECISIONS #67): 20 nodes, one 900-byte thumbnail every
           # ~2 minutes across the mesh, plus the usual text. At 9.6 kbps text

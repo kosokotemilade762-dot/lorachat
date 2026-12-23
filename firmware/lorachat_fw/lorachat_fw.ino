@@ -266,6 +266,11 @@ void benchReport() {
 // Sends the next bench frame when the radio is free (called every loop).
 void benchStep(uint32_t now) {
   if (!benchTx.active) return;
+  // Both the end and the gap count from when a frame has really gone out.
+  if (radio.txState() == mesh::TxState::Pending) {
+    benchTx.lastSentMs = now;
+    return;
+  }
   if (benchTx.sent >= benchTx.total) {
     benchTx.active = false;
     Serial.printf("[BENCH TX] sent %u frames in %lu ms\n", benchTx.total,

@@ -93,8 +93,10 @@ bool E220::setAirRate(uint8_t code) {
   if (code > mesh::kAirRate19k2) return false;
   const mesh::RadioProfile old = profile_;
   // Let a frame that is still going out finish first (AUX HIGH = idle).
-  while (static_cast<int32_t>(millis() - busyUntil_) < 0) delay(1);
+  while (handingOver()) delay(1);
   waitAux(3000);
+  trackAux();
+  txPending_ = false;
   profile_ = mesh::e220Profile(code);
   const uint16_t tenths = mesh::airRateTenthsKbps(code);
   if (!writeConfig(nullptr)) {
@@ -106,12 +108,24 @@ bool E220::setAirRate(uint8_t code) {
   }
   configOk_ = true;
   Preferences prefs;
-  prefs.begin(kPrefsNs, false);
-  prefs.putUChar(kPrefsRate, code);
+  const bool saved = prefs.begin(kPrefsNs, false) && prefs.putUChar(kPrefsRate, code) == 1;
   prefs.end();
+  if (!saved) {
+    // After a restart this board would be back on the old rate, alone.
+    profile_ = old;
+    configOk_ = writeConfig(nullptr);
+    Serial.println("[E220] could not save the new air rate; old rate kept");
+    return false;
+  }
   // Also printed when the app changes the rate over Bluetooth.
   Serial.printf("[E220] air rate now %u.%u kbps (saved)\n", tenths / 10, tenths % 10);
   return true;
+}
+
+// Our frame is still going through the UART into the module.
+bool E220::handingOver() {
+  if (handoff_ && millis() - handoffAt_ >= handoffMs_) handoff_ = false;
+  return handoff_;
 }
 
 void E220::trackAux() {
@@ -129,6 +143,21 @@ void E220::trackAux() {
     txPending_ = false;
   }
   auxWasLow_ = low;
+  if (!txPending_ || now - txStartMs_ < txExpectMs_) return;
+  // Twice the expected time is over. AUX HIGH: sent, we only missed the edge.
+  // Still LOW: listen-before-talk may hold it back a little longer.
+  if (!low) {
+    txPending_ = false;
+  } else if (now - txStartMs_ >= txExpectMs_ + kStuckMs) {
+    txPending_ = false;
+    txFailed_ = true;
+  }
+}
+
+mesh::TxState E220::txState() {
+  trackAux();
+  if (txPending_) return mesh::TxState::Pending;
+  return txFailed_ ? mesh::TxState::Failed : mesh::TxState::Done;
 }
 
 bool E220::ready() {
@@ -136,7 +165,7 @@ bool E220::ready() {
   // Not while our last frame is still going into the module, not mid-packet
   // from the module, and only with AUX HIGH (PLAN §3). AUX HIGH again after a
   // write also means the module finished sending it.
-  if (static_cast<int32_t>(millis() - busyUntil_) < 0) return false;
+  if (handingOver()) return false;
   if (txPending_) return false;
   if (rxLen_ > 0 || Serial1.available()) return false;
   return digitalRead(kPinAux) == HIGH;
@@ -148,19 +177,19 @@ bool E220::transmit(const uint8_t* data, size_t n) {
   if (Serial1.availableForWrite() < static_cast<int>(n)) return false;
   Serial1.write(data, n);  // one write per packet
   // ~1.04 ms per byte at 9600 8N1; AUX goes LOW once the module has it.
-  busyUntil_ = millis() + (n * 1042) / 1000 + 5;
+  handoff_ = true;
+  handoffAt_ = millis();
+  handoffMs_ = (n * 1042) / 1000 + 5;
   txPending_ = true;
   txStartMs_ = millis();
-  txDeadline_ = txStartMs_ + 2 * (profile_.handoffMs(n) + profile_.airtimeMs(n)) + 200;
+  txExpectMs_ = 2 * (profile_.handoffMs(n) + profile_.airtimeMs(n)) + 200;
+  txFailed_ = false;
   auxWasLow_ = false;
   return true;
 }
 
 bool E220::poll(uint8_t* out, size_t& n, int8_t& rssi) {
   trackAux();
-  // A write whose AUX edge we missed: stop waiting for it after twice the
-  // expected time (listen-before-talk can delay a send a little).
-  if (txPending_ && static_cast<int32_t>(millis() - txDeadline_) > 0) txPending_ = false;
   while (Serial1.available()) {
     const uint8_t c = Serial1.read();
     if (rxLen_ < sizeof(rx_)) {

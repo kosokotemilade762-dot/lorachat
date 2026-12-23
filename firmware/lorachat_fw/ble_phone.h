@@ -29,6 +29,8 @@ class BlePhone : public mesh::PhoneLink,
   void notify(const uint8_t* data, size_t n) override;
   // Subscribed and the outbox is mostly empty: the board inbox may go out.
   bool canTakeMore() const override;
+  bool drained() const override { return outbox_.size() == 0; }
+  uint32_t session() const override { return session_; }
 
   uint16_t mtu() const { return mtu_; }
   uint32_t droppedTooBig() const { return droppedTooBig_; }
@@ -57,12 +59,13 @@ class BlePhone : public mesh::PhoneLink,
   portMUX_TYPE mux_ = portMUX_INITIALIZER_UNLOCKED;
   InMsg inbox_[kInboxCap];
   size_t inHead_ = 0, inLen_ = 0;
-  volatile bool connectEvent_ = false;
-  volatile bool disconnectEvent_ = false;
-  volatile uint16_t pendingMtu_ = 23;
+  bool linkUp_ = false;
+  uint32_t linkSession_ = 0;  // +1 per connection
+  uint16_t pendingMtu_ = 23;
 
   // loop() only.
   bool connected_ = false;
+  uint32_t session_ = 0;
   uint16_t mtu_ = 23;
   mesh::PhoneOutbox outbox_;
   uint32_t lastNotifyMs_ = 0;

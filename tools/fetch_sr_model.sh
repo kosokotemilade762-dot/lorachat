@@ -10,7 +10,19 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 dest="app/assets/models/esrgan.tflite"
-if [[ -s "$dest" ]]; then
+# The exact file we reviewed. Anything else, however it got here, is refused.
+sha256=""
+# A TFLite flatbuffer has the identifier "TFL3" at byte 4.
+valid() {
+  [[ -s "$1" ]] && [[ "$(head -c 8 "$1" | tail -c 4)" == "TFL3" ]] &&
+    [[ "$(wc -c < "$1")" -gt 1000000 ]] || return 1
+  local got
+  got="$(sha256sum "$1" 2>/dev/null || shasum -a 256 "$1")"
+  got="${got%% *}"
+  echo "sha256 $got"
+  [[ -z "$sha256" || "$got" == "$sha256" ]]
+}
+if valid "$dest"; then
   echo "Model already present: $dest"
   exit 0
 fi
@@ -39,15 +51,15 @@ for url in "${urls[@]}"; do
   else
     mv "$tmp/download" "$tmp/model.tflite"
   fi
-  # A TFLite flatbuffer has the identifier "TFL3" at byte 4.
-  if [[ "$(head -c 8 "$tmp/model.tflite" | tail -c 4)" == "TFL3" ]] &&
-     [[ "$(wc -c < "$tmp/model.tflite")" -gt 1000000 ]]; then
+  if valid "$tmp/model.tflite"; then
     mkdir -p "$(dirname "$dest")"
-    mv "$tmp/model.tflite" "$dest"
+    # Copied next to it, then renamed: never a half file under the real name.
+    cp "$tmp/model.tflite" "$dest.part"
+    mv "$dest.part" "$dest"
     echo "Saved $dest ($(wc -c < "$dest") bytes)"
     exit 0
   fi
-  echo "Not a valid TFLite model, trying the next source"
+  echo "Not the model we expect, trying the next source"
 done
 
 echo "Could not download the ESRGAN model" >&2

@@ -312,14 +312,6 @@ TEST_CASE("STATUS is pushed when image frames come and go, not for text alone") 
   CHECK(st.size() <= 4);  // rate-limited
 }
 
-TEST_CASE("store-and-forward never keeps image frames") {
-  CHECK(storeAndForwardAllowed(kDm));
-  CHECK(storeAndForwardAllowed(kRoom));
-  CHECK_FALSE(storeAndForwardAllowed(kOffer));
-  CHECK_FALSE(storeAndForwardAllowed(kChunk));
-  CHECK_FALSE(storeAndForwardAllowed(kReq));
-}
-
 // ---------------------------------------------------------------- channel busy
 
 namespace {

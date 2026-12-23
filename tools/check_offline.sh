@@ -9,6 +9,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
+# A file that isn't there would look like "nothing found".
+for need in app/pubspec.lock app/lib firmware app/android/app/src/main/AndroidManifest.xml; do
+  [ -r "$need" ] || { echo "OFFLINE CHECK FAILED: can't read $need"; exit 1; }
+done
 bad() { echo "OFFLINE CHECK FAILED: $*"; fail=1; }
 
 # 1. No tracking or cloud SDKs, direct or transitive (pubspec.lock). ML Kit (the

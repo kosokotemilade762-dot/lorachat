@@ -23,6 +23,7 @@ class E220 : public mesh::Radio {
   // mesh::Radio
   bool ready() override;
   bool transmit(const uint8_t* data, size_t n) override;
+  mesh::TxState txState() override;
   const mesh::RadioProfile& profile() const override { return profile_; }
   // Rewrites REG0 only, reads it back, saves the rate in flash if it worked.
   bool setAirRate(uint8_t code) override;
@@ -54,10 +55,12 @@ class E220 : public mesh::Radio {
   size_t readBytes(uint8_t* buf, size_t n, uint32_t timeoutMs);
   bool writeConfig(Stream* log);
   void trackAux();
+  bool handingOver();
 
   mesh::RadioProfile profile_ = mesh::e220Profile(mesh::kAirRate2k4);
   bool configOk_ = false;
-  uint32_t busyUntil_ = 0;  // UART still shifting our frame into the module
+  bool handoff_ = false;  // UART still shifting our frame into the module
+  uint32_t handoffAt_ = 0, handoffMs_ = 0;
   uint8_t rx_[mesh::kMaxFrame + 1];
   size_t rxLen_ = 0;
   bool rxOverflow_ = false;
@@ -67,7 +70,9 @@ class E220 : public mesh::Radio {
   // AUX tracking for TxTiming.
   bool txPending_ = false;   // a frame was written and AUX hasn't come back HIGH yet
   uint32_t txStartMs_ = 0;
-  uint32_t txDeadline_ = 0;
+  uint32_t txExpectMs_ = 0;
+  static constexpr uint32_t kStuckMs = 3000;  // the module's LBT waits 2 s at most
+  bool txFailed_ = false;
   bool auxWasLow_ = false;
   uint32_t auxLowAt_ = 0;
   TxTiming timing_;

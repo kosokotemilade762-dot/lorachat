@@ -533,7 +533,8 @@ It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
 | `0x86` | `STORED` | `rssi` (1, signed dBm), `age_s` (2, seconds since the board heard it, saturates at 65535), frame (13–200 bytes). Same layout as `PEER`. |
 
 `TX_DONE.status` values:
-- 0 = `SENT` (transmitted over LoRa)
+- 0 = `SENT` (transmitted over LoRa; sent once the radio module says it's done, not when it
+  takes the frame)
 - 1 = `QUEUE_FULL`
 - 2 = `INVALID` (the SEND couldn't be framed)
 - 3 = `RADIO_ERROR`
@@ -562,11 +563,12 @@ as received, so the app re-validates it with the frame decoder.
 
 **Board inbox (`STORED`, fix 3, DECISIONS #77).** While no phone is connected, the board keeps
 the frames it would have sent as `RECV` in a ring of **32**, except `ANNOUNCE` (the peer
-cache has those), `ROOM_ACK` and `PING`. When it's full, the oldest **broadcast** frame is
+cache has those), `ROOM_ACK`, `PING`, `IMG_CHUNK` and `IMG_REQ`. When it's full, the oldest **broadcast** frame is
 dropped first, then the oldest frame (so DMs to this board outlast room chatter). Frames older
 than **1 hour** are dropped. After a phone connects (and subscribes), the board sends them as
 `STORED`, **oldest first**, a few at a time so live traffic still gets through, and empties
-the ring. The app handles `STORED` like `RECV`, but the message was received `age_s` seconds
+the ring. A frame leaves the ring only when the Bluetooth link has passed it on: if the phone
+drops off first, it gets it again on the next connection (the app ignores copies). The app handles `STORED` like `RECV`, but the message was received `age_s` seconds
 ago (that's the "received" time it shows). Older apps ignore it (unknown kind).
 
 ### 4.3 BLE decode errors
@@ -834,7 +836,7 @@ Boards look only at the frame `type` (never the payload):
   is heard (text frames need 2 copies, `suppressAfter`).
 - At most 4 `IMG_*` frames in the 16-frame queue. When the queue is full, `IMG_*` frames are
   dropped first (the phone gets `TX_DONE` `QUEUE_FULL` for its own, and sends it again).
-- Image frames are never kept for store-and-forward.
+- `IMG_CHUNK` and `IMG_REQ` are never kept for store-and-forward; an `IMG_OFFER` is (§4.2).
 
 These values come from the 20-node simulator (`tools/sim`, DECISIONS #69). With one 900-byte
 thumbnail every ~2 minutes across the mesh at 9.6 kbps, text delivery stays within about 2

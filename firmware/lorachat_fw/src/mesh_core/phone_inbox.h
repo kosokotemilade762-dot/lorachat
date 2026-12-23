@@ -16,7 +16,8 @@ class PhoneInbox {
   static constexpr uint32_t kMaxAgeMs = 60UL * 60UL * 1000UL;  // 1 hour
 
   // Frame types worth keeping: not ANNOUNCE (the peer cache has those),
-  // ROOM_ACK (only a "heard by" count) or PING (the board answers itself).
+  // ROOM_ACK (only a "heard by" count), PING (the board answers itself) or
+  // IMG_CHUNK / IMG_REQ (the transfer has long given up; they'd push out DMs).
   static bool keeps(uint8_t type);
 
   // Keeps one frame heard at nowMs (n <= kMaxFrame). When full, the oldest
@@ -25,8 +26,14 @@ class PhoneInbox {
   bool push(const uint8_t* frame, size_t n, uint8_t type, bool broadcast, int8_t rssi,
             uint32_t nowMs);
 
-  // The oldest frame as a STORED message (age at nowMs); false when empty.
-  // Expired frames are dropped on the way.
+  // Drops frames older than an hour.
+  void expire(uint32_t nowMs);
+  // Frame i (0 = oldest) as a STORED message (age at nowMs); false if there is
+  // none. It stays here until drop(): the phone may leave before it has it.
+  bool peek(size_t i, BleMsg& out, uint32_t nowMs) const;
+  // Forgets the n oldest frames.
+  void drop(size_t n);
+  // expire + peek + drop of the oldest one.
   bool pop(BleMsg& out, uint32_t nowMs);
 
   size_t size() const { return len_; }
@@ -43,6 +50,7 @@ class PhoneInbox {
     uint8_t bytes[kMaxFrame] = {};
   };
   Entry& at(size_t logical) { return slots_[(head_ + logical) % kCap]; }
+  const Entry& at(size_t logical) const { return slots_[(head_ + logical) % kCap]; }
   void removeAt(size_t logical);
 
   Entry slots_[kCap];

@@ -27,6 +27,10 @@ class PhoneLink {
   // Room for more right now (subscribed, outgoing buffer not filling up)?
   // The board inbox is handed over only then, a few messages at a time.
   virtual bool canTakeMore() const { return connected(); }
+  // Everything notified so far has left the board.
+  virtual bool drained() const { return true; }
+  // Changes with every new connection, so a quick reconnect is noticed.
+  virtual uint32_t session() const { return 0; }
 };
 
 class Rng {
@@ -122,9 +126,6 @@ constexpr uint8_t kTtlCap = 4;
 // Send order when several frames are due (PROTOCOL.md §6.2): higher first.
 enum class TxPriority : uint8_t { Image = 0, Other = 1, Room = 2, Dm = 3, Ack = 4 };
 TxPriority priorityOf(uint8_t frameType);
-
-// Phase 7 store-and-forward must not keep image frames (PROTOCOL.md §6.2).
-inline bool storeAndForwardAllowed(uint8_t frameType) { return !isImageType(frameType); }
 
 class MeshNode {
  public:
@@ -247,7 +248,8 @@ class MeshNode {
   uint8_t textSuppressAfter(uint32_t nowMs) const;
   bool enqueue(const TxItem& item);
   void removeAt(size_t i);
-  int pickNext(uint32_t nowMs) const;
+  int pickNext(uint32_t nowMs);
+  void settleTx();
   void refillTokens(uint32_t nowMs);
   void cachePeer(const uint8_t* data, size_t n, uint16_t src, int8_t rssi, uint32_t nowMs);
   void toPhone(const BleMsg& m);
@@ -261,6 +263,11 @@ class MeshNode {
   PhoneLink* phone_;
   PhoneInbox inbox_;
   void flushInbox(uint32_t nowMs);
+  size_t handing_ = 0;  // oldest inbox frames on their way to the phone
+  uint32_t handingSession_ = 0;
+  bool txActive_ = false;  // the radio has a frame it may not have sent yet
+  bool txFromPhone_ = false;
+  uint32_t txMsgId_ = 0;
   MeshObserver* observer_;
   MeshStats stats_;
   uint16_t batteryMv_ = 0;

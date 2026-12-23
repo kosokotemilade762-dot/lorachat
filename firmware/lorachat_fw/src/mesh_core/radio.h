@@ -74,6 +74,13 @@ uint16_t airRateTenthsKbps(uint8_t airRateCode);
 // The same for any radio: the E220 rate, or the RAK preset's LoRa bit rate.
 uint16_t airRateTenthsKbps(RadioKind kind, uint8_t airRateCode);
 
+// What became of the last frame handed to transmit().
+enum class TxState : uint8_t {
+  Done,     // it went out (or nothing was sent yet)
+  Pending,  // the module still has it
+  Failed,   // the module gave up or never said it was sent
+};
+
 // A LoRa module. ready() = idle, a frame may be handed over now (E220: AUX
 // HIGH). transmit() hands over one whole frame and returns false if it can't.
 // Receiving is polled by the sketch, which passes packets to
@@ -84,6 +91,8 @@ class Radio {
   virtual ~Radio() = default;
   virtual bool ready() = 0;
   virtual bool transmit(const uint8_t* data, size_t n) = 0;
+  // A module that takes frames has not sent them yet: TX_DONE waits for this.
+  virtual TxState txState() { return TxState::Done; }
 
   // Timing and size of this radio at its current settings.
   virtual const RadioProfile& profile() const { return defaultProfile_; }

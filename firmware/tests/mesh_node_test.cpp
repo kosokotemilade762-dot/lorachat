@@ -19,6 +19,8 @@ struct FakeRadio : Radio {
   bool isReady = true;
   bool fail = false;
   std::vector<Bytes> sent;
+  TxState state = TxState::Done;
+  TxState txState() override { return state; }
   bool ready() override { return isReady; }
   bool transmit(const uint8_t* d, size_t n) override {
     if (fail) return false;
@@ -436,7 +438,7 @@ TEST_CASE("slotted relays: a far (weak) node relays before a near (strong) one")
     if (nearAt == 0 && !near.radio.sent.empty()) nearAt = t + 1;
   }
   REQUIRE(farAt > 0);
-  REQUIRE(nearAt > 0);
+  REQUIRE(nearAt > farAt);
   // A whole slot apart at least: one packet's airtime + UART hand-off.
   CHECK(nearAt - farAt >= far.node.airtimeMs(in.size()));
   CHECK(farAt >= 200);
@@ -446,4 +448,36 @@ TEST_CASE("airtime estimate: a full 200-byte frame holds the channel ~0.7 s") {
   Rig r;
   CHECK(r.node.airtimeMs(200) == 696);
   CHECK(r.node.airtimeMs(13) == 73);
+}
+
+TEST_CASE("TX_DONE waits until the radio has really sent the frame") {
+  Rig r;
+  r.radio.state = TxState::Pending;
+  r.phoneSend(kRoom, kBroadcastId, 0x55, kPayload);
+  r.run(3000);
+  CHECK(r.radio.sent.size() == 1);
+  CHECK(r.phone.of(BleKind::TxDone).empty());
+  r.radio.state = TxState::Done;
+  r.run(1);
+  REQUIRE(r.phone.of(BleKind::TxDone).size() == 1);
+  CHECK(r.phone.of(BleKind::TxDone)[0].status == static_cast<uint8_t>(TxStatus::Sent));
+
+  r.radio.state = TxState::Pending;
+  r.phoneSend(kRoom, kBroadcastId, 0x56, kPayload);
+  r.run(3000);
+  r.radio.state = TxState::Failed;
+  r.run(1);
+  REQUIRE(r.phone.of(BleKind::TxDone).size() == 2);
+  CHECK(r.phone.of(BleKind::TxDone)[1].msgId == 0x56);
+  CHECK(r.phone.of(BleKind::TxDone)[1].status == static_cast<uint8_t>(TxStatus::RadioError));
+}
+
+TEST_CASE("sending still works after weeks of silence") {
+  Rig r;
+  r.now = 1000;
+  r.hear(frameBytes(kRoom, 0x0C0D, 0x7777, 1, 0, kPayload));
+  r.now += 0x80000032u;  // ~25 days: a stored deadline would look like the future
+  r.phoneSend(kRoom, kBroadcastId, 0x57, kPayload);
+  r.run(3000);
+  CHECK(r.radio.sent.size() == 1);
 }
