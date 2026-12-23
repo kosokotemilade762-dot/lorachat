@@ -201,9 +201,12 @@ void main() {
       await db.execute('ALTER TABLE $t DROP COLUMN extra');
     }
     await db.execute('DROP TABLE deleted_messages');
+    await db.execute('DROP TABLE blobs');
     await db.setVersion(7);
     await db.close();
     repo = await open();
+    await repo.setBlob('pic:me', Uint8List(3)); // the table is back
+    expect((await repo.load()).blobs.keys, ['pic:me']);
     await survivesRestart(repo);
     await repo.close();
     await dir.delete(recursive: true);

@@ -106,6 +106,11 @@ void main() {
     }
     await link.simulateSos();
     await tester.pump(const Duration(milliseconds: 600));
+    // Or its full-screen alert would be in every picture.
+    for (final p in services.store.unacknowledgedSos.toList()) {
+      services.store.acknowledgeSos(p.message.msgId);
+    }
+    await settle(tester);
 
     await tester.tap(find.text('Map'));
     await settle(tester);

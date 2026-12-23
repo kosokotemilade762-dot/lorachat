@@ -12,6 +12,7 @@ import '../../home_widgets/home_widgets.dart';
 import '../../link/node_link.dart';
 import '../../location/location_service.dart';
 import '../../notify/message_notifier.dart';
+import '../../notify/sos_permission.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
@@ -189,16 +190,31 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final store = _store;
     if (!mounted || store == null) return;
     final want = store.unacknowledgedSos.isNotEmpty;
+    if (want) _lockedAgain = false;
     if (want && _sosAlert == null) {
       final entry = OverlayEntry(
         builder: (_) => Positioned.fill(child: SosAlert(onFind: _findFromAlert)),
       );
       _sosAlert = entry;
       Overlay.of(context, rootOverlay: true).insert(entry);
-    } else if (!want && _sosAlert != null) {
-      _sosAlert!.remove();
-      _sosAlert = null;
+    } else if (!want) {
+      _closeSosAlert();
     }
+  }
+
+  bool _lockedAgain = false;
+
+  /// Locks the app again before the alert goes away, so whoever taps "I see
+  /// it" on a locked phone doesn't end up in your chats.
+  Future<void> _closeSosAlert() async {
+    if (_sosAlert == null && _lockedAgain) return;
+    _lockedAgain = true;
+    final alert = _sosAlert;
+    await SosPermission.alertGone();
+    if (alert == null || _sosAlert != alert) return;
+    if (_store?.unacknowledgedSos.isNotEmpty ?? false) return; // a new one
+    alert.remove();
+    _sosAlert = null;
   }
 
   void _findFromAlert(int userId) {

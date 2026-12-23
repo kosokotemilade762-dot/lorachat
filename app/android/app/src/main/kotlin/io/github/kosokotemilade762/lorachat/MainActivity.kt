@@ -1,6 +1,7 @@
 package io.github.kosokotemilade762.lorachat
 
 import android.app.Activity
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -15,12 +16,15 @@ import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.os.Bundle
+import android.view.Display
+import android.view.Surface
 import android.view.WindowManager
 import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -40,6 +44,11 @@ class MainActivity : FlutterActivity() {
                     "canFullScreen" -> result.success(canFullScreen())
                     "openFullScreenSettings" -> {
                         openFullScreenSettings()
+                        result.success(null)
+                    }
+                    // The last SOS alert is about to close: lock the app again.
+                    "sosAlertGone" -> {
+                        showOverLockScreen(false)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -140,7 +149,7 @@ class MainActivity : FlutterActivity() {
         pickResult?.success(null) // a picker that never came back
         pickResult = result
         val intent = if (Build.VERSION.SDK_INT >= 33) {
-            Intent(MediaStore.ACTION_PICK_IMAGES)
+            Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*") // else videos too
         } else {
             Intent(Intent.ACTION_GET_CONTENT)
                 .setType("image/*")
@@ -212,15 +221,26 @@ class MainActivity : FlutterActivity() {
     /**
      * Someone's SOS (DECISIONS #88): its full-screen notification opens the
      * app, which then shows over the lock screen and turns the screen on.
-     * Only for SOS, and only until the app leaves the screen, so your chats
-     * are never shown over the lock screen otherwise.
+     * Only for SOS, and only until the alert closes ("sosAlertGone") or the
+     * app leaves the screen, so your chats are never shown over the lock
+     * screen. Any app can send this intent, so it only counts while our own
+     * SOS notification is really up.
      */
     private fun wakeForSos(intent: Intent?) {
         val payload = intent?.getStringExtra("payload") ?: return
-        if (intent.action == "SELECT_NOTIFICATION" && payload.startsWith("sos:")) {
+        if (intent.action == "SELECT_NOTIFICATION" && payload.startsWith("sos:") && sosIsShowing()) {
             showOverLockScreen(true)
         }
     }
+
+    private fun sosIsShowing(): Boolean =
+        getSystemService(NotificationManager::class.java).activeNotifications.any {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                it.notification.channelId == SOS_CHANNEL
+            } else {
+                it.notification.category == Notification.CATEGORY_ALARM
+            }
+        }
 
     private fun showOverLockScreen(on: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -236,6 +256,9 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val PICK_IMAGE = 4207
+
+        /** PluginNotificationSink's channel for SOS alerts. */
+        private const val SOS_CHANNEL = "sos_v1"
         private const val MAX_PICK_BYTES = 40 * 1024 * 1024
     }
 }
@@ -293,7 +316,9 @@ class HeadingStreamHandler(context: Context) : EventChannel.StreamHandler, Senso
     private var sink: EventChannel.EventSink? = null
     private var declination = 0f
     private var last = Float.NaN
+    private val displays = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     private val rotation = FloatArray(9)
+    private val turned = FloatArray(9)
     private val orientation = FloatArray(3)
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
@@ -324,7 +349,16 @@ class HeadingStreamHandler(context: Context) : EventChannel.StreamHandler, Senso
         // Some older phones report 5 values; this call wants at most 4.
         val v = if (event.values.size > 4) event.values.copyOf(4) else event.values
         SensorManager.getRotationMatrixFromVector(rotation, v)
-        SensorManager.getOrientation(rotation, orientation)
+        // The sensor counts from the phone's own top; the Find arrow needs the
+        // top of the screen, which is another side when the phone is on its side.
+        val (x, y) = when (displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation) {
+            Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
+            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
+            Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
+            else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
+        }
+        SensorManager.remapCoordinateSystem(rotation, x, y, turned)
+        SensorManager.getOrientation(turned, orientation)
         val deg = ((Math.toDegrees(orientation[0].toDouble()) + declination + 360.0) % 360.0).toFloat()
         // Skip tiny changes so the Dart side isn't flooded.
         if (!last.isNaN() && Math.abs(deg - last) < 0.5f) return

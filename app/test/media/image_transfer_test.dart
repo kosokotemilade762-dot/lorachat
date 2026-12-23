@@ -178,10 +178,8 @@ Uint8List randomImage(int n, Random r) =>
     final image = randomImage(size, rng);
     Duration? doneAt;
     bob.transfers.onIncomingChanged = (img) {
-      if (img.state != IncomingImageState.loading &&
-          img.state != IncomingImageState.offered) {
-        doneAt ??= async.elapsed;
-      }
+      // "Incomplete" isn't the end: a late piece can still finish it.
+      if (img.state == IncomingImageState.complete) doneAt ??= async.elapsed;
     };
 
     ImageOfferInner? offer;

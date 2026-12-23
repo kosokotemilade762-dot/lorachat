@@ -1,4 +1,5 @@
 // Bugs found by the CodeRabbit review of the whole app (DECISIONS #95).
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -218,6 +219,17 @@ void main() {
       expect(c.h.store.conversation(crew), isNotNull);
       loc.dispose(); // the app is closed
       expect(c.h.store.owedAllClears, hasLength(1));
+      // As it is written to the database and read again.
+      final stored = c.h.store.owedAllClears.single.$2.location!;
+      final read = SharedLocation.fromJson(
+        (jsonDecode(jsonEncode(stored.toJson())) as Map)
+            .cast<String, Object?>(),
+      );
+      expect([read.safeOwed, read.ended, read.sosId], [
+        true,
+        true,
+        stored.sosId,
+      ]);
 
       c.h.link.sent.clear();
       final again = location(c, FakePositions())..resumeSos();

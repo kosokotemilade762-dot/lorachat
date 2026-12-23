@@ -114,7 +114,115 @@ Future<void> roundTrip(ChatRepository repo) async {
   );
 }
 
+/// What each version of the app added, exactly as it was released.
+const _added = <int, List<String>>{
+  1: [
+    '''CREATE TABLE conversations(
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+        room_tag INTEGER, peer_user_id INTEGER, unread INTEGER NOT NULL,
+        joined INTEGER NOT NULL, protected_room INTEGER NOT NULL)''',
+    '''CREATE TABLE messages(
+        conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL,
+        text TEXT NOT NULL, outgoing INTEGER NOT NULL, at_ms INTEGER NOT NULL,
+        sender_name TEXT NOT NULL, status TEXT NOT NULL, rssi INTEGER,
+        PRIMARY KEY(conversation_id, sender_user_id, msg_id))''',
+    'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
+    '''CREATE TABLE peers(
+        user_id INTEGER PRIMARY KEY, nickname TEXT NOT NULL, node_id INTEGER NOT NULL,
+        public_key BLOB NOT NULL, last_seen_ms INTEGER NOT NULL, rssi INTEGER)''',
+    'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  ],
+  2: [
+    'ALTER TABLE peers ADD COLUMN verified INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE peers ADD COLUMN key_changed_from INTEGER',
+  ],
+  3: [
+    'ALTER TABLE messages ADD COLUMN reply_to INTEGER',
+    'ALTER TABLE messages ADD COLUMN reactions TEXT',
+  ],
+  4: ['ALTER TABLE messages ADD COLUMN location TEXT'],
+  5: [
+    'ALTER TABLE messages ADD COLUMN image_offer BLOB',
+    'ALTER TABLE messages ADD COLUMN image_bytes BLOB',
+  ],
+  6: [
+    'ALTER TABLE messages ADD COLUMN sent_at_ms INTEGER',
+    'ALTER TABLE messages ADD COLUMN heard_by INTEGER NOT NULL DEFAULT 0',
+  ],
+  7: ['ALTER TABLE messages ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0'],
+};
+
 void main() {
+  for (var version = 1; version <= 7; version++) {
+    test('a real v$version database keeps its chats when it upgrades', () async {
+      sqfliteFfiInit();
+      final dir = await Directory.systemTemp.createTemp('lorachat_old');
+      final path = '${dir.path}/lorachat.db';
+      final db = await databaseFactoryFfi.openDatabase(path);
+      for (var v = 1; v <= version; v++) {
+        for (final sql in _added[v]!) {
+          await db.execute(sql);
+        }
+      }
+      await db.insert('conversations', {
+        'id': 'room:#crew',
+        'kind': 'room',
+        'title': '#crew',
+        'room_tag': 2027,
+        'unread': 2,
+        'joined': 1,
+        'protected_room': 1,
+      });
+      for (var i = 1; i <= 3; i++) {
+        await db.insert('messages', {
+          'conversation_id': 'room:#crew',
+          'sender_user_id': 2,
+          'msg_id': i,
+          'text': 'old $i',
+          'outgoing': 0,
+          'at_ms': 1762560000000 + i,
+          'sender_name': 'Ada',
+          'status': 'delivered',
+          'rssi': -90,
+          if (version >= 3) 'reactions': '9:1',
+          if (version >= 7) 'urgent': 1,
+        });
+      }
+      await db.insert('peers', {
+        'user_id': 2,
+        'nickname': 'Ada',
+        'node_id': 0x2E11,
+        'public_key': Uint8List.fromList(List.filled(32, 7)),
+        'last_seen_ms': 1762560000000,
+        if (version >= 2) 'verified': 1,
+      });
+      await db.insert('settings', {'key': 'nickname', 'value': 'Zoë'});
+      await db.setVersion(version);
+      await db.close();
+
+      // Twice: the upgrade itself, and a normal start after it.
+      for (var start = 0; start < 2; start++) {
+        final repo = await SqliteChatRepository.open(
+          factory: databaseFactoryFfi,
+          path: path,
+        );
+        final data = await repo.load();
+        final c = data.conversations.single;
+        expect([c.title, c.roomTag, c.unread], ['#crew', 2027, 2]);
+        expect(c.messages.map((m) => m.text), ['old 1', 'old 2', 'old 3']);
+        expect(c.messages.first.reactions, version >= 3 ? {9: 1} : isEmpty);
+        expect(c.messages.first.urgent, version >= 7);
+        expect(data.peers.single.publicKey, List.filled(32, 7));
+        expect(data.peers.single.verified, version >= 2);
+        expect(data.settings['nickname'], 'Zoë');
+        expect(data.deleted, isEmpty);
+        await repo.setBlob('pic:me', Uint8List(3));
+        await repo.close();
+      }
+      await dir.delete(recursive: true);
+    });
+  }
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test('memory repository round trip', () => roundTrip(MemoryChatRepository()));
 

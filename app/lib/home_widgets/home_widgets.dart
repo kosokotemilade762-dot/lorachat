@@ -58,7 +58,18 @@ class HomeWidgets {
     for (final l in <Listenable>[store, link, settings, location]) {
       l.addListener(_later);
     }
+    settings.addListener(_textSwitched);
     _later();
+  }
+
+  late bool _text = settings.widgetText;
+
+  /// Message text switched off: take it off the Home Screen now, not after
+  /// the next pause. The app may be closed before that.
+  void _textSwitched() {
+    final had = _text;
+    _text = settings.widgetText;
+    if (had && !_text) _push();
   }
 
   void _later() => _timer ??= Timer(_settle, () {
@@ -148,6 +159,7 @@ class HomeWidgets {
 
   void dispose() {
     _timer?.cancel();
+    settings.removeListener(_textSwitched);
     for (final l in <Listenable>[store, link, settings, location]) {
       l.removeListener(_later);
     }

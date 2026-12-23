@@ -97,22 +97,15 @@ void main() {
     final store = services.store;
     await tester.pumpWidget(framed(buildApp(services)));
     await tester.pump();
+    await tester.tap(find.text('Skip')); // the tutorial of a first start
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     await shot(tester, '00_onboarding');
     await tester.enterText(find.byType(TextField), 'Zoë');
     await tester.pump();
-    await tester.tap(find.text('Get on the air'));
+    await tester.tap(find.text('Find my board')); // starts scanning by itself
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump();
-    await tester.pump();
-    await shot(tester, '01_no_board');
-
-    await tester.tap(find.text('Pair board'));
-    for (var i = 0; i < 3; i++) {
-      await tester.pump(const Duration(milliseconds: 300));
-    }
-    await tester.tap(find.text('Pair board'));
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 2500));
     await tester.pump(const Duration(milliseconds: 500));
     await shot(tester, '02_scanning');

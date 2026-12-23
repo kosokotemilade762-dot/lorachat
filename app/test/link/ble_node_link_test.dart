@@ -429,7 +429,6 @@ void main() {
       link.startScan();
       fake.flushMicrotasks();
       link.stopScan();
-      link.disconnect();
       t.slowStatus!.complete(BleRadioStatus.ready);
       fake.flushMicrotasks();
       expect(link.state, LinkState.idle);
