@@ -108,14 +108,14 @@ class SwitchableNodeLink extends NodeLink {
 
 /// The demo board behind [link], if it's the one in use (demo controls).
 FakeNodeLink? demoLinkOf(NodeLink link) => switch (link) {
-  FakeNodeLink f => f,
-  SwitchableNodeLink s when s.usingDemo => s.demo,
+  final FakeNodeLink f => f,
+  final SwitchableNodeLink s when s.usingDemo => s.demo,
   _ => null,
 };
 
 /// The real Bluetooth link behind [link], if it's the one in use.
 BleNodeLink? bleLinkOf(NodeLink link) => switch (link) {
-  BleNodeLink b => b,
-  SwitchableNodeLink s when !s.usingDemo => s.real,
+  final BleNodeLink b => b,
+  final SwitchableNodeLink s when !s.usingDemo => s.real,
   _ => null,
 };

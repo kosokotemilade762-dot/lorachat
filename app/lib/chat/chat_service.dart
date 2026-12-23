@@ -332,7 +332,9 @@ class ChatService {
   /// While your SOS or live location runs there, leaving would also stop
   /// "I'm safe" from reaching the group: returns why you can't, or null.
   String? cantLeave(String conversationId) {
-    for (final m in store.conversation(conversationId)?.messages ?? const []) {
+    final messages =
+        store.conversation(conversationId)?.messages ?? const <ChatMessage>[];
+    for (final m in messages) {
       if (!m.outgoing || m.location == null) continue;
       final why = cantDelete(m);
       if (why != null) return why;
@@ -1640,16 +1642,16 @@ class ChatService {
 
   Future<void> _onMessage(BleMessage m) async {
     switch (m) {
-      case BleTxDone t:
+      case final BleTxDone t:
         if (!images.onTxDone(t)) _onTxDone(t);
-      case BleStatus s:
+      case final BleStatus s:
         boardStatus.value = s;
         images.onStatus(s);
-      case BleRecv r:
+      case final BleRecv r:
         await _onFrame(r.frame, r.rssi, ageS: 0, isPeerReplay: false);
-      case BlePeer p:
+      case final BlePeer p:
         await _onFrame(p.frame, p.rssi, ageS: p.ageS, isPeerReplay: true);
-      case BleStored s:
+      case final BleStored s:
         // From the board inbox: heard while we were away (PROTOCOL.md §4.2).
         await _onFrame(s.frame, s.rssi, ageS: s.ageS, isPeerReplay: false);
       default:

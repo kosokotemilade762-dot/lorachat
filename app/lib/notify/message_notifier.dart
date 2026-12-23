@@ -106,7 +106,7 @@ class MessageNotifier with WidgetsBindingObserver {
       );
     }
     final launch = await sink.init(onResponse: handleResponse);
-    if (launch != null) handleResponse(launch);
+    if (launch != null) unawaited(handleResponse(launch));
   }
 
   Future<void> requestPermission() => sink.requestPermission();
