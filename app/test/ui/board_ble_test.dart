@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -40,12 +41,12 @@ void main() {
     final repo = MemoryChatRepository();
     await repo.setSetting('nickname', 'Zoë');
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: link,
       repo: repo,
       secrets: MemorySecretStore(),
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
     await tester.pumpWidget(buildApp(services));
     await tester.pump();
