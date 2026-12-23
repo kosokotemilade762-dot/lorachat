@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_unread">Unread messages</string>
+    <string name="widget_unread_about">How many new messages, and from whom</string>
+    <string name="widget_board">Board status</string>
+    <string name="widget_board_about">Connection, battery and people nearby</string>
+    <string name="widget_pinned">Pinned chats</string>
+    <string name="widget_pinned_about">Open a pinned chat with one tap</string>
+    <string name="widget_sos">SOS shortcut</string>
+    <string name="widget_sos_about">Opens the SOS screen. It never sends by itself</string>
+</resources>
