@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 dest="app/assets/models/esrgan.tflite"
 # The exact file we reviewed. Anything else, however it got here, is refused.
-sha256=""
+sha256="1a380d3744103e11ef343534aaff54815cae40769dcd00c023652a7e5bc47f4b"
 # A TFLite flatbuffer has the identifier "TFL3" at byte 4.
 valid() {
   [[ -s "$1" ]] && [[ "$(head -c 8 "$1" | tail -c 4)" == "TFL3" ]] &&
