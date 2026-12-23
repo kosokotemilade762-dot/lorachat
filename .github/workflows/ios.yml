@@ -1,0 +1,50 @@
+name: iOS app (unsigned)
+
+# Builds an UNSIGNED .ipa for sideloading. The owner signs and installs it with
+# iloader and a free Apple ID (see CLAUDE.md "iOS sideload testing").
+# No certificates, Apple ID or secrets are used here.
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  # Same Flutter as the Android workflow (app.yml).
+  FLUTTER_VERSION: "3.47.9"
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      # Image enhancer model (DECISIONS #87); optional, see app.yml.
+      - name: Download ESRGAN model
+        run: tools/fetch_sr_model.sh || echo "::warning::ESRGAN model not downloaded; IPA will use the classic enhancer only"
+
+      - name: flutter pub get
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build iOS (no codesign)
+        working-directory: app
+        run: flutter build ios --release --no-codesign
+
+      - name: Package IPA
+        run: |
+          mkdir Payload
+          cp -R app/build/ios/iphoneos/Runner.app Payload/
+          zip -qr LoRaChat.ipa Payload
+          ls -lh LoRaChat.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LoRaChat-ipa
+          path: LoRaChat.ipa
+          if-no-files-found: error

@@ -1,0 +1,82 @@
+name: Firmware
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FQBN: esp32:esp32:esp32c3:CDCOnBoot=cdc
+  ESP32_CORE: esp32:esp32@2.0.17
+  ESP32_INDEX: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      # Core 2.0.x runs esptool.py with the system Python, which needs pyserial.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install pyserial
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Cache Arduino cores and libraries
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-${{ env.ESP32_CORE }}-nimble-1.4.3-v1
+
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls "$ESP32_INDEX"
+          arduino-cli core update-index
+          arduino-cli core install "$ESP32_CORE"
+          arduino-cli lib install "NimBLE-Arduino@1.4.3"
+
+      - name: Compile and merge sketches
+        run: |
+          mkdir -p out
+          # RAK3172 (board v2) is the default build; -DLORACHAT_E220 builds the
+          # first E220 boards (DECISIONS #71).
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --output-dir build/rak3172 firmware/lorachat_fw
+          tools/merge_bin.sh build/rak3172 lorachat_fw out/lorachat_fw_rak3172.merged.bin
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --build-property "compiler.cpp.extra_flags=-DLORACHAT_E220" \
+            --output-dir build/e220 firmware/lorachat_fw
+          tools/merge_bin.sh build/e220 lorachat_fw out/lorachat_fw_e220.merged.bin
+          # Fail if the flag didn't reach the sketch (both images would be RAK3172).
+          if strings build/e220/lorachat_fw.ino.bin | grep -q "AT+NWM=0"; then
+            echo "E220 build contains the RAK3172 driver"; exit 1
+          fi
+          arduino-cli compile --fqbn "$FQBN" --warnings default \
+            --output-dir build/phase0_test firmware/phase0_test
+          tools/merge_bin.sh build/phase0_test phase0_test out/phase0_test.merged.bin
+
+      - name: Upload firmware for RAK3172 boards (v2) (flash at 0x0)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lorachat-fw-rak3172
+          path: out/lorachat_fw_rak3172.merged.bin
+          retention-days: 30
+
+      - name: Upload firmware for E220 boards (flash at 0x0)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lorachat-fw-e220
+          path: out/lorachat_fw_e220.merged.bin
+          retention-days: 30
+
+      - name: Upload phase0_test (E220 bring-up, flash at 0x0)
+        uses: actions/upload-artifact@v7
+        with:
+          name: phase0-test-merged
+          path: out/phase0_test.merged.bin
+          retention-days: 30
