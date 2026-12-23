@@ -175,6 +175,7 @@ class _SwipeToReplyState extends State<SwipeToReply>
       onHorizontalDragEnd: _end,
       onHorizontalDragCancel: _end,
       child: Listener(
+        behavior: HitTestBehavior.translucent, // beside the bubble too
         // The system took the touch away (a call, a gesture): that also ends
         // the drag, but it isn't you letting go.
         onPointerCancel: (_) => _armed = false,
