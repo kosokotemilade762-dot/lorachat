@@ -30,10 +30,8 @@ Future<bool> showChatOptions(
     await showGlassSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _ChatOptions(
-        conversationId: conversationId,
-        page: context,
-      ),
+      builder: (_) =>
+          _ChatOptions(conversationId: conversationId, page: context),
     ) ??
     false;
 
@@ -93,7 +91,9 @@ Future<void> toggleMute(BuildContext context, Conversation c) async {
   // Counted from the tap, not from when the sheet opened.
   store.setMuted(
     c.id,
-    choice == Duration.zero ? Conversation.mutedForever : link.now().add(choice),
+    choice == Duration.zero
+        ? Conversation.mutedForever
+        : link.now().add(choice),
   );
 }
 
@@ -114,10 +114,96 @@ class _ChatOptions extends StatelessWidget {
   /// The screen under the sheet: follow-up sheets open on it.
   final BuildContext page;
 
+  void _togglePin(BuildContext context, Conversation c) {
+    final store = context.read<ChatStore>();
+    final nav = Navigator.of(context);
+    AppHaptics.selection();
+    final ok = store.setPinned(c.id, !c.pinned);
+    final messenger = ScaffoldMessenger.maybeOf(page);
+    nav.pop();
+    if (!ok) {
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'You can pin ${ChatStore.maxPinnedChats} chats. '
+            'Unpin one first.',
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Clears a room, or deletes a chat, on this phone only.
+  Future<void> _delete(BuildContext context, Conversation c) async {
+    final service = context.read<ChatService>();
+    final nav = Navigator.of(context);
+    final isRoom = c.kind == ConversationKind.room;
+    final messenger = ScaffoldMessenger.maybeOf(page);
+    final yes = await askYesNo(
+      context,
+      title: isRoom ? 'Clear ${c.title}?' : 'Delete your chat with ${c.title}?',
+      body: isRoom
+          ? 'The messages go away on this phone only. Others still '
+                'have them. You stay in the room.'
+          : 'It goes away on this phone only. ${c.title} still '
+                'has it.',
+      yes: isRoom ? 'Clear' : 'Delete',
+      danger: true,
+    );
+    if (!yes) return;
+    AppHaptics.selection();
+    final kept = service.deleteChat(c.id);
+    nav.pop(!isRoom && kept == 0);
+    if (kept > 0) {
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Kept $kept that ${kept == 1 ? 'is' : 'are'} still '
+            'active: an SOS or your live location',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _leave(BuildContext context, Conversation c) async {
+    final service = context.read<ChatService>();
+    final store = context.read<ChatStore>();
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(page);
+    void say(String s) => messenger?.showSnackBar(SnackBar(content: Text(s)));
+    final why = service.cantLeave(c.id);
+    if (why != null) {
+      nav.pop(false);
+      say(why);
+      return;
+    }
+    final yes = await askYesNo(
+      context,
+      title: 'Leave ${c.title}?',
+      body:
+          "This deletes the room's messages from this phone and "
+          'forgets its key. You can join again with the password.',
+      yes: 'Leave',
+      no: 'Stay',
+      danger: true,
+    );
+    if (!yes) return;
+    try {
+      await service.leaveRoom(c.id);
+    } catch (_) {
+      if (context.mounted) nav.pop(false);
+      say("Couldn't leave ${c.title}. Try again.");
+      return;
+    }
+    if (context.mounted) {
+      nav.pop(store.conversation(c.id) == null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
-    final service = context.read<ChatService>();
     final now = context.read<NodeLink>().now();
     final text = Theme.of(context).textTheme;
     final c = store.conversation(conversationId);
@@ -182,22 +268,7 @@ class _ChatOptions extends StatelessWidget {
             item(
               c.pinned ? AppIcons.unpin : AppIcons.pin,
               c.pinned ? 'Unpin from the top' : 'Pin to the top',
-              () {
-                AppHaptics.selection();
-                final ok = store.setPinned(c.id, !c.pinned);
-                final messenger = ScaffoldMessenger.maybeOf(page);
-                nav.pop();
-                if (!ok) {
-                  messenger?.showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'You can pin ${ChatStore.maxPinnedChats} chats. '
-                        'Unpin one first.',
-                      ),
-                    ),
-                  );
-                }
-              },
+              () => _togglePin(context, c),
             ),
             item(
               c.isMuted(now) ? AppIcons.notification : AppIcons.mute,
@@ -238,80 +309,25 @@ class _ChatOptions extends StatelessWidget {
               AppIcons.chatStyle,
               'Chat style',
               () => then(
-                (p) => Navigator.of(p).push(
-                  slideRoute<void>(ChatStyleScreen(conversationId: c.id)),
-                ),
+                (p) => Navigator.of(
+                  p,
+                ).push(slideRoute<void>(ChatStyleScreen(conversationId: c.id))),
               ),
               detail: c.style == null ? null : 'This chat has its own',
             ),
             item(
               AppIcons.delete,
               isRoom ? 'Clear messages' : 'Delete chat',
-              () async {
-                final messenger = ScaffoldMessenger.maybeOf(page);
-                final yes = await askYesNo(
-                  context,
-                  title: isRoom
-                      ? 'Clear ${c.title}?'
-                      : 'Delete your chat with ${c.title}?',
-                  body: isRoom
-                      ? 'The messages go away on this phone only. Others still '
-                            'have them. You stay in the room.'
-                      : 'It goes away on this phone only. ${c.title} still '
-                            'has it.',
-                  yes: isRoom ? 'Clear' : 'Delete',
-                  danger: true,
-                );
-                if (!yes) return;
-                AppHaptics.selection();
-                final kept = service.deleteChat(c.id);
-                nav.pop(!isRoom && kept == 0);
-                if (kept > 0) {
-                  messenger?.showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        'Kept $kept that ${kept == 1 ? 'is' : 'are'} still '
-                        'active: an SOS or your live location',
-                      ),
-                    ),
-                  );
-                }
-              },
+              () => _delete(context, c),
               danger: true,
             ),
             if (canLeave)
-              item(AppIcons.leave, 'Leave room', () async {
-                final messenger = ScaffoldMessenger.maybeOf(page);
-                void say(String s) =>
-                    messenger?.showSnackBar(SnackBar(content: Text(s)));
-                final why = service.cantLeave(c.id);
-                if (why != null) {
-                  nav.pop(false);
-                  say(why);
-                  return;
-                }
-                final yes = await askYesNo(
-                  context,
-                  title: 'Leave ${c.title}?',
-                  body:
-                      "This deletes the room's messages from this phone and "
-                      'forgets its key. You can join again with the password.',
-                  yes: 'Leave',
-                  no: 'Stay',
-                  danger: true,
-                );
-                if (!yes) return;
-                try {
-                  await service.leaveRoom(c.id);
-                } catch (_) {
-                  if (context.mounted) nav.pop(false);
-                  say("Couldn't leave ${c.title}. Try again.");
-                  return;
-                }
-                if (context.mounted) {
-                  nav.pop(store.conversation(c.id) == null);
-                }
-              }, danger: true),
+              item(
+                AppIcons.leave,
+                'Leave room',
+                () => _leave(context, c),
+                danger: true,
+              ),
             const SizedBox(height: AppSizes.gap),
           ],
         ),
