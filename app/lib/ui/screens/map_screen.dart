@@ -230,10 +230,13 @@ class _MapScreenState extends State<MapScreen> {
               tooltip: 'Save this area for offline use',
               onPressed: center == null
                   ? null
-                  : () => showDownloadAreaSheet(
-                      context,
-                      _mapReady ? _map.camera.center : _ll(center),
-                    ),
+                  : () async {
+                      await showDownloadAreaSheet(
+                        context,
+                        _mapReady ? _map.camera.center : _ll(center),
+                      );
+                      if (mounted) setState(() {});
+                    },
               icon: Icon(
                 AppIcons.download,
                 size: AppSizes.icon,
@@ -272,8 +275,10 @@ class _MapScreenState extends State<MapScreen> {
         TileLayer(
           urlTemplate: TileStore.urlTemplate,
           userAgentPackageName: TileStore.userAgentPackage,
+          // New key after a download, so blank tiles on screen load again.
+          key: ValueKey('tiles-${tiles.savedTiles}'),
           tileProvider: tiles.provider,
-          maxNativeZoom: 19,
+          maxNativeZoom: tiles.nativeZoomAt(center),
           tileBuilder: AppColors.palette.isDark ? darkModeTileBuilder : null,
           tileDisplay: reduced
               ? const TileDisplay.instantaneous()

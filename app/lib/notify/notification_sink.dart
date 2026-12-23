@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
@@ -87,13 +88,16 @@ class NoNotifications implements NotificationSink {
 /// (the plugin starts one for actions that don't open the app). It hands the
 /// reply to the running app through [MessageNotifier.portName].
 @pragma('vm:entry-point')
-void notificationActionInBackground(NotificationResponse r) {
-  ReplyPort.send(
-    MessageNotifier.portName,
-    NotificationTap.fromResponse(r).toMap(),
-  );
-  // No port: the app isn't running, so there's no board link to send with.
-  // The reply is dropped; the next app start shows the conversation as usual.
+Future<void> notificationActionInBackground(NotificationResponse r) async {
+  final tap = NotificationTap.fromResponse(r);
+  if (ReplyPort.send(MessageNotifier.portName, tap.toMap())) return;
+  // The app isn't running, so there's no board to send with. Say so, with the
+  // text, instead of losing it silently.
+  final text = tap.replyText?.trim() ?? '';
+  final chat = tap.conversationId;
+  if (text.isEmpty || chat == null) return;
+  WidgetsFlutterBinding.ensureInitialized();
+  await PluginNotificationSink().showUnsentReply(chat, text);
 }
 
 /// flutter_local_notifications on Android and iOS.
@@ -126,6 +130,28 @@ class PluginNotificationSink implements NotificationSink {
   static const _urgentChannel = 'urgent_v1';
 
   final _plugin = FlutterLocalNotificationsPlugin();
+
+  /// A reply typed while the app was closed. Tap opens the chat.
+  Future<void> showUnsentReply(String conversationId, String text) async {
+    try {
+      await _plugin.show(
+        id: MessageNotifier.notificationId(conversationId),
+        title: 'Not sent: LoRaChat is closed',
+        body: 'Open it, connect your board and send again: "$text"',
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _loudChannel,
+            'Messages',
+            icon: '@mipmap/ic_launcher',
+          ),
+          iOS: DarwinNotificationDetails(),
+        ),
+        payload: conversationId,
+      );
+    } catch (e) {
+      debugPrint('Notification failed: $e');
+    }
+  }
 
   @override
   Future<NotificationTap?> init({
@@ -340,8 +366,11 @@ class PluginNotificationSink implements NotificationSink {
       );
       if (!isIos) return;
       await _cancelSosRepeats(a.id);
+      // Noted first: "I see it" during the loop below must cancel them all.
+      _sosScheduled[a.id] = sosRepeats;
       final now = tz.TZDateTime.now(tz.UTC);
       for (var k = 1; k <= sosRepeats; k++) {
+        if (!_sosScheduled.containsKey(a.id)) return; // cancelled meanwhile
         await _plugin.zonedSchedule(
           id: _repeatId(a.id, k),
           title: a.title,
@@ -351,8 +380,11 @@ class PluginNotificationSink implements NotificationSink {
           androidScheduleMode: AndroidScheduleMode.inexact,
           payload: payload,
         );
+        if (!_sosScheduled.containsKey(a.id)) {
+          await _plugin.cancel(id: _repeatId(a.id, k));
+          return;
+        }
       }
-      _sosScheduled[a.id] = sosRepeats;
     } catch (e) {
       debugPrint('SOS notification failed: $e');
     }

@@ -39,6 +39,8 @@ class _NoTiles implements TileStore {
   @override
   int get savedBytes => 0;
   @override
+  int nativeZoomAt(GeoPoint p) => 19;
+  @override
   bool hasArea(GeoPoint p) => false;
   @override
   Stream<TileProgress> download(GeoPoint center) => const Stream.empty();

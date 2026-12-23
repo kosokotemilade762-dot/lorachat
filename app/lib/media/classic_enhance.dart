@@ -12,12 +12,30 @@ import 'sr_tiling.dart';
 img.Image? decodeRgba(Uint8List bytes) {
   final img.Image? decoded;
   try {
+    // Check the size in the header first: a tiny file can claim a huge one.
+    final info = img.findDecoderForData(bytes)?.startDecode(bytes);
+    if (info == null || info.width * info.height > maxDecodePixels) return null;
     decoded = img.decodeImage(bytes);
   } catch (_) {
     return null;
   }
   if (decoded == null) return null;
   return decoded.convert(format: img.Format.uint8, numChannels: 4);
+}
+
+/// The largest picture the enhancer opens (4 megapixels).
+const maxDecodePixels = 4 * 1000 * 1000;
+
+/// [src] itself, or a smaller copy if it's over [maxSide].
+img.Image fitInside(img.Image src, int maxSide) {
+  final longest = src.width > src.height ? src.width : src.height;
+  if (longest <= maxSide) return src;
+  return img.copyResize(
+    src,
+    width: (src.width * maxSide / longest).round().clamp(1, maxSide),
+    height: (src.height * maxSide / longest).round().clamp(1, maxSide),
+    interpolation: img.Interpolation.average,
+  );
 }
 
 /// Scale that fits the result inside [maxSide] px, at most ×4, at least ×1.
@@ -114,8 +132,9 @@ Uint8List? superResolveToPng(
   int maxSide,
   SrTileRunner runTile,
 ) {
-  final src = decodeRgba(encoded);
-  if (src == null) return null;
+  final decoded = decodeRgba(encoded);
+  if (decoded == null) return null;
+  final src = fitInside(decoded, maxSide);
   final scale = enhanceScaleFor(src.width, src.height, maxSide);
 
   final rgb = superResolveTiled(rgbaToRgbFloats(src), src.width, src.height, runTile);
@@ -140,8 +159,9 @@ Uint8List? superResolveToPng(
 
 /// Classic pipeline end to end. Top-level so it can go through `compute`.
 Uint8List? classicEnhanceToPng(ClassicJob job) {
-  final src = decodeRgba(job.bytes);
-  if (src == null) return null;
+  final decoded = decodeRgba(job.bytes);
+  if (decoded == null) return null;
+  final src = fitInside(decoded, job.maxSide);
   final scale = enhanceScaleFor(src.width, src.height, job.maxSide);
   return img.encodePng(classicEnhance(src, scale: scale));
 }

@@ -203,9 +203,12 @@ class _Idle extends StatelessWidget {
             value: switchable.usingDemo,
             onChanged: switchable.demoOnly
                 ? null
-                : (v) {
+                : (v) async {
                     AppHaptics.selection();
-                    settings.setDemoMode(v);
+                    final messenger = ScaffoldMessenger.of(context);
+                    final error = await settings.setDemoMode(v);
+                    if (error == null) return;
+                    messenger.showSnackBar(SnackBar(content: Text(error)));
                   },
           ),
         ],

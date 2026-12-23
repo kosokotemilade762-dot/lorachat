@@ -31,6 +31,7 @@ import 'storage/chat_repository.dart';
 import 'storage/database_key.dart';
 import 'storage/secret_store.dart';
 import 'storage/sqlite_chat_repository.dart';
+import 'ui/screens/startup_error.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_haptics.dart';
 
@@ -141,6 +142,8 @@ Future<AppServices> createServices({
   );
   await service.ensureMeshRoom();
 
+  settings.blocksBoardSwitch = () => location.blocksBoardSwitch;
+
   final profiles = ProfileService(
     store: store,
     service: service,
@@ -224,7 +227,20 @@ Future<void> main() async {
   // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
   runApp(ColoredBox(color: AppColors.background));
   await AppHaptics.init();
-  final services = await createServices();
+  await _start();
+}
+
+/// Starts the app, or says what went wrong and lets you try again. Nothing is
+/// deleted: your key and chats stay as they are.
+Future<void> _start() async {
+  final AppServices services;
+  try {
+    services = await createServices();
+  } catch (e, st) {
+    debugPrint('Start-up failed: $e\n$st');
+    runApp(StartupErrorApp(error: '$e', onRetry: _start));
+    return;
+  }
   if (HomeWidgets.supported) {
     HomeWidgets(
       store: services.store,

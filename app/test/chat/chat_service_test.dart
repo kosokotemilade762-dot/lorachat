@@ -25,10 +25,19 @@ class RecordingLink extends FakeNodeLink {
   RecordingLink({required super.world, super.random, super.now, super.timings});
   final sent = <BleSend>[];
 
+  /// Bluetooth writes fail / the board never answers with TX_DONE.
+  bool failWrites = false;
+  bool mute = false;
+
+  @override
+  Future<bool> submit(BleMessage message) async =>
+      !failWrites && await super.submit(message);
+
   @override
   Future<void> writeBytes(Uint8List bytes) {
     final m = BleMessage.decode(bytes);
     if (m is BleSend) sent.add(m);
+    if (mute) return Future.value();
     return super.writeBytes(bytes);
   }
 

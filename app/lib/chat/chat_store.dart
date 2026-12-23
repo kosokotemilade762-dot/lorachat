@@ -110,6 +110,8 @@ class ChatStore extends ChangeNotifier {
         final stuck =
             m.outgoing &&
             (m.status == DeliveryStatus.queued ||
+                // Handed to the board, but nobody waits for its answer now.
+                m.status == DeliveryStatus.handed ||
                 (m.status == DeliveryStatus.transmitted &&
                     c.kind == ConversationKind.direct));
         if (stuck) {
@@ -292,8 +294,11 @@ class ChatStore extends ChangeNotifier {
     }
     for (final c in _conversations.values) {
       for (final m in c.messages) {
-        if (!m.outgoing && m.senderUserId == p.userId) {
+        if (!m.outgoing &&
+            m.senderUserId == p.userId &&
+            m.senderName != p.displayName) {
           m.senderName = p.displayName;
+          _persist(() => repo.upsertMessage(c.id, m));
         }
       }
     }
@@ -655,6 +660,9 @@ class ChatStore extends ChangeNotifier {
     }
     final running = _latestLocation(conversationId, m.senderUserId, loc.kind);
     final id = loc.sosId;
+    if (id != null && loc.ended && running?.location!.sosId != id) {
+      return; // a late cancel of an older SOS: the running one stays on
+    }
     if (id != null && running?.location!.sosId == id) {
       if (running!.location!.ended) return; // a late copy of one that's over
     } else if (id != null && running != null && !running.location!.ended) {
@@ -788,6 +796,13 @@ class ChatStore extends ChangeNotifier {
 
   /// The same for a private SOS in a group chat.
   (String, ChatMessage)? get unfinishedGroupSos => _unfinishedSos(group: true);
+
+  /// Your SOS bubbles whose "I'm safe" still has to go out.
+  List<(String, ChatMessage)> get owedAllClears => [
+    for (final c in _conversations.values)
+      for (final m in c.messages)
+        if (m.outgoing && (m.location?.safeOwed ?? false)) (c.id, m),
+  ];
 
   (String, ChatMessage)? _unfinishedSos({required bool group}) {
     for (final c in _conversations.values) {

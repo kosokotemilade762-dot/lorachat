@@ -360,7 +360,8 @@ class DemoWorld {
         if (got.ext != null) return _reactToExt(room, sent, got.ext!);
         final sos = got.sos;
         if (sos != null) {
-          // Someone nearby answers your SOS once.
+          // Someone nearby answers each SOS once.
+          if (!sos.active) _sosAnswered.remove(got.sender);
           if (!sos.active || !_sosAnswered.add(got.sender)) return const [];
           final kofi = _named('Kofi');
           return [

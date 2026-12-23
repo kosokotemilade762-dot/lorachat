@@ -75,8 +75,16 @@ class SosState {
 
   Timer? _timer;
 
-  /// Times it went out over the radio.
+  /// A send that's still running, and whether something changed meanwhile.
+  Future<void>? _sending;
+  bool _again = false;
+
+  /// Times the board confirmed it went out over the radio.
   int sent = 0;
+
+  /// The board took it at least once (or it's from before a restart), so
+  /// someone may be waiting for "I'm safe".
+  bool handedOver = false;
 
   /// Why the last attempt didn't go out (e.g. no board), or null.
   String? lastError;
@@ -163,8 +171,11 @@ class LocationService extends ChangeNotifier {
   final Map<String, Timer> _cancels = {};
   bool _listening = false;
 
-  /// Latest position of this phone (null until the first fix).
-  GeoFix? get fix => _fix;
+  /// Latest position of this phone (null until the first fix). The demo
+  /// stand-in only counts while the demo board is in use: it must never go out
+  /// over the real radio.
+  GeoFix? get fix =>
+      _usingDemoPosition && !service.link.isDemo ? null : _fix;
   LocationAccess? get access => _access;
 
   /// True when [fix] is the demo stand-in, not GPS.
@@ -189,10 +200,7 @@ class LocationService extends ChangeNotifier {
     final a = await positions.requestAccess();
     _access = a;
     if (a == LocationAccess.granted) {
-      _sub = positions.watch().listen(
-        _onFix,
-        onError: (Object _) {}, // GPS hiccups: keep the last fix
-      );
+      _follow();
     } else {
       _starting = null; // allow asking again later
       _useDemoPositionIfAny();
@@ -200,6 +208,25 @@ class LocationService extends ChangeNotifier {
     notifyListeners();
     return a;
   }
+
+  /// Follows the GPS. Some phones end the stream after an error (location
+  /// switched off and on), so it starts over a little later.
+  void _follow() {
+    _sub = positions.watch().listen(
+      _onFix,
+      onError: (Object _) {
+        // Keep the last fix.
+        _gpsRetry?.cancel();
+        _gpsRetry = Timer(gpsRetryAfter, () {
+          _sub?.cancel();
+          if (!_disposed) _follow();
+        });
+      },
+    );
+  }
+
+  Timer? _gpsRetry;
+  static const gpsRetryAfter = Duration(seconds: 10);
 
   /// Opens the OS settings so the user can allow location / turn GPS on.
   Future<void> openSettings() =>
@@ -238,7 +265,7 @@ class LocationService extends ChangeNotifier {
     bool untilStopped = false,
   }) async {
     await start();
-    final f = _fix;
+    final f = fix;
     if (f == null) return _noFixReason();
     if (_live != null) await stopLive();
     final until = _now().add(
@@ -266,7 +293,7 @@ class LocationService extends ChangeNotifier {
 
   Future<void> _liveTick() async {
     final l = _live;
-    final f = _fix;
+    final f = fix;
     if (l == null) return;
     if (l.untilStopped) {
       l.until = _now().add(SharedLocation.untilStoppedStale);
@@ -288,7 +315,7 @@ class LocationService extends ChangeNotifier {
   /// Adds [liveFor] to the running share (up to [maxLive] from now).
   Future<void> extendLive() async {
     final l = _live;
-    final f = _fix;
+    final f = fix;
     if (l == null || l.untilStopped) return;
     final now = _now();
     var until = l.until.add(liveFor);
@@ -321,7 +348,7 @@ class LocationService extends ChangeNotifier {
     bool approximate = false,
   }) async {
     await start();
-    final f = _fix;
+    final f = fix;
     if (f == null) return _noFixReason();
     return service.sendPin(
       conversationId,
@@ -387,24 +414,42 @@ class LocationService extends ChangeNotifier {
   /// The app was closed while your SOS was on: keep sending it (you never
   /// said you're safe). Called once at startup.
   Future<void> resumeSos() async {
+    for (final (room, m) in store.owedAllClears) {
+      final l = m.location!;
+      // Hours later nobody is looking any more.
+      if (_now().difference(l.updatedAt) > allClearFor) {
+        store.updateLocation(room, m.msgId, (l) => l.safeOwed = false);
+        continue;
+      }
+      _retryWhenConnected();
+      final s = _restored(room, m);
+      if (sosIn(s.groupId) == null) unawaited(_sendCancel(s, 2));
+    }
     for (final found in [store.unfinishedOwnSos, store.unfinishedGroupSos]) {
       if (found == null) continue;
       final (room, m) = found;
-      final l = m.location!;
-      final groupId = l.sosId == null ? null : room;
-      if (sosIn(groupId) != null) continue;
-      final s = SosState(
-        startedAt: m.at,
-        text: l.plainNote,
-        type: l.sosType,
-        groupId: groupId,
-        sosId: l.sosId,
-      )..bubbleId = m.msgId;
+      final s = _restored(room, m);
+      if (sosIn(s.groupId) != null) continue;
       unawaited(start());
       _retryWhenConnected();
       _set(s);
       await _run(s);
     }
+  }
+
+  static const allClearFor = Duration(hours: 12);
+
+  static SosState _restored(String room, ChatMessage m) {
+    final l = m.location!;
+    return SosState(
+        startedAt: m.at,
+        text: l.plainNote,
+        type: l.sosType,
+        groupId: l.sosId == null ? null : room,
+        sosId: l.sosId,
+      )
+      ..bubbleId = m.msgId
+      ..handedOver = true;
   }
 
   /// Changes the note; it goes out with the next repeat (and now).
@@ -448,26 +493,53 @@ class LocationService extends ChangeNotifier {
 
   void Function()? _stopListening;
 
-  Future<void> _sendSos(SosState s) async {
-    if (sosIn(s.groupId) != s) return;
-    final (id, error) = await service.sendSos(
-      active: true,
-      fix: _usingDemoPosition && !_demoAllowed ? null : _fix,
-      note: s.note,
-      bubbleId: s.bubbleId,
-      groupId: s.groupId,
-      sosId: s.sosId,
-    );
-    if (sosIn(s.groupId) != s) return; // cancelled meanwhile
-    s
-      ..bubbleId = id ?? s.bubbleId
-      ..lastError = error;
-    if (error == null) s.sent++;
-    notifyListeners();
+  /// One send at a time per SOS: two at once would make two bubbles. A change
+  /// that comes in meanwhile (first position, note) goes out right after.
+  Future<void> _sendSos(SosState s) {
+    final running = s._sending;
+    if (running != null) {
+      s._again = true;
+      return running;
+    }
+    return s._sending = _sendLatest(s).whenComplete(() => s._sending = null);
   }
 
-  /// The demo position is only "real" in demo mode, where everyone is fake.
-  bool get _demoAllowed => service.link.isDemo;
+  Future<void> _sendLatest(SosState s) async {
+    do {
+      s._again = false;
+      if (sosIn(s.groupId) != s) return;
+      final (id, error) = await service.sendSos(
+        active: true,
+        fix: fix,
+        note: s.note,
+        bubbleId: s.bubbleId,
+        groupId: s.groupId,
+        sosId: s.sosId,
+        onResult: (sent) => _onSosResult(s, sent),
+      );
+      // Also when it was cancelled meanwhile: "I'm safe" needs the bubble.
+      s.bubbleId = id ?? s.bubbleId;
+      if (error == null) s.handedOver = true;
+      if (sosIn(s.groupId) != s) return;
+      if (error != null) {
+        s.lastError = error;
+        notifyListeners();
+      }
+    } while (s._again);
+  }
+
+  /// The board's own answer: only this counts as sent.
+  void _onSosResult(SosState s, bool sent) {
+    if (_disposed || sosIn(s.groupId) != s) return;
+    if (sent) {
+      s
+        ..sent += 1
+        ..lastError = null;
+    } else {
+      s.lastError ??= 'Your board could not send it';
+    }
+    notifyListeners();
+  }
 
   /// "I'm safe": cancels the SOS, sent twice [cancelRepeatAfter] apart. If no
   /// board is connected it keeps trying until both went out.
@@ -481,23 +553,33 @@ class LocationService extends ChangeNotifier {
       _groupSos = null;
     }
     notifyListeners();
+    await s._sending; // its bubble may not exist yet
     await _sendCancel(s, 2);
   }
 
   Future<void> _sendCancel(SosState s, int left) async {
     final (_, error) = await service.sendSos(
       active: false,
-      fix: _fix,
+      fix: fix,
       note: s.note,
       bubbleId: s.bubbleId,
       groupId: s.groupId,
       sosId: s.sosId,
     );
     // Nobody ever got the SOS, so nobody waits for the all-clear.
-    if (error != null && s.sent == 0) return;
-    final more = error == null ? left - 1 : left;
-    if (more == 0 || _disposed || sosIn(s.groupId) != null) return;
+    final waiting = error == null || s.handedOver;
+    final more = !waiting
+        ? 0
+        : error == null
+        ? left - 1
+        : left;
+    if (_disposed) return;
     final key = s.groupId ?? ChatService.meshRoomId;
+    final bubble = s.bubbleId;
+    if (bubble != null) {
+      store.updateLocation(key, bubble, (l) => l.safeOwed = more > 0);
+    }
+    if (more == 0 || sosIn(s.groupId) != null) return;
     _cancels[key]?.cancel();
     _cancels[key] = Timer(cancelRepeatAfter, () {
       _cancels.remove(key);
@@ -507,6 +589,16 @@ class LocationService extends ChangeNotifier {
 
   bool _disposed = false;
 
+  /// Why you can't switch between the demo and the real board now, or null:
+  /// a practice SOS must never go out for real.
+  String? get blocksBoardSwitch => _running.isNotEmpty
+      ? 'Cancel your SOS first'
+      : _live != null
+      ? 'Stop sharing your location first'
+      : _cancels.isNotEmpty
+      ? "Your \"I'm safe\" is still going out. Try again in a moment."
+      : null;
+
   // ---------------------------------------------------------------- people
 
   /// Distance from you to [p], if both positions are known.
@@ -514,9 +606,10 @@ class LocationService extends ChangeNotifier {
 
   @override
   void dispose() {
-    _sub?.cancel();
-    _liveTimer?.cancel();
     _disposed = true;
+    _sub?.cancel();
+    _gpsRetry?.cancel();
+    _liveTimer?.cancel();
     _stopListening?.call();
     _sos?._timer?.cancel();
     _groupSos?._timer?.cancel();

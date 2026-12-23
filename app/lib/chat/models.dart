@@ -503,11 +503,16 @@ class SharedLocation {
     this.removed = false,
     this.untilStopped = false,
     this.sosId,
+    this.safeOwed = false,
     Set<int>? seenBy,
   }) : seenBy = seenBy ?? {};
 
   /// Private SOS in a group chat: its id, the same for every repeat.
   int? sosId;
+
+  /// Your own SOS: "I'm safe" hasn't gone out twice yet. Saved, so closing
+  /// the app can't leave others looking for you.
+  bool safeOwed;
 
   /// Your own private SOS: who tapped "I see it".
   final Set<int> seenBy;
@@ -592,6 +597,7 @@ class SharedLocation {
     removed: removed,
     untilStopped: untilStopped,
     sosId: sosId,
+    safeOwed: safeOwed,
     seenBy: Set.of(seenBy),
   );
 
@@ -609,6 +615,7 @@ class SharedLocation {
     if (removed) 'rm': true,
     if (untilStopped) 'us': true,
     if (sosId != null) 'si': sosId,
+    if (safeOwed) 'so': true,
     if (seenBy.isNotEmpty) 'sb': seenBy.toList(),
   };
 
@@ -633,6 +640,7 @@ class SharedLocation {
       removed: j['rm'] == true,
       untilStopped: j['us'] == true,
       sosId: j['si'] as int?,
+      safeOwed: j['so'] == true,
       seenBy: (j['sb'] as List?)?.cast<int>().toSet(),
     );
   }

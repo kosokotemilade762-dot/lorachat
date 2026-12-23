@@ -31,7 +31,7 @@ abstract final class TilePlan {
   static const defaultRadiusM = 1200.0;
 
   static int tileX(double lon, int z) =>
-      ((lon + 180) / 360 * (1 << z)).floor().clamp(0, (1 << z) - 1);
+      (((lon + 180) % 360) / 360 * (1 << z)).floor().clamp(0, (1 << z) - 1);
 
   static int tileY(double lat, int z) {
     final r = lat.clamp(-85.0511, 85.0511) * math.pi / 180;
@@ -56,8 +56,9 @@ abstract final class TilePlan {
       final x0 = tileX(nw.lon, z), x1 = tileX(se.lon, z);
       final y0 = tileY(nw.lat, z), y1 = tileY(se.lat, z);
       final level = <TileKey>[
-        for (var x = x0; x <= x1; x++)
-          for (var y = y0; y <= y1; y++) TileKey(z, x, y),
+        // x0 > x1: the area crosses the date line.
+        for (var x = x0; x <= (x0 > x1 ? x1 + (1 << z) : x1); x++)
+          for (var y = y0; y <= y1; y++) TileKey(z, x % (1 << z), y),
       ];
       if (out.length + level.length > cap) break;
       out.addAll(level);

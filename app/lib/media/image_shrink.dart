@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
+
 /// Thumbnail images for DMs (PROTOCOL.md §3.8, DECISIONS #67).
 ///
 /// A picked photo is shrunk ONCE to a tiny lossy WebP that fits [thumbnailBudget].
@@ -71,6 +73,17 @@ class ImageShrinker {
       }
     }
     return null;
+  }
+}
+
+/// False for a picture whose header claims a huge size. Bytes that aren't a
+/// known picture are fine: they just don't show.
+bool isSmallImage(Uint8List bytes, {int maxSide = 1024}) {
+  try {
+    final info = img.findDecoderForData(bytes)?.startDecode(bytes);
+    return info == null || (info.width <= maxSide && info.height <= maxSide);
+  } catch (_) {
+    return true;
   }
 }
 

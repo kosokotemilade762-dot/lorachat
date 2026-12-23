@@ -39,6 +39,10 @@ abstract class TileStore {
   /// True when the area around [p] has been downloaded.
   bool hasArea(GeoPoint p);
 
+  /// The most detailed zoom saved at [p]. The map enlarges those tiles when
+  /// you zoom in further, instead of going blank.
+  int nativeZoomAt(GeoPoint p);
+
   /// Saves the tiles around [center] (TilePlan.plan). Already saved tiles
   /// are skipped. One request at a time, as the tile policy asks.
   Stream<TileProgress> download(GeoPoint center);

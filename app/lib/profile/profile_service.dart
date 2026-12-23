@@ -8,6 +8,7 @@ import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
 import '../media/image_shrink.dart';
+import '../protocol/image_payloads.dart';
 import '../protocol/payloads.dart';
 import 'avatar_code.dart';
 
@@ -193,6 +194,10 @@ class ProfileService extends ChangeNotifier {
 
   void _onProfile(Peer p, ProfileBody b) {
     if (p.profileCode == null || p.blocked) return; // you never scanned them
+    if (p.pic != 0 && p.pic != b.pic) {
+      // Still loading the old picture: it must not end up as the new one.
+      service.images.forgetIncoming(p.userId, imageMimeProfile);
+    }
     p
       ..avatar = b.avatar
       ..bio = b.bio

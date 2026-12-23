@@ -21,6 +21,8 @@ class _WebTileStore implements TileStore {
   @override
   bool hasArea(GeoPoint p) => false;
   @override
+  int nativeZoomAt(GeoPoint p) => 19;
+  @override
   Stream<TileProgress> download(GeoPoint center) => const Stream.empty();
   @override
   Future<void> clear() async {}

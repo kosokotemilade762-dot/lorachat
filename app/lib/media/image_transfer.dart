@@ -169,6 +169,10 @@ class ImageTransfers {
 
   final Map<String, IncomingImage> _incoming = {};
   final Map<String, OutgoingImage> _outgoing = {};
+
+  /// (person, image id) of offers still being encrypted.
+  final Set<(int, int)> _reserved = {};
+  bool _disposed = false;
   final List<_QueuedChunk> _queue = [];
   final Map<int, _QueuedChunk> _inFlight = {}; // frame msg_id -> chunk
   Timer? _retryPump;
@@ -217,12 +221,28 @@ class ImageTransfers {
     );
     final imageKey = await cipher.imageKey('dm:$peerUserId', keySalt);
     if (imageKey == null) return null;
-    final imgId = _rng.nextInt(0x10000);
+    // Unique among the images this person can still ask for, or a request
+    // could be answered with another image's chunks.
+    int imgId;
+    do {
+      imgId = _rng.nextInt(0x10000);
+    } while (_reserved.contains((peerUserId, imgId)) ||
+        _outgoing.values.any(
+          (o) => o.peerUserId == peerUserId && o.imgId == imgId,
+        ));
+    _reserved.add((peerUserId, imgId));
     final parts = splitImage(thumb.bytes);
     final sealed = <Uint8List?>[null];
-    for (var i = 1; i < parts.length; i++) {
-      sealed.add(await MeshCrypto.sealImageChunk(imageKey, imgId, i, parts[i]));
+    try {
+      for (var i = 1; i < parts.length; i++) {
+        sealed.add(
+          await MeshCrypto.sealImageChunk(imageKey, imgId, i, parts[i]),
+        );
+      }
+    } finally {
+      _reserved.remove((peerUserId, imgId));
     }
+    if (_disposed) return null;
     _outgoing[keyOf(peerUserId, offerMsgId)] = OutgoingImage._(
       peerUserId: peerUserId,
       peerNodeId: peerNodeId,
@@ -287,6 +307,7 @@ class ImageTransfers {
   }
 
   void _pump() {
+    if (_disposed) return;
     final pause = _pauseUntil;
     if (pause != null && now().isBefore(pause)) return;
     _pauseUntil = null;
@@ -386,7 +407,10 @@ class ImageTransfers {
       return existing;
     }
     final imageKey = await cipher.imageKey('dm:$peerUserId', offer.keySalt);
-    if (imageKey == null) return null;
+    if (imageKey == null || _disposed) return null;
+    // Another copy of this offer was handled during that wait.
+    final raced = incoming(peerUserId, offerMsgId);
+    if (raced != null) return raced;
     final img = IncomingImage._(
       peerUserId: peerUserId,
       peerNodeId: peerNodeId,
@@ -430,7 +454,9 @@ class ImageTransfers {
         p.idx,
         p.ciphertext,
       );
+      if (_disposed) return;
       if (data == null) continue; // another image with the same id
+      if (img.isDone) return;
       if (!img.assembly.add(p.idx, data)) return;
       img.peerNodeId = f.src;
       if (img.assembly.isComplete) {
@@ -455,6 +481,7 @@ class ImageTransfers {
   /// sender needs for the chunks still missing, plus slack.
   void _armStall(IncomingImage img) {
     img._stallTimer?.cancel();
+    if (_disposed || img.state != IncomingImageState.loading) return;
     final wait = chunkGap * img.assembly.missing.length + requestSlack;
     img._stallTimer = Timer(wait, () {
       if (img.state == IncomingImageState.loading) _request(img);
@@ -470,7 +497,10 @@ class ImageTransfers {
 
   Future<void> _finish(IncomingImage img) async {
     img._cancelTimers();
-    final bytes = img.assembly.bytes;
+    var bytes = img.assembly.bytes;
+    // 900 bytes can describe a picture of 16 000 × 16 000: showing that would
+    // crash the phone.
+    if (bytes != null && !isSmallImage(bytes)) bytes = null;
     img.bytes = bytes;
     img.state = bytes == null
         ? IncomingImageState.failed
@@ -505,6 +535,18 @@ class ImageTransfers {
     );
   }
 
+  /// Stops loading images of kind [mime] from someone: a newer one replaces
+  /// them.
+  void forgetIncoming(int peerUserId, int mime) {
+    _incoming.removeWhere((_, img) {
+      if (img.peerUserId != peerUserId || img.offer.mime != mime) return false;
+      img
+        .._cancelTimers()
+        ..state = IncomingImageState.failed;
+      return true;
+    });
+  }
+
   /// Restores an incoming image saved before an app restart (chunks received
   /// earlier are lost; the user taps to load again).
   Future<IncomingImage?> restoreIncoming({
@@ -529,6 +571,7 @@ class ImageTransfers {
   }
 
   void dispose() {
+    _disposed = true;
     for (final img in _incoming.values) {
       img._cancelTimers();
     }

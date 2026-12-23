@@ -73,10 +73,9 @@ class UrgentAlerts {
 
   /// The conversation was opened (or its notification tapped).
   void stop(String conversationId) {
-    final t = _running.remove(conversationId);
-    if (t == null) return;
-    t.cancel();
-    cancel(conversationId);
+    _running.remove(conversationId)?.cancel();
+    // Also after the last repeat, when only the notification is left.
+    if (_repeats.remove(conversationId) != null) cancel(conversationId);
   }
 
   void dispose() {

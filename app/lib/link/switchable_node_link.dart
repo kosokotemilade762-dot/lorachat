@@ -88,6 +88,8 @@ class SwitchableNodeLink extends NodeLink {
   @override
   Future<void> send(BleMessage message) => active.send(message);
   @override
+  Future<bool> submit(BleMessage message) => active.submit(message);
+  @override
   Future<void> writeBytes(bytes) => active.send(BleMessage.decode(bytes));
 
   @override

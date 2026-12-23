@@ -71,12 +71,12 @@ class HomeWidgets {
     final data = snapshot(now);
     final json = jsonEncode(data);
     if (json == _last) return; // nothing a widget shows has changed
-    _last = json;
     try {
       await _channel.invokeMethod<void>(
         'update',
         jsonEncode({...data, 'updated': formatTime(now)}),
       );
+      _last = json; // only now: a failed update is tried again
     } on MissingPluginException {
       // No widgets here.
     } on PlatformException catch (e) {

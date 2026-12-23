@@ -30,6 +30,8 @@ class FakeTransport implements BleTransport {
   int connects = 0;
   bool hang = false;
   bool stuckWrites = false;
+  bool noInfo = false;
+  Completer<BleRadioStatus>? slowStatus;
   final statusCtrl = StreamController<BleRadioStatus>.broadcast();
   int mtuAsked = 0;
   int openedSettings = 0;
@@ -37,7 +39,8 @@ class FakeTransport implements BleTransport {
   @override
   Future<BlePermission> ensurePermissions() async => permission;
   @override
-  Future<BleRadioStatus> readyStatus() async => status;
+  Future<BleRadioStatus> readyStatus() async =>
+      slowStatus == null ? status : await slowStatus!.future;
   @override
   Stream<BleRadioStatus> statusChanges() => statusCtrl.stream;
   @override
@@ -79,6 +82,8 @@ class FakeTransport implements BleTransport {
     final m = BleMessage.decode(Uint8List.fromList(data));
     writes.add(m);
     switch (m) {
+      case BleGetInfo() when noInfo:
+        break;
       case BleGetInfo():
         toPhone(
           const BleNodeInfo(
@@ -381,6 +386,53 @@ void main() {
         fake.elapse(const Duration(seconds: 2));
         expect(done, isTrue);
       });
+    });
+  });
+
+  test('submit says whether the board got it', () {
+    fakeAsync((fake) {
+      fresh();
+      scanAndConnect(fake);
+      final got = <bool>[];
+      link.submit(const BleGetStatus()).then(got.add);
+      fake.flushMicrotasks();
+      t.stuckWrites = true;
+      link.submit(const BleGetStatus()).then(got.add);
+      fake.elapse(const Duration(seconds: 6));
+      link.disconnect();
+      link.submit(const BleGetStatus()).then(got.add);
+      fake.flushMicrotasks();
+      expect(got, [true, false, false]);
+    });
+  });
+
+  test('a board that never says who it is: starts over', () {
+    fakeAsync((fake) {
+      fresh();
+      t.noInfo = true;
+      scanAndConnect(fake);
+      expect(link.state, LinkState.connected);
+      fake.elapse(const Duration(seconds: 15));
+      expect(t.writes.whereType<BleGetInfo>(), hasLength(2));
+      t.noInfo = false;
+      fake.elapse(const Duration(seconds: 10));
+      expect(link.state, LinkState.connected);
+      expect(link.nodeInfo, isNotNull);
+      expect(t.connects, 2);
+    });
+  });
+
+  test('stopping while a scan is being prepared cancels it', () {
+    fakeAsync((fake) {
+      fresh();
+      t.slowStatus = Completer();
+      link.startScan();
+      fake.flushMicrotasks();
+      link.stopScan();
+      link.disconnect();
+      t.slowStatus!.complete(BleRadioStatus.ready);
+      fake.flushMicrotasks();
+      expect(link.state, LinkState.idle);
     });
   });
 

@@ -87,6 +87,7 @@ class BleNodeLink extends NodeLink {
   Timer? _connectWatchdog;
   Timer? _retryTimer;
   final Map<String, DiscoveredBoard> _found = {};
+  int _scanRun = 0; // the same for a scan that's still being prepared
   int _attempt = 0; // ignores callbacks from an older connection attempt
 
   /// The board to keep coming back to (null after Disconnect).
@@ -122,7 +123,9 @@ class BleNodeLink extends NodeLink {
       return;
     }
     _setProblem(null);
+    final scan = ++_scanRun;
     final p = await transport.ensurePermissions();
+    if (scan != _scanRun) return; // stopped or switched away meanwhile
     if (p != BlePermission.granted) {
       _setProblem(
         p == BlePermission.blocked
@@ -132,6 +135,7 @@ class BleNodeLink extends NodeLink {
       return;
     }
     final s = await transport.readyStatus();
+    if (scan != _scanRun) return;
     if (s != BleRadioStatus.ready) {
       _setProblem(switch (s) {
         BleRadioStatus.off => BleProblem.bluetoothOff,
@@ -172,6 +176,7 @@ class BleNodeLink extends NodeLink {
   // Cancels are fire-and-forget: nothing here needs to wait for the
   // platform to confirm, and waiting could stall the link's state.
   void _cancelScan() {
+    _scanRun++;
     _scanTimer?.cancel();
     _scanTimer = null;
     unawaited(_scanSub?.cancel());
@@ -247,6 +252,15 @@ class BleNodeLink extends NodeLink {
     _failures = 0;
     _setProblem(null);
     setState(LinkState.connected);
+    // Nothing can be sent without the board's node id: ask twice, then start
+    // the connection over instead of sitting there connected and useless.
+    _connectWatchdog = Timer(callTimeout * 2, () {
+      if (attempt != _attempt || nodeInfo != null) return;
+      send(const BleGetInfo());
+      _connectWatchdog = Timer(callTimeout * 2, () {
+        if (attempt == _attempt && nodeInfo == null) _onDropped(attempt);
+      });
+    });
     await send(const BleGetInfo()); // ChatService asks for the peer list
   }
 
@@ -341,20 +355,28 @@ class BleNodeLink extends NodeLink {
   }
 
   @override
-  Future<void> writeBytes(Uint8List bytes) async {
+  Future<void> writeBytes(Uint8List bytes) => _write(bytes);
+
+  @override
+  Future<bool> submit(BleMessage message) => _write(message.encode());
+
+  /// False if the board didn't get it. The link watcher notices a real
+  /// disconnect by itself.
+  Future<bool> _write(Uint8List bytes) async {
     final b = board;
-    if (state != LinkState.connected || b == null) return;
+    if (state != LinkState.connected || b == null) return false;
     try {
       await transport.write(b.id, bytes).timeout(callTimeout);
+      return true;
     } catch (_) {
-      // A failed or stuck write shows up as a missing TX_DONE; the link
-      // watcher notices a real disconnect.
+      return false;
     }
   }
 
   @override
   void dispose() {
     _attempt++;
+    _scanRun++;
     _scanTimer?.cancel();
     _retryTimer?.cancel();
     _connectWatchdog?.cancel();

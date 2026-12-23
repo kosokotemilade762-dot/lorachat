@@ -275,6 +275,8 @@ class MessageNotifier with WidgetsBindingObserver {
   bool _urgentOpened(String conversationId) {
     final c = store.conversation(conversationId);
     if (c == null) return true;
+    // Turned off or muted while it was repeating: stop too.
+    if (!enabled || isMuted(conversationId)) return true;
     return c.unread == 0 ||
         (_foreground && store.openConversationId == conversationId);
   }

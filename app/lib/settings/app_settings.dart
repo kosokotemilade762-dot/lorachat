@@ -74,13 +74,20 @@ class AppSettings extends ChangeNotifier {
   static const demoModeKey = 'demo_mode';
 
   /// Switches between the real board and the demo board (DECISIONS #63).
-  Future<void> setDemoMode(bool v) async {
+  /// Returns why it can't right now, or null.
+  Future<String?> setDemoMode(bool v) async {
     final link = service.link;
-    if (link is! SwitchableNodeLink) return;
+    if (link is! SwitchableNodeLink) return null;
+    final blocked = blocksBoardSwitch?.call();
+    if (blocked != null) return blocked;
     await link.setUseDemo(v);
     await repo.setSetting(demoModeKey, '$v');
     notifyListeners();
+    return null;
   }
+
+  /// Set at start-up (LocationService.blocksBoardSwitch).
+  String? Function()? blocksBoardSwitch;
 
   bool _tutorialSeen = false;
 

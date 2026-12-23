@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -60,16 +61,26 @@ class SqliteChatRepository implements ChatRepository {
     final enc = p.join(dir, encryptedFileName);
 
     if (await f.databaseExists(plain)) {
+      final tmp = '$enc.new';
       try {
-        if (!await f.databaseExists(enc)) {
-          await encryptCopy(f, plain, enc, password);
+        // Both files are only here if an earlier start was cut off: the copy
+        // counts as done only if everything is in it.
+        if (!await f.databaseExists(enc) ||
+            !await isFullCopy(f, plain, enc, password)) {
+          await f.deleteDatabase(tmp);
+          await encryptCopy(f, plain, tmp, password);
+          if (!await isFullCopy(f, plain, tmp, password)) {
+            throw StateError('the encrypted copy is incomplete');
+          }
+          await f.deleteDatabase(enc);
+          await File(tmp).rename(enc);
         }
         await f.deleteDatabase(plain);
       } catch (e) {
         // Couldn't convert: keep the history readable for now and try again
         // at the next start, rather than lose it.
         debugPrint('Database encryption failed, using the old file: $e');
-        if (await f.databaseExists(enc)) await f.deleteDatabase(enc);
+        await f.deleteDatabase(tmp);
         return open(factory: f, path: plain);
       }
     }
@@ -87,6 +98,51 @@ class SqliteChatRepository implements ChatRepository {
       return SqliteChatRepository._(
         await f.openDatabase(enc, options: _options(password: password)),
       );
+    }
+  }
+
+  /// True if the encrypted database at [encPath] opens and has every table of
+  /// the plaintext one, with the same version and number of rows.
+  @visibleForTesting
+  static Future<bool> isFullCopy(
+    DatabaseFactory f,
+    String plainPath,
+    String encPath,
+    String password,
+  ) async {
+    Future<Map<String, int>> count(String path, String? key) async {
+      final db = await f.openDatabase(
+        path,
+        options: SqlCipherOpenDatabaseOptions(
+          password: key,
+          singleInstance: false,
+        ),
+      );
+      try {
+        final version = await db.rawQuery('PRAGMA user_version');
+        final tables = await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'table' "
+          "AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
+        );
+        final out = {'': version.first.values.first as int};
+        for (final t in tables) {
+          final name = t['name'] as String;
+          final n = await db.rawQuery('SELECT COUNT(*) FROM "$name"');
+          out[name] = n.first.values.first as int;
+        }
+        return out;
+      } finally {
+        await db.close();
+      }
+    }
+
+    try {
+      return mapEquals(
+        await count(plainPath, ''),
+        await count(encPath, password),
+      );
+    } on DatabaseException {
+      return false; // unreadable: not a copy
     }
   }
 

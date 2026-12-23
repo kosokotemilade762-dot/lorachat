@@ -80,6 +80,13 @@ abstract class NodeLink extends ChangeNotifier {
 
   Future<void> send(BleMessage message) => writeBytes(message.encode());
 
+  /// Like [send], but says whether the board really got it (false: the
+  /// Bluetooth write failed or timed out). For messages the user waits for.
+  Future<bool> submit(BleMessage message) async {
+    await send(message);
+    return true;
+  }
+
   /// Subclasses call this with each notification received from the board.
   @protected
   void onBytesFromNode(Uint8List bytes) {

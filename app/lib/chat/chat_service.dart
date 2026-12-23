@@ -45,8 +45,22 @@ class _Pending {
     this.repeat = false,
     this.imageOffer = false,
     this.roomAck = false,
+    this.demo = false,
+    this.onResult,
   });
   final String conversationId;
+
+  /// Sent through the demo board: a retry must never cross over to the real
+  /// radio, or the other way round.
+  final bool demo;
+
+  /// Told once whether the first try really went out over the radio.
+  void Function(bool sent)? onResult;
+
+  void report(bool sent) {
+    onResult?.call(sent);
+    onResult = null;
+  }
 
   /// A room text: wait for a ROOM_ACK and retry (PROTOCOL.md §5.11).
   final bool roomAck;
@@ -76,6 +90,14 @@ class _Pending {
 
   /// Running while we wait for the DM_ACK (or the next retry).
   Timer? ackTimer;
+
+  /// Running while we wait for the board's TX_DONE.
+  Timer? txTimer;
+
+  void cancelTimers() {
+    ackTimer?.cancel();
+    txTimer?.cancel();
+  }
 }
 
 /// Glue between the board link and the chat store: builds and parses frames,
@@ -719,6 +741,8 @@ class ChatService {
   /// fix. Returns the bubble's msg_id, or a user-facing error. The bubble is
   /// created even when the board isn't connected, so the screen shows it.
   ///
+  /// [onResult] says whether it really got on air (the board's TX_DONE).
+  ///
   /// With [groupId] and [sosId] it's a private SOS: only that room can read
   /// it (PROTOCOL.md §3.6.3). [note] may start with an SosType tag.
   Future<(int?, String?)> sendSos({
@@ -728,6 +752,7 @@ class ChatService {
     int? bubbleId,
     String? groupId,
     int? sosId,
+    void Function(bool sent)? onResult,
   }) async {
     final room = groupId ?? meshRoomId;
     if (store.conversation(room) == null) return (null, 'Room not found');
@@ -790,18 +815,39 @@ class ChatService {
           ).encode();
     if (bubbleId == null) {
       _latestFrame[id] = id;
-      await _queue(id, conv!, null, nodeId!, inner, ttl: sosTtl);
+      return (
+        id,
+        await _queue(
+          id,
+          conv!,
+          null,
+          nodeId!,
+          inner,
+          ttl: sosTtl,
+          onResult: onResult,
+        ),
+      );
     } else {
       // Repeats (and an SOS resumed after a restart) get a fresh msg_id, so
       // nobody drops them as duplicates.
-      await _queueUpdate(id, conv!, null, nodeId!, inner, ttl: sosTtl);
+      return (
+        id,
+        await _queueUpdate(
+          id,
+          conv!,
+          null,
+          nodeId!,
+          inner,
+          ttl: sosTtl,
+          onResult: onResult,
+        ),
+      );
     }
-    return (id, null);
   }
 
   /// Sends a new frame for an existing bubble. A DM update makes the
   /// previous frame obsolete, so its retries stop (PROTOCOL.md §3.6.2).
-  Future<void> _queueUpdate(
+  Future<String?> _queueUpdate(
     int bubbleId,
     Conversation conv,
     Peer? peer,
@@ -809,14 +855,15 @@ class ChatService {
     Uint8List inner, {
     int? ttl,
     bool repeat = false,
+    void Function(bool sent)? onResult,
   }) async {
     final prev = _latestFrame[bubbleId];
-    if (prev != null) _pending.remove(prev)?.ackTimer?.cancel();
+    if (prev != null) _pending.remove(prev)?.cancelTimers();
     // The previous frame's second copy is out of date now.
     _repeatTimers.remove(bubbleId)?.cancel();
     final frameId = _rng.nextInt(0xFFFFFFFF) + 1;
     _latestFrame[bubbleId] = frameId;
-    await _queue(
+    return _queue(
       frameId,
       conv,
       peer,
@@ -825,6 +872,7 @@ class ChatService {
       bubbleId: bubbleId,
       ttl: ttl,
       repeat: repeat,
+      onResult: onResult,
     );
   }
 
@@ -1000,15 +1048,16 @@ class ChatService {
   Future<String?> sendPoll(
     String conversationId,
     String question,
-    List<String> choices,
-  ) async {
+    List<String> choices, {
+    bool again = false,
+  }) async {
     final c = store.conversation(conversationId);
     if (c?.kind != ConversationKind.room || conversationId == meshRoomId) {
       return 'Polls work in group chats';
     }
     final now = link.now();
     final last = _lastPollAt;
-    if (last != null && now.difference(last) < pollEvery) {
+    if (!again && last != null && now.difference(last) < pollEvery) {
       final wait = pollEvery - now.difference(last);
       return 'You can send another poll in ${wait.inMinutes + 1} min';
     }
@@ -1267,7 +1316,8 @@ class ChatService {
     return (conv, peer, nodeId, null);
   }
 
-  Future<void> _queue(
+  /// Returns why the board didn't get it, or null. The bubble shows it too.
+  Future<String?> _queue(
     int msgId,
     Conversation conv,
     Peer? peer,
@@ -1278,6 +1328,7 @@ class ChatService {
     bool repeat = false,
     bool imageOffer = false,
     bool roomAck = false,
+    void Function(bool sent)? onResult,
   }) async {
     final pending = _Pending(
       conversationId: conv.id,
@@ -1289,15 +1340,27 @@ class ChatService {
       repeat: repeat && peer == null,
       imageOffer: imageOffer && peer != null,
       roomAck: roomAck && peer == null,
+      demo: link.isDemo,
+      onResult: onResult,
     );
     _pending[msgId] = pending;
     if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
-    await _transmit(msgId, pending, conv, nodeId);
+    return await _transmit(msgId, pending, conv, nodeId)
+        ? null
+        : notHanded;
   }
+
+  static const notHanded = 'Your board did not take the message';
+
+  /// The board answers every message with TX_DONE. If none comes (a lost
+  /// notification, a restarted board), stop waiting: its queue is never this
+  /// long.
+  static const txDoneTimeout = Duration(seconds: 60);
 
   /// Encrypts [p] with a fresh nonce and hands it to the board. Used for the
   /// first send and for every DM retry (same msg_id each time, PLAN.md §7.2).
-  Future<void> _transmit(
+  /// False if it never reached the board.
+  Future<bool> _transmit(
     int msgId,
     _Pending p,
     Conversation conv,
@@ -1348,15 +1411,28 @@ class ChatService {
         payload: payload,
       );
       p.sent = send;
-      await link.send(send);
+      // Deleted or replaced while it was being encrypted.
+      if (_pending[msgId] != p) return true;
+      p.txTimer?.cancel();
+      p.txTimer = Timer(txDoneTimeout, () => _lostTry(msgId, p));
+      if (!await link.submit(send)) throw StateError('write failed');
       // The board has it ("handed to board"); the store never moves a
       // message backwards, so a retry of one already on air stays on air.
       if (_pending[msgId] == p) {
         store.setStatus(p.bubbleId, DeliveryStatus.handed);
       }
+      return true;
     } catch (_) {
-      _fail(msgId);
+      _lostTry(msgId, p);
+      return false;
     }
+  }
+
+  /// A try that never got on air. The first one fails the message; a retry
+  /// just counts as lost, because an earlier one may still be ACKed.
+  void _lostTry(int msgId, _Pending p) {
+    if (_pending[msgId] != p || p.ackTimer != null) return;
+    _onTxDone(BleTxDone(msgId: msgId, status: TxStatus.radioError));
   }
 
   /// No ACK yet: transmit again, or give up after the last wait.
@@ -1371,6 +1447,7 @@ class ChatService {
       if (p.attempts > roomAckWaits.length ||
           conv == null ||
           link.state != LinkState.connected ||
+          link.isDemo != p.demo ||
           nodeId == null) {
         _pending.remove(msgId);
         return;
@@ -1381,6 +1458,7 @@ class ChatService {
     if (p.attempts >= ackWaits.length ||
         conv == null ||
         link.state != LinkState.connected ||
+        link.isDemo != p.demo ||
         nodeId == null) {
       _fail(msgId);
       return;
@@ -1403,6 +1481,17 @@ class ChatService {
       final error = await sendImage(
         conversationId,
         Thumbnail(bytes: bytes, width: img.width, height: img.height),
+      );
+      if (error == null) store.removeMessage(conversationId, msgId);
+      return error;
+    }
+    final poll = found.$2.poll;
+    if (poll != null) {
+      final error = await sendPoll(
+        conversationId,
+        poll.question,
+        poll.choices,
+        again: true, // nobody got the first one
       );
       if (error == null) store.removeMessage(conversationId, msgId);
       return error;
@@ -1450,7 +1539,7 @@ class ChatService {
       if (!m.outgoing) continue;
       _pending.removeWhere((_, p) {
         if (p.bubbleId != m.msgId) return false;
-        p.ackTimer?.cancel();
+        p.cancelTimers();
         return true;
       });
       _repeatTimers.remove(m.msgId)?.cancel();
@@ -1476,7 +1565,8 @@ class ChatService {
 
   void _fail(int msgId) {
     final p = _pending.remove(msgId);
-    p?.ackTimer?.cancel();
+    p?.cancelTimers();
+    p?.report(false);
     _onDelivered.remove(msgId);
     store.setStatus(p?.bubbleId ?? msgId, DeliveryStatus.failed);
   }
@@ -1532,6 +1622,7 @@ class ChatService {
   void _onTxDone(BleTxDone t) {
     final p = _pending[t.msgId];
     if (p == null || p.ackTimer != null) return; // e.g. our own DM_ACKs
+    p.txTimer?.cancel();
     p.attempts++;
     if (t.status != TxStatus.sent) {
       // First try rejected by the board: tell the user now.
@@ -1541,6 +1632,7 @@ class ChatService {
         return;
       }
     } else {
+      p.report(true);
       store.setStatus(p.bubbleId, DeliveryStatus.transmitted);
     }
     if (p.isDm) {
@@ -1778,7 +1870,7 @@ class ChatService {
       if (_roomAckers.length > 512) _roomAckers.remove(_roomAckers.keys.first);
       if (a.ackedSrc == link.nodeInfo?.nodeId) {
         final p = _pending.remove(a.ackedMsgId);
-        p?.ackTimer?.cancel();
+        p?.cancelTimers();
         final bubble = p?.bubbleId ?? a.ackedMsgId;
         store.setStatus(bubble, DeliveryStatus.delivered);
         store.setHeardBy(bubble, ackers.length);
@@ -1859,6 +1951,12 @@ class ChatService {
       if (inner.location != null || inner.sos != null) {
         // SOS only counts in #mesh, where everyone can read it.
         if (inner.sos != null && conv.id != meshRoomId) return;
+        // A pin another board already delivered, or one you deleted. Live
+        // shares and SOS update their own bubble.
+        if (inner.location?.mode == LocationMode.pin &&
+            _haveRoom(conv, inner.sender, f.msgId)) {
+          return;
+        }
         store.applyIncomingLocation(
           conv.id,
           _incomingLocation(f, inner, rssi, at),
@@ -1876,14 +1974,7 @@ class ChatService {
         // A retry (same msg_id, fresh nonce) is shown once but ACKed again:
         // our first ACK may have been lost (PROTOCOL.md §5.11). One you
         // deleted stays deleted.
-        final already =
-            store.isDeleted(conv.id, inner.sender, f.msgId) ||
-            conv.messages.any(
-              (m) =>
-                  !m.outgoing &&
-                  m.msgId == f.msgId &&
-                  m.senderUserId == inner.sender,
-            );
+        final already = _haveRoom(conv, inner.sender, f.msgId);
         if (!already) _addIncoming(conv, f, inner, rssi, at);
         if (!stored) _scheduleRoomAck(conv, f); // stale by now: no ACK
       }
@@ -1992,6 +2083,11 @@ class ChatService {
           offer: offer,
         );
         if (img == null) return;
+        // Another copy of the same offer may have got here first.
+        if (_haveDm(conv, peer.userId, f.msgId)) {
+          await _sendAck(peer, f);
+          return;
+        }
         store.addMessage(
           conv.id,
           ChatMessage(
@@ -2021,6 +2117,13 @@ class ChatService {
       return;
     }
   }
+
+  /// This room message is already here, or you deleted it.
+  bool _haveRoom(Conversation conv, int userId, int msgId) =>
+      store.isDeleted(conv.id, userId, msgId) ||
+      conv.messages.any(
+        (m) => !m.outgoing && m.msgId == msgId && m.senderUserId == userId,
+      );
 
   /// This DM is already here, or you deleted it.
   bool _haveDm(Conversation conv, int userId, int msgId) =>
@@ -2053,7 +2156,7 @@ class ChatService {
     if (p == null || !p.isDm) return;
     final expected = await cipher.ackMac('dm:${p.peerUserId}', a.ackedMsgId);
     if (expected == null || !_equal(expected, a.mac)) return;
-    p.ackTimer?.cancel();
+    p.cancelTimers();
     _pending.remove(a.ackedMsgId);
     _onDelivered.remove(a.ackedMsgId)?.call();
     store.setStatus(p.bubbleId, DeliveryStatus.delivered);
@@ -2190,7 +2293,7 @@ class ChatService {
     }
     link.removeListener(_onLinkChanged);
     for (final p in _pending.values) {
-      p.ackTimer?.cancel();
+      p.cancelTimers();
     }
     for (final t in _roomAckTimers.values) {
       t.cancel();

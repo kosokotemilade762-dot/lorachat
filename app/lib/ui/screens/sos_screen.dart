@@ -130,10 +130,10 @@ class _SosScreenState extends State<SosScreen> {
 
     final status = s.lastError != null
         ? (s.sent == 0
-              ? 'Nobody has been alerted yet: ${s.lastError}. It goes out as '
-                    'soon as your board connects.'
-              : 'The last repeat was not sent: ${s.lastError}. It goes out as '
-                    'soon as your board connects.')
+              ? 'Nobody has been alerted yet: ${s.lastError}. It keeps trying '
+                    'by itself.'
+              : 'The last repeat was not sent: ${s.lastError}. It keeps trying '
+                    'by itself.')
         : s.sent == 0
         ? 'Sending…'
         : 'Sent to ${room ?? 'everyone nearby'} ${s.sent}× · repeats every minute';

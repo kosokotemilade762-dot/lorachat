@@ -25,21 +25,35 @@ class _FileTileStore implements TileStore {
   bool get canDownload => true;
 
   @override
-  Future<void> init() async {
-    if (_dir != null) return;
+  Future<void> init() => _init ??= _load();
+
+  /// Shared, so two callers don't count every file twice.
+  Future<void>? _init;
+
+  /// Goes up with every [clear]: a download from before it must not write.
+  int _era = 0;
+
+  static const _partial = '.part';
+
+  Future<void> _load() async {
+    _saved.clear();
+    _bytes = 0;
     try {
       final base = await getApplicationSupportDirectory();
       final dir = Directory(p.join(base.path, 'tiles'));
       await dir.create(recursive: true);
       _dir = dir;
       await for (final e in dir.list(recursive: true)) {
-        if (e is File && e.path.endsWith('.png')) {
+        if (e is File && e.path.endsWith(_partial)) {
+          await e.delete(); // cut off while it was being written
+        } else if (e is File && e.path.endsWith('.png')) {
           _saved.add(p.relative(e.path, from: dir.path).replaceAll(r'\', '/'));
           _bytes += await e.length();
         }
       }
     } catch (_) {
       // No storage (e.g. widget tests): behave like a network-only map.
+      _init = null;
     }
   }
 
@@ -54,9 +68,23 @@ class _FileTileStore implements TileStore {
   int get savedBytes => _bytes;
 
   @override
-  bool hasArea(GeoPoint at) =>
-      _saved.contains(TilePlan.tileAt(at, 16).path) ||
-      _saved.contains(TilePlan.tileAt(at, 15).path);
+  bool hasArea(GeoPoint at) {
+    // Far north an area fits in few tiles and big areas lose the detailed
+    // levels, so look for the most detailed level a download would keep.
+    final plan = TilePlan.plan(at);
+    final top = plan.isEmpty ? TilePlan.minZoom : plan.last.z;
+    return _saved.contains(TilePlan.tileAt(at, top).path) ||
+        _saved.contains(TilePlan.tileAt(at, 16).path) ||
+        _saved.contains(TilePlan.tileAt(at, 15).path);
+  }
+
+  @override
+  int nativeZoomAt(GeoPoint p) {
+    for (var z = TilePlan.maxZoom; z >= TilePlan.minZoom; z--) {
+      if (_saved.contains(TilePlan.tileAt(p, z).path)) return z;
+    }
+    return TilePlan.maxZoom;
+  }
 
   @override
   Stream<TileProgress> download(GeoPoint center) async* {
@@ -64,9 +92,11 @@ class _FileTileStore implements TileStore {
     final tiles = TilePlan.plan(center);
     final client = http.Client();
     var done = 0, failed = 0;
+    final era = _era;
     try {
       yield TileProgress(0, tiles.length);
       for (final t in tiles) {
+        if (era != _era) return; // the saved map was deleted meanwhile
         if (!_saved.contains(t.path)) {
           final ok = await _fetch(client, t);
           if (!ok) failed++;
@@ -82,6 +112,7 @@ class _FileTileStore implements TileStore {
   Future<bool> _fetch(http.Client client, TileKey t) async {
     final f = _file(t.path);
     if (f == null) return false;
+    final era = _era;
     try {
       final url = TileStore.urlTemplate
           .replaceAll('{z}', '${t.z}')
@@ -96,8 +127,16 @@ class _FileTileStore implements TileStore {
           )
           .timeout(const Duration(seconds: 20));
       if (r.statusCode != 200 || r.bodyBytes.isEmpty) return false;
+      if (era != _era) return false;
+      // Written next to it and renamed, so a half-written tile never counts.
       await f.parent.create(recursive: true);
-      await f.writeAsBytes(r.bodyBytes, flush: true);
+      final part = File('${f.path}$_partial');
+      await part.writeAsBytes(r.bodyBytes, flush: true);
+      if (era != _era) {
+        await part.delete();
+        return false;
+      }
+      await part.rename(f.path);
       _saved.add(t.path);
       _bytes += r.bodyBytes.length;
       return true;
@@ -108,6 +147,7 @@ class _FileTileStore implements TileStore {
 
   @override
   Future<void> clear() async {
+    _era++;
     final dir = _dir;
     _saved.clear();
     _bytes = 0;
