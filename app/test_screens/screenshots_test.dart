@@ -205,6 +205,8 @@ void main() {
     await tester.tap(find.text('Ada'));
     await go();
     await shot(tester, '13_contact');
+    await tester.ensureVisible(find.text('Compare fingerprints instead'));
+    await go();
     await tester.tap(find.text('Compare fingerprints instead'));
     await go();
     await shot(tester, '14_compare_dialog');
@@ -216,7 +218,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await go();
     await shot(tester, '15_people_key_change');
-    await tester.tap(find.text('New key · verify before trusting'));
+    await tester.ensureVisible(find.text('New key · verify before trusting').first);
+    await go();
+    await tester.tap(find.text('New key · verify before trusting').first);
     await go();
     await shot(tester, '16_contact_key_change');
     await tester.tap(find.byTooltip('Back'));
@@ -225,9 +229,13 @@ void main() {
     await go();
     await shot(tester, '17_my_code');
     ScanScreen.useCamera = false; // no camera plugin in tests
-    await tester.tap(find.text("Scan someone's code"));
+    await tester.ensureVisible(find.text("Scan someone's code").first);
     await go();
-    await tester.tap(find.text("Kofi's code"));
+    await tester.tap(find.text("Scan someone's code").first);
+    await go();
+    await tester.ensureVisible(find.text("Kofi's code").first);
+    await go();
+    await tester.tap(find.text("Kofi's code").first);
     await go();
     await shot(tester, '18_after_scan');
 
