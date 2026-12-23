@@ -521,6 +521,13 @@ class SharedLocation {
   SosType get sosType => SosType.parse(note).$1;
   String get plainNote => SosType.parse(note).$2;
 
+  /// "Medical", "Medical: twisted ankle" or just the note (a non-empty SOS note).
+  String get sosLine => switch ((sosType, plainNote)) {
+    (SosType.none, final n) => '"$n"',
+    (final t, '') => t.label,
+    (final t, final n) => '${t.label}: "$n"',
+  };
+
   final LocationKind kind;
 
   /// Live share with no end time: runs until the sender taps Stop

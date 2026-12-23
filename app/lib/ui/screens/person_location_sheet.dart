@@ -88,7 +88,7 @@ class _PersonSheet extends StatelessWidget {
               ),
             ),
             if (sos && l.note.isNotEmpty)
-              Text(sosLine(l), style: text.bodyLarge),
+              Text(l.sosLine, style: text.bodyLarge),
             const SizedBox(height: 4),
             Text(
               locationWhereLine(l, me, now),

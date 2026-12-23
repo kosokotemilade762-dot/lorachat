@@ -270,7 +270,7 @@ class _FindScreenState extends State<FindScreen> {
           if (l.kind == LocationKind.sos && l.note.isNotEmpty) ...[
             const SizedBox(height: AppSizes.gap),
             Text(
-              sosLine(l),
+              l.sosLine,
               textAlign: TextAlign.center,
               style: text.bodyLarge?.copyWith(color: AppColors.sosText),
             ),

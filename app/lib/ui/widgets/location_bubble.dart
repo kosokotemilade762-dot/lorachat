@@ -97,7 +97,7 @@ class LocationBubbleContent extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              sosLine(l),
+              l.sosLine,
               style: text.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
             ),
           ),

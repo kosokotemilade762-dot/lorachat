@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../chat/payload_cipher.dart';
+import 'payload_cipher.dart';
 import 'key_ring.dart';
 import 'mesh_crypto.dart';
 
