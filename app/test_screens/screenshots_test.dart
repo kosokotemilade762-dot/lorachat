@@ -171,10 +171,14 @@ void main() {
     await tester.pump();
     await shot(tester, '09_join_room');
     await tester.tap(find.text('Join room'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
-    await tester.pump();
+    // The room key is made on another isolate, in real time.
+    for (var i = 0; i < 100 && find.byTooltip('Back').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     await tester.pump(const Duration(seconds: 20));
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
