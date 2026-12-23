@@ -1,0 +1,237 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'app.dart';
+import 'chat/chat_service.dart';
+import 'chat/chat_store.dart';
+import 'chat/models.dart';
+import 'crypto/identity.dart';
+import 'crypto/key_ring.dart';
+import 'crypto/mesh_cipher.dart';
+import 'demo/demo_world.dart';
+import 'demo/fake_node_link.dart';
+import 'link/ble_node_link.dart';
+import 'link/board_memory.dart';
+import 'link/ble_transport.dart';
+import 'link/node_link.dart';
+import 'link/switchable_node_link.dart';
+import 'location/location_service.dart';
+import 'location/position_source.dart';
+import 'map/tile_store.dart';
+import 'notify/message_notifier.dart';
+import 'notify/notification_sink.dart';
+import 'home_widgets/home_widgets.dart';
+import 'profile/profile_service.dart';
+import 'settings/app_settings.dart';
+import 'storage/chat_repository.dart';
+import 'storage/database_key.dart';
+import 'storage/secret_store.dart';
+import 'storage/sqlite_chat_repository.dart';
+import 'theme/app_colors.dart';
+import 'theme/app_haptics.dart';
+
+/// Everything the app needs, created once at startup.
+class AppServices {
+  AppServices({
+    required this.link,
+    required this.store,
+    required this.service,
+    required this.settings,
+    required this.keys,
+    required this.notifier,
+    required this.location,
+    required this.tiles,
+    required this.profiles,
+  });
+  final NodeLink link;
+  final ChatStore store;
+  final ChatService service;
+  final AppSettings settings;
+  final KeyRing keys;
+  final MessageNotifier notifier;
+  final LocationService location;
+  final TileStore tiles;
+  final ProfileService profiles;
+
+  void dispose() {
+    profiles.dispose();
+    location.dispose();
+    notifier.dispose();
+    service.dispose();
+    link.dispose();
+  }
+}
+
+/// Builds the services. On the phone: secure storage + SQLite.
+/// In the web preview: memory only (fresh identity per page load; DECISIONS #28).
+/// Tests pass memory stores and their own link.
+Future<AppServices> createServices({
+  NodeLink? link,
+  ChatRepository? repo,
+  SecretStore? secrets,
+  List<Duration> ackWaits = ChatService.defaultAckWaits,
+  Random? random,
+  NotificationSink? notifications,
+  PositionSource? positions,
+  HeadingSource? headings,
+  TileStore? tiles,
+}) async {
+  final secretStore =
+      secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
+  final chatRepo =
+      repo ??
+      (kIsWeb
+          ? MemoryChatRepository()
+          : await SqliteChatRepository.openEncrypted(
+              await DatabaseKey.loadOrCreate(secretStore),
+            ));
+
+  final identity = await IdentityStore(secretStore)
+      .loadOrCreate(random: random);
+  final data = await chatRepo.load();
+  final store = ChatStore(
+    me: LocalUser(
+      userId: identity.userId,
+      nickname: data.settings['nickname'] ?? '',
+    ),
+    repo: chatRepo,
+  )..hydrate(data);
+
+  final keys = KeyRing(identity, secretStore);
+  await keys.loadRooms(
+    store.allConversations
+        .where((c) => c.kind == ConversationKind.room)
+        .map((c) => c.title),
+  );
+
+  // Demo mode only until the BLE link lands (Phase 4).
+  final world = link == null ? await DemoWorld.create() : null;
+  // The real board over Bluetooth, with the demo board one switch away
+  // (Board tab). The web preview has no Bluetooth: demo only (DECISIONS #63).
+  final nodeLink =
+      link ??
+      SwitchableNodeLink(
+        real: BleNodeLink(transport: BleTransport()),
+        demo: FakeNodeLink(world: world!, demoLocations: true),
+        useDemo: data.settings[AppSettings.demoModeKey] == 'true',
+        demoOnly: kIsWeb,
+      );
+  // Come back to the last board by itself (fix 3).
+  if (nodeLink is SwitchableNodeLink && !nodeLink.demoOnly) {
+    BoardMemory(
+      link: nodeLink.real,
+      repo: chatRepo,
+      savedId: data.settings[BoardMemory.idKey],
+    ).start(data.settings, resume: !nodeLink.usingDemo);
+  }
+  final service = ChatService(
+    link: nodeLink,
+    store: store,
+    cipher: MeshCipher(
+      keys,
+      peerPublicKey: (uid) => store.peer(uid)?.publicKey,
+    ),
+    keys: keys,
+    ackWaits: ackWaits,
+    random: random,
+  );
+  await service.ensureMeshRoom();
+
+  final profiles = ProfileService(
+    store: store,
+    service: service,
+    random: random,
+  )..load(data.settings);
+
+  final notifier = MessageNotifier(
+    store: store,
+    service: service,
+    sink:
+        notifications ??
+        (kIsWeb ? NoNotifications() : PluginNotificationSink()),
+  );
+  final settings = AppSettings(
+    repo: chatRepo,
+    store: store,
+    service: service,
+    notifier: notifier,
+  )..load(data.settings);
+  final location = LocationService(
+    service: service,
+    store: store,
+    positions: positions ?? GeolocatorPositionSource(),
+    headings: headings ?? PlatformHeadingSource(),
+    now: nodeLink.now,
+    // Demo mode without GPS: stand in the demo venue (DECISIONS #59).
+    demoPosition: world != null || nodeLink.isDemo
+        ? DemoWorld.defaultAnchor
+        : null,
+    history: LocationHistory.parse(data.settings[LocationHistory.settingKey]),
+  );
+  // Old positions are deleted from the phone (DECISIONS #66).
+  location.startHistoryCleanup();
+  store.forgetOldDeletions(nodeLink.now());
+  if (world != null) {
+    // The demo people gather around your real position once GPS has one.
+    var anchored = false;
+    location.addListener(() {
+      final f = location.fix;
+      if (anchored || f == null || location.usingDemoPosition) return;
+      anchored = true;
+      world.anchor = f.point;
+    });
+  }
+  // An SOS that was on when the app closed keeps going (DECISIONS #57).
+  unawaited(location.resumeSos());
+  final tileStore = tiles ?? TileStore();
+  // Not awaited: the plugin's first call can be slow and the UI shouldn't wait.
+  unawaited(notifier.start());
+  unawaited(tileStore.init());
+  return AppServices(
+    link: nodeLink,
+    store: store,
+    service: service,
+    settings: settings,
+    keys: keys,
+    notifier: notifier,
+    location: location,
+    tiles: tileStore,
+    profiles: profiles,
+  );
+}
+
+Widget buildApp(AppServices s) => MultiProvider(
+  providers: [
+    ChangeNotifierProvider<NodeLink>.value(value: s.link),
+    ChangeNotifierProvider<ChatStore>.value(value: s.store),
+    Provider<ChatService>.value(value: s.service),
+    Provider<KeyRing>.value(value: s.keys),
+    ChangeNotifierProvider<AppSettings>.value(value: s.settings),
+    Provider<MessageNotifier>.value(value: s.notifier),
+    ChangeNotifierProvider<LocationService>.value(value: s.location),
+    Provider<TileStore>.value(value: s.tiles),
+    ChangeNotifierProvider<ProfileService>.value(value: s.profiles),
+  ],
+  child: const LoRaChatApp(),
+);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Plain dark screen while keys and history load (the #mesh key takes ~1 s once).
+  runApp(ColoredBox(color: AppColors.background));
+  await AppHaptics.init();
+  final services = await createServices();
+  if (HomeWidgets.supported) {
+    HomeWidgets(
+      store: services.store,
+      link: services.link,
+      settings: services.settings,
+      location: services.location,
+    ).start();
+  }
+  runApp(buildApp(services));
+}
