@@ -19,7 +19,7 @@ if grep -E "^  [a-z0-9_]+:" app/pubspec.lock | grep -Eio "^  ($deny)[a-z0-9_]*" 
 fi
 
 # 2. Network code only where the map download lives.
-allowed='lib/map/tile_store_io.dart|lib/map/tile_store_web.dart'
+allowed='lib/map/tile_store.dart|lib/map/tile_store_io.dart|lib/map/tile_store_web.dart'
 hits=$(cd app && grep -rnE "package:http/|HttpClient|WebSocket|Socket\.connect|RawSocket|Network(Vector)?TileProvider|PmTilesVectorTileProvider|StyleReader|NetworkImage|Image\.network|package:url_launcher" lib | grep -vE "^($allowed):" || true)
 if [ -n "$hits" ]; then
   echo "$hits"

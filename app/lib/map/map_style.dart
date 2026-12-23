@@ -146,8 +146,6 @@ abstract final class MapStyle {
       'filter': ?filter,
       'layout': {
         'text-field': name,
-        // Already on the phone; iPhones use their own font instead.
-        'text-font': const ['Roboto'],
         'text-size': size,
         'text-max-width': 8,
         if (alongLine) 'symbol-placement': 'line',
@@ -159,7 +157,7 @@ abstract final class MapStyle {
       },
     };
 
-    const minorRoads = ['minor', 'service', 'track', 'raceway', 'busway'];
+    const minorRoads = ['minor', 'raceway', 'busway'];
     const majorRoads = ['trunk', 'primary', 'secondary', 'tertiary'];
     return {
       'version': 8,
@@ -222,6 +220,15 @@ abstract final class MapStyle {
           minZoom: 13,
           dash: const [2, 1.5],
           filter: among(['path', 'pedestrian']),
+        ),
+        // Driveways and parking lanes: thin, or a car park hides the rest.
+        line(
+          'service',
+          'transportation',
+          c.path,
+          grow(14, 0.4, 18, 4),
+          minZoom: 13,
+          filter: among(['service', 'track']),
         ),
         line(
           'minor-edge',
