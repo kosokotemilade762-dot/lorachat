@@ -1,7 +1,7 @@
 name: iOS app (unsigned)
 
 # Builds an UNSIGNED .ipa for sideloading. The owner signs and installs it with
-# iloader and a free Apple ID (see CLAUDE.md "iOS sideload testing").
+# iloader and a free Apple ID (see docs/BUILD.md "iOS sideload testing").
 # No certificates, Apple ID or secrets are used here.
 
 on:
