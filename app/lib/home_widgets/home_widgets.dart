@@ -58,11 +58,12 @@ class HomeWidgets {
     for (final l in <Listenable>[store, link, settings, location]) {
       l.addListener(_later);
     }
+    _text = settings.widgetText;
     settings.addListener(_textSwitched);
     _later();
   }
 
-  late bool _text = settings.widgetText;
+  bool _text = false;
 
   /// Message text switched off: take it off the Home Screen now, not after
   /// the next pause. The app may be closed before that.

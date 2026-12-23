@@ -128,7 +128,7 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.text('Chats'));
+    await tester.tap(find.text('Chats').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
@@ -182,7 +182,7 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.text('Settings').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
@@ -195,7 +195,7 @@ void main() {
       await tester.pump();
     }
 
-    await tester.tap(find.text('People'));
+    await tester.tap(find.text('People').last);
     await go();
     await shot(tester, '12_people');
     await tester.tap(find.text('Ada'));
