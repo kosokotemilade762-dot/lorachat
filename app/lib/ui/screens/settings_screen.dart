@@ -381,48 +381,62 @@ class SettingsScreen extends StatelessWidget {
   static Future<void> _editNickname(
     BuildContext context,
     AppSettings settings,
-  ) async {
-    final controller = TextEditingController(text: settings.nickname);
-    final text = Theme.of(context).textTheme;
-    Future<void> save(BuildContext sheet) async {
-      if (controller.text.trim().isEmpty) return;
-      Navigator.of(sheet).pop();
-      AppHaptics.selection();
-      await settings.setNickname(controller.text);
-    }
+  ) => showGlassSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => _NicknameSheet(settings: settings),
+  );
+}
 
-    await showGlassSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheet) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          AppSizes.pagePadding,
-          0,
-          AppSizes.pagePadding,
-          AppSizes.pagePadding + MediaQuery.viewInsetsOf(sheet).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Your nickname', style: text.titleLarge),
-            const SizedBox(height: AppSizes.gapLarge),
-            NicknameField(
-              controller: controller,
-              autofocus: true,
-              onSubmitted: (_) => save(sheet),
-            ),
-            const SizedBox(height: AppSizes.gapLarge),
-            FilledButton(
-              onPressed: () => save(sheet),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    controller.dispose();
+/// Owns its text field, so the field lives until the sheet has closed.
+class _NicknameSheet extends StatefulWidget {
+  const _NicknameSheet({required this.settings});
+  final AppSettings settings;
+
+  @override
+  State<_NicknameSheet> createState() => _NicknameSheetState();
+}
+
+class _NicknameSheetState extends State<_NicknameSheet> {
+  late final _name = TextEditingController(text: widget.settings.nickname);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
   }
+
+  Future<void> _save() async {
+    if (_name.text.trim().isEmpty) return;
+    Navigator.of(context).pop();
+    AppHaptics.selection();
+    await widget.settings.setNickname(_name.text);
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      AppSizes.pagePadding,
+      0,
+      AppSizes.pagePadding,
+      AppSizes.pagePadding + MediaQuery.viewInsetsOf(context).bottom,
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Your nickname', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: AppSizes.gapLarge),
+        NicknameField(
+          controller: _name,
+          autofocus: true,
+          onSubmitted: (_) => _save(),
+        ),
+        const SizedBox(height: AppSizes.gapLarge),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
+    ),
+  );
 }
 
 /// Saved map areas: how much is stored, and a button to delete it.

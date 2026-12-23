@@ -77,6 +77,24 @@ void main() {
     await stopApp(tester, s);
   });
 
+  testWidgets('nickname: an empty one is not saved, a new one shows at once', (
+    tester,
+  ) async {
+    final s = await openSettings(tester);
+    await tester.tap(find.text('Zoë'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, '  ');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(s.settings.nickname, 'Zoë');
+    expect(find.text('Your nickname'), findsOneWidget, reason: 'still open');
+    await tester.enterText(find.byType(TextField).last, 'Mika');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.text('Mika'), findsOneWidget);
+    await stopApp(tester, s);
+  });
+
   testWidgets('without the demo board there are no demo controls', (
     tester,
   ) async {
