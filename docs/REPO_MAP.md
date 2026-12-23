@@ -21,7 +21,8 @@ app/                       Flutter app
   lib/protocol/            frame / BLE / payload codecs
   lib/link/                NodeLink; BleNodeLink (real board, auto-reconnect), SwitchableNodeLink (real/demo), BoardMemory
   lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
-  lib/chat/                ChatStore, ChatService, models/ (one file per subject; import models.dart)
+  lib/chat/                ChatStore (parts in store/), ChatService (parts in service/), models/ (one file
+                           per subject). Import chat_store.dart, chat_service.dart, models.dart, not the parts
   lib/geo/                 GeoPoint / GeoFix, distance + bearing math
   lib/location/            LocationService (GPS, live share, SOS), PositionSource, HeadingSource
   lib/map/                 TileStore (offline map tiles), TilePlan (which tiles to save)
