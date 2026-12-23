@@ -113,9 +113,9 @@ class _MapScreenState extends State<MapScreen> {
       );
     } else if (radar) {
       body = me == null
-          ? Center(
+          ? const Center(
               child: EmptyState(
-                illustration: const MascotView(pose: MascotPose.searching),
+                illustration: MascotView(pose: MascotPose.searching),
                 title: 'Finding your position…',
               ),
             )

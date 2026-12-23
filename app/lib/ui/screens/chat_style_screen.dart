@@ -276,7 +276,7 @@ class _ChatStyleScreenState extends State<ChatStyleScreen> {
                           selected: bubble == c.toARGB32(),
                           fill: c,
                           onTap: () => _change(
-                            _style.copyWith(bubble: () => c.toARGB32()),
+                            _style.copyWith(bubble: c.toARGB32),
                           ),
                         ),
                     ],

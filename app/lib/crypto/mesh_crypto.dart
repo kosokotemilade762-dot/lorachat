@@ -12,9 +12,9 @@ import '../protocol/image_payloads.dart';
 /// are identical on Android, iOS, web and in tests. No home-made primitives.
 abstract final class MeshCrypto {
   static const _sha256 = DartSha256();
-  static final _x25519 = DartX25519();
+  static final _x25519 = const DartX25519();
   static const _aead = DartChacha20.poly1305Aead();
-  static final _hmac = DartHmac(_sha256);
+  static final _hmac = const DartHmac(_sha256);
   static final _hkdf = DartHkdf(hmac: _hmac, outputLength: 32);
 
   /// Argon2id parameters (PROTOCOL.md §5.2). Part of the protocol: never change casually.

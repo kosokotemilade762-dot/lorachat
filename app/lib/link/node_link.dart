@@ -97,10 +97,10 @@ abstract class NodeLink extends ChangeNotifier {
       return; // malformed or unknown kind: ignore (PROTOCOL.md §4)
     }
     switch (msg) {
-      case BleNodeInfo info:
+      case final BleNodeInfo info:
         _info = info;
         notifyListeners();
-      case BleRecv recv:
+      case final BleRecv recv:
         _lastRssi = recv.rssi;
         _lastHeardAt = now();
         notifyListeners();
