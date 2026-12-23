@@ -21,7 +21,7 @@ jobs:
         run: |
           if grep -rnE '#include\s*[<"](Arduino|HardwareSerial|Wire|SPI|esp_|freertos/|NimBLE)' \
                firmware/lorachat_fw/src/mesh_core; then
-            echo "::error::mesh_core must stay free of Arduino/ESP-IDF calls (CLAUDE.md rule 4)"
+            echo "::error::mesh_core must stay free of Arduino/ESP-IDF calls (AGENTS.md, Boundaries)"
             exit 1
           fi
 
