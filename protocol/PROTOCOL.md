@@ -15,9 +15,9 @@ General rules:
 
 **These are the only protocols LoRaChat speaks (fix 9, DECISIONS #81).** There is no server,
 account, sync or telemetry protocol. The one other network use is the app's explicit "save this
-map area" download: plain HTTPS GETs of OpenStreetMap tiles (`tile.openstreetmap.org/{z}/{x}/{y}.png`),
+map area" download: plain HTTPS GETs of OpenFreeMap tiles (`tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf`),
 made only when the user taps download. No user data is sent; requests carry only the app's
-User-Agent, as the OSM tile policy asks. Room invites travel as QR codes (§5.12), never over
+User-Agent, as OpenFreeMap's terms ask. Room invites travel as QR codes (§5.12), never over
 a network.
 
 ---

@@ -15,7 +15,7 @@ needed.
   message text.
 - It works in airplane mode, as long as Bluetooth is on.
 - **The one exception is the map.** On the Map tab, the download button saves map tiles from
-  OpenStreetMap so the map works offline later. It only goes online when you tap it. Browsing
+  OpenFreeMap so the map works offline later. It only goes online when you tap it. Browsing
   the map shows saved tiles only.
 - CI enforces this (`tools/check_offline.sh`):
   - no tracking or cloud packages;

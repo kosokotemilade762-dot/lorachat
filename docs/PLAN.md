@@ -248,7 +248,7 @@ nickname or node announces a different key, the app warns the user.
 | State | `provider` | Smallest learning curve for a beginner. |
 | Permissions | `permission_handler` | Standard. |
 | QR | `qr_flutter` (show), `mobile_scanner` (scan) | Standard, maintained. |
-| Map (Phase 6c) | `flutter_map` + `latlong2`, OpenStreetMap raster tiles | BSD/Apache, maintained, works on web. Offline areas saved with `http` + `path_provider` (DECISIONS #56). |
+| Map (Phase 6c) | `flutter_map` + `latlong2`, OpenFreeMap vector tiles drawn by `flutter_map_vector_tiles` (DECISIONS #96) | BSD/Apache, maintained, works on web. Offline areas saved with `http` + `path_provider` (DECISIONS #96). |
 | GPS (Phase 6c) | `geolocator` | Standard, MIT, supports Swift Package Manager. |
 | Compass (Phase 6c) | Own platform channel `lorachat/heading` | `flutter_compass` is unmaintained and needs CocoaPods (DECISIONS #58). |
 | Background | `flutter_foreground_task` | Android foreground service (Phase 7). |

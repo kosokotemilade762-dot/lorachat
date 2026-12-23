@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
@@ -11,6 +12,7 @@ import '../../geo/geo.dart';
 import '../../link/node_link.dart';
 import '../../location/location_service.dart';
 import '../../location/position_source.dart';
+import '../../map/map_style.dart';
 import '../../map/tile_math.dart';
 import '../../map/tile_store.dart';
 import '../../settings/app_settings.dart';
@@ -272,18 +274,17 @@ class _MapScreenState extends State<MapScreen> {
         ),
       ),
       children: [
-        TileLayer(
-          urlTemplate: TileStore.urlTemplate,
-          userAgentPackageName: TileStore.userAgentPackage,
-          // New key after a download, so blank tiles on screen load again.
-          key: ValueKey('tiles-${tiles.savedTiles}'),
-          tileProvider: tiles.provider,
-          maxNativeZoom: tiles.nativeZoomAt(center),
-          tileBuilder: AppColors.palette.isDark ? darkModeTileBuilder : null,
-          tileDisplay: reduced
-              ? const TileDisplay.instantaneous()
-              : const TileDisplay.fadeIn(),
-        ),
+        if (tiles.hasTiles)
+          vt.VectorTileLayer(
+            // New key after a download, so blank places are drawn again.
+            key: ValueKey('tiles-${tiles.version}'),
+            theme: MapStyle.of(isDark: AppColors.palette.isDark),
+            tileProviders: tiles.sources,
+            // The saved files are the only copy (DECISIONS #81).
+            diskCacheMaximumSizeInBytes: 0,
+            tileFadeDuration: reduced ? Duration.zero : AppMotion.fast,
+            labelFadeDuration: reduced ? Duration.zero : AppMotion.fast,
+          ),
         // "Probably within here": accuracy + possible walking since the
         // last update, for running live shares and SOS (DECISIONS #66).
         CircleLayer(
@@ -451,7 +452,7 @@ class _SosOnPill extends StatelessWidget {
 
 // ------------------------------------------------------------ offline area
 
-/// Saves the map around [center] for offline use (DECISIONS #56).
+/// Saves the map around [center] for offline use (DECISIONS #96).
 Future<void> showDownloadAreaSheet(BuildContext context, LatLng center) =>
     showGlassSheet<void>(
       context: context,
@@ -508,9 +509,9 @@ class _DownloadSheetState extends State<_DownloadSheet> {
             const SizedBox(height: AppSizes.gap),
             Text(
               'About ${Geo.formatDistance(TilePlan.defaultRadiusM)} around '
-              'the middle of the map: $tiles map tiles (a few MB). Needs '
-              'internet now; works without it later. Map data from '
-              'OpenStreetMap, so please only save areas you need.',
+              'the middle of the map: $tiles map tiles, 50 MB at most. Needs '
+              'internet now; works without it later. Free maps from '
+              'OpenFreeMap, with data from OpenStreetMap.',
               style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
             ),
             const SizedBox(height: AppSizes.gapLarge),

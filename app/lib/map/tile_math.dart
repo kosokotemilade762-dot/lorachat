@@ -9,7 +9,8 @@ class TileKey {
   final int x;
   final int y;
 
-  String get path => '$z/$x/$y.png';
+  static const extension = '.pbf';
+  String get path => '$z/$x/$y$extension';
 
   @override
   bool operator ==(Object other) =>
@@ -20,15 +21,16 @@ class TileKey {
   String toString() => path;
 }
 
-/// Which tiles to save for an area, within OpenStreetMap's tile policy
-/// (no more than 250 tiles at zoom 13+ per download; DECISIONS #56).
+/// Which tiles to save for an area. Vector tiles stop at zoom 14 and are
+/// drawn larger beyond it, so a big area needs few of them; OpenFreeMap allows
+/// up to 3,000 per download (DECISIONS #96).
 abstract final class TilePlan {
-  static const minZoom = 13;
-  static const maxZoom = 17;
+  static const minZoom = 6;
+  static const maxZoom = 14;
   static const maxTiles = 250;
 
-  /// Default download radius: about a festival site.
-  static const defaultRadiusM = 1200.0;
+  /// Default download radius: a festival site and the way there.
+  static const defaultRadiusM = 5000.0;
 
   static int tileX(double lon, int z) =>
       (((lon + 180) % 360) / 360 * (1 << z)).floor().clamp(0, (1 << z) - 1);

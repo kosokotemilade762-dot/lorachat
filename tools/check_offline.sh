@@ -20,13 +20,13 @@ fi
 
 # 2. Network code only where the map download lives.
 allowed='lib/map/tile_store_io.dart|lib/map/tile_store_web.dart'
-hits=$(cd app && grep -rnE "package:http/|HttpClient|WebSocket|Socket\.connect|RawSocket|NetworkTileProvider|NetworkImage|Image\.network|package:url_launcher" lib | grep -vE "^($allowed):" || true)
+hits=$(cd app && grep -rnE "package:http/|HttpClient|WebSocket|Socket\.connect|RawSocket|Network(Vector)?TileProvider|PmTilesVectorTileProvider|StyleReader|NetworkImage|Image\.network|package:url_launcher" lib | grep -vE "^($allowed):" || true)
 if [ -n "$hits" ]; then
   echo "$hits"
   bad "network code outside the offline-map download (above)"
 fi
 # The map must not fetch tiles while browsing on the phone (saved tiles only).
-if grep -n "NetworkTileProvider" app/lib/map/tile_store_io.dart; then
+if grep -nE "Network(Vector)?TileProvider" app/lib/map/tile_store_io.dart; then
   bad "the phone's map provider fetches from the network"
 fi
 

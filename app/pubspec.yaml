@@ -47,6 +47,8 @@ dependencies:
   # Repeating SOS alerts on iOS are scheduled notifications (DECISIONS #88).
   timezone: ^0.11.0
   flutter_map: ^8.4.0
+  # Draws the saved map tiles (OpenFreeMap vector tiles, DECISIONS #96).
+  flutter_map_vector_tiles: ^2.10.0
   latlong2: ^0.10.1
   geolocator: ^14.0.1
   http: ^1.6.0

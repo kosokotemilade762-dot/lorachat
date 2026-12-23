@@ -3,8 +3,9 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
@@ -23,13 +24,14 @@ import '../test/chat/location_test.dart' show FakePositions, here, fixAt;
 import '../test/ui/map_flow_test.dart' show FakeHeadings;
 import 'screenshots_test.dart' show framed, loadFonts, outDir, shot;
 
-/// No internet or path_provider in tests: tiles fail quietly, no cache.
+/// No internet or path_provider in tests: an empty map.
 class _NoTiles implements TileStore {
   @override
-  final TileProvider provider = NetworkTileProvider(
-    silenceExceptions: true,
-    cachingProvider: const DisabledMapCachingProvider(),
-  );
+  final sources = const vt.TileProviders({});
+  @override
+  int get version => 0;
+  @override
+  bool get hasTiles => false;
   @override
   bool get canDownload => true;
   @override
@@ -39,11 +41,10 @@ class _NoTiles implements TileStore {
   @override
   int get savedBytes => 0;
   @override
-  int nativeZoomAt(GeoPoint p) => 19;
-  @override
   bool hasArea(GeoPoint p) => false;
   @override
-  Stream<TileProgress> download(GeoPoint center) => const Stream.empty();
+  Stream<TileProgress> download(GeoPoint center, {http.Client? client}) =>
+      const Stream.empty();
   @override
   Future<void> clear() async {}
 }
