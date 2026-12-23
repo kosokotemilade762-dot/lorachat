@@ -142,8 +142,6 @@ Future<AppServices> createServices({
   );
   await service.ensureMeshRoom();
 
-  settings.blocksBoardSwitch = () => location.blocksBoardSwitch;
-
   final profiles = ProfileService(
     store: store,
     service: service,
@@ -194,6 +192,8 @@ Future<AppServices> createServices({
   // Not awaited: the plugin's first call can be slow and the UI shouldn't wait.
   unawaited(notifier.start());
   unawaited(tileStore.init());
+  settings.blocksBoardSwitch = () => location.blocksBoardSwitch;
+
   return AppServices(
     link: nodeLink,
     store: store,
