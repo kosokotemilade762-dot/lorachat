@@ -64,6 +64,33 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   final _scroll = ScrollController();
 
+  /// What you're typing. Kept here, because selecting messages hides the field.
+  final _draft = TextEditingController();
+
+  /// The chat on screen. A profile or another chat opened on top covers this
+  /// one: new messages there are not read, and must not start to disappear.
+  static _ThreadScreenState? _onScreen;
+  bool _visible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Flutter stops the tickers of a screen that's fully covered.
+    _visible = TickerMode.of(context);
+    if (_visible) {
+      _onScreen = this;
+      _store.openConversationId = widget.conversationId;
+    } else {
+      _leaveScreen();
+    }
+  }
+
+  void _leaveScreen() {
+    if (_onScreen != this) return;
+    _onScreen = null;
+    _store.openConversationId = null;
+  }
+
   /// The message being scrolled to; its key finds it once it's built.
   int? _target;
   int? _highlighted;
@@ -118,7 +145,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   @override
   void initState() {
     super.initState();
-    _store.openConversationId = widget.conversationId;
+    _initialIds; // now, not when the first message arrives
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _store.markRead(widget.conversationId),
     );
@@ -130,10 +157,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   @override
   void dispose() {
-    if (_store.openConversationId == widget.conversationId) {
-      _store.openConversationId = null;
-    }
+    _leaveScreen();
     _highlightTimer?.cancel();
+    _draft.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -147,10 +173,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
     if (conv == null) return const SizedBox.shrink(); // just left this room
     final text = Theme.of(context).textTheme;
     final isRoom = conv.kind == ConversationKind.room;
-    if (conv.unread > 0 && store.foreground) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => store.markRead(conv.id),
-      );
+    if (conv.unread > 0 && store.foreground && _visible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_visible) store.markRead(conv.id);
+      });
     }
     final messages = store.visibleMessages(conv).reversed.toList();
     final selected = _selected;
@@ -315,6 +341,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 footer: selected != null
                     ? null
                     : Composer(
+              controller: _draft,
               enabled: link.state == LinkState.connected,
               replyingTo: _replyTo,
               onCancelReply: () => setState(() => _replyTo = null),
@@ -332,10 +359,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 );
                 if (how == null || !context.mounted) return false;
                 how.urgent ? AppHaptics.urgent() : AppHaptics.send();
+                final quoted = _replyTo;
                 final error = await service.sendText(
                   conv.id,
                   t,
-                  replyTo: _replyTo?.msgId,
+                  replyTo: quoted?.msgId,
                   urgent: how.urgent,
                   effect: how.effect,
                 );
@@ -344,20 +372,21 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   _toast(context, error);
                 } else {
                   if (how.urgent) _toast(context, 'Sent as urgent');
-                  setState(() => _replyTo = null);
+                  _replied(quoted);
                 }
                 return error == null;
               },
               onSend: (t) async {
+                final quoted = _replyTo;
                 final error = await service.sendText(
                   conv.id,
                   t,
-                  replyTo: _replyTo?.msgId,
+                  replyTo: quoted?.msgId,
                 );
                 if (error != null && context.mounted) {
                   _toast(context, error);
                 } else if (mounted) {
-                  setState(() => _replyTo = null);
+                  _replied(quoted);
                 }
                 return error == null;
               },
@@ -474,6 +503,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Future<void> _pin(String convId, int msgId, bool on) {
     AppHaptics.selection();
     return _run(context.read<ChatService>().pinMessage(convId, msgId, on));
+  }
+
+  /// The reply went out; one you picked meanwhile stays.
+  void _replied(ChatMessage? quoted) {
+    if (_replyTo == quoted) setState(() => _replyTo = null);
   }
 
   static void _toast(BuildContext context, String message) =>

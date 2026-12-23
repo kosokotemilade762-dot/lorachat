@@ -90,6 +90,10 @@ class ChatStore extends ChangeNotifier {
     });
   }
 
+  /// Saved after everything changed before it.
+  void saveSetting(String key, String value) =>
+      _persist(() => repo.setSetting(key, value));
+
   /// Loads saved state at startup. Messages that were still in flight when the
   /// app closed can't complete any more, so they become [DeliveryStatus.failed].
   void hydrate(StoredData data) {

@@ -10,8 +10,10 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/glass.dart';
 import '../format.dart';
+import '../routes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/person_avatar.dart';
 import '../widgets/verified_badge.dart';
 import 'join_room_sheet.dart';
 import 'thread_screen.dart';
@@ -32,9 +34,7 @@ class _NewMessageSheet extends StatelessWidget {
     final nav = Navigator.of(context);
     nav.pop();
     nav.push(
-      MaterialPageRoute<void>(
-        builder: (_) => ThreadScreen(conversationId: conversationId),
-      ),
+      slideRoute<void>(ThreadScreen(conversationId: conversationId)),
     );
   }
 
@@ -125,11 +125,7 @@ class _NewMessageSheet extends StatelessWidget {
               for (final p in peers)
                 ListTile(
                   minTileHeight: 64,
-                  leading: Icon(
-                    AppIcons.user,
-                    size: AppSizes.icon,
-                    color: AppColors.textPrimary,
-                  ),
+                  leading: PersonAvatar(userId: p.userId, size: 40),
                   title: PersonName(
                     name: p.displayName,
                     verified: p.verified,

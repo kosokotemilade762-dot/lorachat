@@ -329,7 +329,22 @@ class ChatService {
   }
 
   /// Leaves a room: forgets its key and deletes its history. #mesh can't be left.
+  /// While your SOS or live location runs there, leaving would also stop
+  /// "I'm safe" from reaching the group: returns why you can't, or null.
+  String? cantLeave(String conversationId) {
+    for (final m in store.conversation(conversationId)?.messages ?? const []) {
+      if (!m.outgoing || m.location == null) continue;
+      final why = cantDelete(m);
+      if (why != null) return why;
+      if (m.location!.safeOwed) {
+        return 'Your "I\'m safe" still has to go out to this group';
+      }
+    }
+    return null;
+  }
+
   Future<void> leaveRoom(String conversationId) async {
+    if (cantLeave(conversationId) != null) return;
     final c = store.conversation(conversationId);
     if (c == null || c.kind != ConversationKind.room || c.id == meshRoomId) {
       return;
@@ -1292,12 +1307,27 @@ class ChatService {
     late final Timer t;
     t = Timer(Duration(milliseconds: 1000 + _rng.nextInt(7000)), () {
       _seenTimers.remove(t);
-      _sendExt(
-        e.conversationId,
-        SosSeenBody(toUser: m.senderUserId, sosId: id),
-      );
+      _sendSeen(e.conversationId, SosSeenBody(toUser: m.senderUserId, sosId: id));
     });
     _seenTimers.add(t);
+  }
+
+  /// "I see it" answers that found no board; sent when one connects.
+  final List<(String, SosSeenBody)> _seenLater = [];
+
+  Future<void> _sendSeen(String conversationId, SosSeenBody body) async {
+    if (store.conversation(conversationId) == null) return;
+    if (await _sendExt(conversationId, body) != null) {
+      _seenLater.add((conversationId, body));
+    }
+  }
+
+  void _sendSeenLater() {
+    final later = _seenLater.toList();
+    _seenLater.clear();
+    for (final (room, body) in later) {
+      _sendSeen(room, body);
+    }
   }
 
   /// Checks that [conversationId] can be sent to right now.
@@ -1550,14 +1580,16 @@ class ChatService {
   }
 
   /// Deletes everything in a chat from this phone. A DM leaves the list; you
-  /// stay in a room.
-  void deleteChat(String conversationId) {
+  /// stay in a room. Returns how many messages had to stay (still active).
+  int deleteChat(String conversationId) {
     final c = store.conversation(conversationId);
-    if (c == null) return;
+    if (c == null) return 0;
     deleteForMe(conversationId, c.messages);
+    final kept = c.messages.length;
     if (c.kind == ConversationKind.direct && c.messages.isEmpty) {
       store.removeConversation(conversationId);
     }
+    return kept;
   }
 
   /// Opens (or creates) the DM conversation with [peer].
@@ -1573,6 +1605,12 @@ class ChatService {
 
   void _onLinkChanged() {
     final s = link.state;
+    // Sending needs the board's node id, which comes just after connecting.
+    if (_seenLater.isNotEmpty &&
+        s == LinkState.connected &&
+        link.nodeInfo != null) {
+      _sendSeenLater();
+    }
     if (s == _lastState) return;
     final wasConnected = _lastState == LinkState.connected;
     _lastState = s;

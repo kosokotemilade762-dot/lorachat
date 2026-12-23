@@ -49,20 +49,21 @@ String? muteLabel(Conversation c, DateTime now) {
 /// Asks how long to mute [c] for (or unmutes it at once).
 Future<void> toggleMute(BuildContext context, Conversation c) async {
   final store = context.read<ChatStore>();
-  final now = context.read<NodeLink>().now();
+  final link = context.read<NodeLink>();
+  final now = link.now();
   if (c.isMuted(now)) {
     AppHaptics.selection();
     store.setMuted(c.id, null);
     return;
   }
-  final choice = await showGlassSheet<DateTime>(
+  final choice = await showGlassSheet<Duration>(
     context: context,
     builder: (sheet) {
       final text = Theme.of(sheet).textTheme;
-      Widget option(String label, DateTime until) => ListTile(
+      Widget option(String label, Duration mute) => ListTile(
         minTileHeight: 56,
         title: Text(label, style: text.bodyLarge),
-        onTap: () => Navigator.of(sheet).pop(until),
+        onTap: () => Navigator.of(sheet).pop(mute),
       );
       return SafeArea(
         child: Column(
@@ -78,9 +79,9 @@ Future<void> toggleMute(BuildContext context, Conversation c) async {
                 style: text.titleMedium,
               ),
             ),
-            option('For 1 hour', now.add(muteHour)),
-            option('For 8 hours', now.add(muteHour * 8)),
-            option('Until I turn it back on', Conversation.mutedForever),
+            option('For 1 hour', muteHour),
+            option('For 8 hours', muteHour * 8),
+            option('Until I turn it back on', Duration.zero),
             const SizedBox(height: AppSizes.gap),
           ],
         ),
@@ -89,7 +90,11 @@ Future<void> toggleMute(BuildContext context, Conversation c) async {
   );
   if (choice == null) return;
   AppHaptics.selection();
-  store.setMuted(c.id, choice);
+  // Counted from the tap, not from when the sheet opened.
+  store.setMuted(
+    c.id,
+    choice == Duration.zero ? Conversation.mutedForever : link.now().add(choice),
+  );
 }
 
 Future<void> _pickTimer(BuildContext context, Conversation c) async {
@@ -258,13 +263,33 @@ class _ChatOptions extends StatelessWidget {
                 );
                 if (!yes) return;
                 AppHaptics.selection();
-                nav.pop(!isRoom);
-                service.deleteChat(c.id);
+                final messenger = ScaffoldMessenger.maybeOf(page);
+                final kept = service.deleteChat(c.id);
+                nav.pop(!isRoom && kept == 0);
+                if (kept > 0) {
+                  messenger?.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Kept $kept that ${kept == 1 ? 'is' : 'are'} still '
+                        'active: an SOS or your live location',
+                      ),
+                    ),
+                  );
+                }
               },
               danger: true,
             ),
             if (canLeave)
               item(AppIcons.leave, 'Leave room', () async {
+                final messenger = ScaffoldMessenger.maybeOf(page);
+                void say(String s) =>
+                    messenger?.showSnackBar(SnackBar(content: Text(s)));
+                final why = service.cantLeave(c.id);
+                if (why != null) {
+                  nav.pop(false);
+                  say(why);
+                  return;
+                }
                 final yes = await askYesNo(
                   context,
                   title: 'Leave ${c.title}?',
@@ -276,8 +301,16 @@ class _ChatOptions extends StatelessWidget {
                   danger: true,
                 );
                 if (!yes) return;
-                nav.pop(true);
-                await service.leaveRoom(c.id);
+                try {
+                  await service.leaveRoom(c.id);
+                } catch (_) {
+                  if (context.mounted) nav.pop(false);
+                  say("Couldn't leave ${c.title}. Try again.");
+                  return;
+                }
+                if (context.mounted) {
+                  nav.pop(store.conversation(c.id) == null);
+                }
               }, danger: true),
             const SizedBox(height: AppSizes.gap),
           ],

@@ -53,7 +53,12 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
     });
     final service = context.read<ChatService>();
     final nav = Navigator.of(context);
-    final (id, error) = await service.joinRoom(_name.text, _password.text);
+    String? id, error;
+    try {
+      (id, error) = await service.joinRoom(_name.text, _password.text);
+    } catch (_) {
+      error = "Couldn't save the room's key on this phone. Try again.";
+    }
     if (!mounted) return;
     if (error != null) {
       AppHaptics.failed();
@@ -66,16 +71,14 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
     AppHaptics.selection();
     nav.pop();
     nav.push(
-      MaterialPageRoute<void>(
-        builder: (_) => ThreadScreen(conversationId: id!),
-      ),
+      slideRoute<void>(ThreadScreen(conversationId: id!)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         AppSizes.pagePadding,
         0,

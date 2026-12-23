@@ -36,7 +36,11 @@ class Composer extends StatefulWidget {
     this.onAttach,
     this.onPoll,
     required this.onSendOptions,
+    this.controller,
   });
+
+  /// Holds the draft; the chat keeps it while the composer is hidden.
+  final TextEditingController? controller;
   final bool enabled;
 
   /// Long-press on Send: pick an effect or Urgent. True if it was sent.
@@ -63,7 +67,7 @@ class Composer extends StatefulWidget {
 }
 
 class _ComposerState extends State<Composer> {
-  final _controller = TextEditingController();
+  late final _controller = widget.controller ?? TextEditingController();
   final _focus = FocusNode();
   int _bytes = 0;
 
@@ -79,16 +83,25 @@ class _ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
-    _controller.addListener(() {
-      final n = utf8.encode(_controller.text).length;
-      if (n != _bytes) setState(() => _bytes = n);
-    });
+    _bytes = utf8.encode(_controller.text).length;
+    _controller.addListener(_count);
+  }
+
+  void _count() {
+    final n = utf8.encode(_controller.text).length;
+    if (n != _bytes) setState(() => _bytes = n);
+  }
+
+  /// Empties the field after a send, unless you've typed on meanwhile.
+  void _sent(String text) {
+    if (mounted && _controller.text.trim() == text) _controller.clear();
   }
 
   @override
   void dispose() {
     _focus.dispose();
-    _controller.dispose();
+    _controller.removeListener(_count);
+    if (widget.controller == null) _controller.dispose();
     super.dispose();
   }
 
@@ -96,14 +109,14 @@ class _ComposerState extends State<Composer> {
     final text = _controller.text.trim();
     if (text.isEmpty || !widget.enabled) return;
     AppHaptics.send();
-    if (await widget.onSend(text)) _controller.clear();
+    if (await widget.onSend(text)) _sent(text);
   }
 
   Future<void> _sendOptions() async {
     final text = _controller.text.trim();
     if (text.isEmpty || !widget.enabled) return;
     AppHaptics.longPress();
-    if (await widget.onSendOptions(text)) _controller.clear();
+    if (await widget.onSendOptions(text)) _sent(text);
   }
 
   @override

@@ -272,7 +272,7 @@ class _FindScreenState extends State<FindScreen> {
             Text(
               sosLine(l),
               textAlign: TextAlign.center,
-              style: text.bodyLarge?.copyWith(color: AppColors.sos),
+              style: text.bodyLarge?.copyWith(color: AppColors.sosText),
             ),
           ],
           if (age > AppMotion.locationStaleAfter)
@@ -281,6 +281,13 @@ class _FindScreenState extends State<FindScreen> {
               AppIcons.timer,
               'This position is ${formatLocationAge(l.updatedAt, now)}. '
               'They may have moved.',
+            ),
+          if (now.difference(me.at) > AppMotion.locationStaleAfter)
+            _note(
+              context,
+              AppIcons.gps,
+              'Your own position is from ${formatLocationAge(me.at, now)}. If '
+              'you moved since, the arrow is off until GPS catches up.',
             ),
           if (_noCompass)
             _note(

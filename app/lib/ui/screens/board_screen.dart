@@ -10,10 +10,12 @@ import '../routes.dart';
 import 'radio_test_screen.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
+import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../widgets/advanced_section.dart';
 import '../widgets/air_rate_card.dart';
+import '../widgets/clock_tick.dart';
 import '../widgets/tx_power_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
@@ -40,7 +42,10 @@ class BoardScreen extends StatelessWidget {
           onAction: () => link.connect(link.board!),
         ),
       ),
-      LinkState.connected => _Connected(link: link),
+      LinkState.connected => ClockTick(
+        every: AppMotion.uiTick,
+        builder: (_) => _Connected(link: link),
+      ),
     };
   }
 }

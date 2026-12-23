@@ -10,6 +10,7 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../home_widgets/home_widgets.dart';
 import '../../link/node_link.dart';
+import '../../location/location_service.dart';
 import '../../notify/message_notifier.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_colors.dart';
@@ -102,6 +103,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _link?.onAppResumed();
       // People who joined while the app was away can find us (DECISIONS #88).
       context.read<ChatService>().announceIfStale();
+      context.read<LocationService>().onAppResumed();
     }
   }
 
@@ -247,12 +249,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
     final keyWarning = store.peers.any((p) => p.keyChangedFrom != null);
     final tabs = [
-      AppTab(label: 'Chats', icon: AppIcons.chats, badge: unread),
-      AppTab(label: 'People', icon: AppIcons.people, badge: keyWarning),
+      AppTab(label: 'Chats', icon: AppIcons.chats, badge: unread ? 'Unread messages' : null),
+      AppTab(
+        label: 'People',
+        icon: AppIcons.people,
+        badge: keyWarning ? 'Someone has a new key' : null,
+      ),
       AppTab(
         label: 'Map',
         icon: AppIcons.map,
-        badge: store.activeSos.isNotEmpty,
+        badge: store.activeSos.isNotEmpty ? 'Someone needs help' : null,
       ),
       const AppTab(label: 'Board', icon: AppIcons.board),
       const AppTab(label: 'Settings', icon: AppIcons.settings),
@@ -281,7 +287,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               child: PageTransitionSwitcher(
                 duration: AppMotion.adaptive(context),
                 transitionBuilder: (child, primary, secondary) =>
-                    FadeThroughTransition(
+                    AppMotion.reduced(context)
+                    ? ColoredBox(
+                        color: AppColors.background,
+                        child: FadeTransition(opacity: primary, child: child),
+                      )
+                    : FadeThroughTransition(
                       animation: primary,
                       secondaryAnimation: secondary,
                       fillColor: AppColors.background,

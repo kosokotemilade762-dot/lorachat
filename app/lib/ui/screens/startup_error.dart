@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/mascot_view.dart';
 
 /// Shown instead of the app when the keys or the chat history can't be opened
 /// (the phone's secure storage was busy or locked, for example).
@@ -32,12 +34,10 @@ class _StartupErrorAppState extends State<StartupErrorApp> {
             padding: const EdgeInsets.all(AppSizes.gapLarge),
             child: Column(
               children: [
-                Text(
-                  "LoRaChat couldn't open your chats",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.textPrimary, fontSize: 22),
+                const EmptyState(
+                  illustration: MascotView(pose: MascotPose.lost),
+                  title: "LoRaChat couldn't open your chats",
                 ),
-                const SizedBox(height: AppSizes.gap),
                 Text(
                   'Nothing was deleted. Try again, or restart your phone if it '
                   'keeps happening. Do not uninstall the app: that would '

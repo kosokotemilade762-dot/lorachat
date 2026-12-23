@@ -173,7 +173,10 @@ class _SwipeToReplyState extends State<SwipeToReply>
       behavior: HitTestBehavior.translucent,
       onHorizontalDragUpdate: _update,
       onHorizontalDragEnd: _end,
-      onHorizontalDragCancel: _end,
+      onHorizontalDragCancel: () {
+        _armed = false; // taken over by a scroll: not a reply
+        _end();
+      },
       child: Stack(
         alignment: Alignment.centerLeft,
         children: [

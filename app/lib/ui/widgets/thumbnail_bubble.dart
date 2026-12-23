@@ -156,19 +156,30 @@ class ThumbnailBubbleContent extends StatelessWidget {
     if (action == null) {
       return Semantics(liveRegion: true, child: Text(label, style: style));
     }
+    void run() {
+      AppHaptics.selection();
+      action();
+    }
+
     return Semantics(
       button: true,
       label: label,
       excludeSemantics: true,
+      onTap: run,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () {
-          AppHaptics.selection();
-          action();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(label, style: style),
+        onTap: run,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppSizes.minTapTarget,
+            minWidth: AppSizes.minTapTarget,
+          ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(label, style: style),
+          ),
         ),
       ),
     );

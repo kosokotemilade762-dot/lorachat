@@ -162,11 +162,16 @@ class _MessageBubbleState extends State<MessageBubble>
           button: true,
           label: 'Replay ${m.effect.label}',
           excludeSemantics: true,
+          onTap: () => setState(() => _replay++),
           child: InkResponse(
             radius: AppSizes.minTapTarget / 2,
             onTap: () => setState(() => _replay++),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Container(
+              constraints: const BoxConstraints(
+                minHeight: AppSizes.minTapTarget,
+                minWidth: AppSizes.minTapTarget,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

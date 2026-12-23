@@ -229,8 +229,20 @@ class LocationService extends ChangeNotifier {
   static const gpsRetryAfter = Duration(seconds: 10);
 
   /// Opens the OS settings so the user can allow location / turn GPS on.
-  Future<void> openSettings() =>
-      positions.openSettings(_access ?? LocationAccess.denied);
+  Future<void> openSettings() {
+    _inSettings = true;
+    return positions.openSettings(_access ?? LocationAccess.denied);
+  }
+
+  bool _inSettings = false;
+
+  /// The app is back in front: if the user was sent to the settings, look
+  /// again. Only then, or every return would ask for permission.
+  void onAppResumed() {
+    if (!_inSettings) return;
+    _inSettings = false;
+    if (_access != LocationAccess.granted) unawaited(start());
+  }
 
   void _useDemoPositionIfAny() {
     final p = demoPosition;
@@ -395,7 +407,8 @@ class LocationService extends ChangeNotifier {
 
   void _set(SosState s) {
     // A new SOS replaces a cancel that still had to go out.
-    _cancels.remove(s.groupId ?? ChatService.meshRoomId)?.cancel();
+    _cancels.remove(_roomOf(s))?.cancel();
+    _safeWaiting.remove(_roomOf(s));
     if (s.groupId == null) {
       _sos = s;
     } else {
@@ -423,7 +436,9 @@ class LocationService extends ChangeNotifier {
       }
       _retryWhenConnected();
       final s = _restored(room, m);
-      if (sosIn(s.groupId) == null) unawaited(_sendCancel(s, 2));
+      if (sosIn(s.groupId) != null) continue;
+      _safeWaiting[_roomOf(s)] = null;
+      unawaited(_sendCancel(s, 2));
     }
     for (final found in [store.unfinishedOwnSos, store.unfinishedGroupSos]) {
       if (found == null) continue;
@@ -552,12 +567,32 @@ class LocationService extends ChangeNotifier {
     } else {
       _groupSos = null;
     }
+    // "I'm safe" is on its way from here on, not "nothing to send".
+    if (s.handedOver) _safeWaiting[_roomOf(s)] = null;
     notifyListeners();
     await s._sending; // its bubble may not exist yet
     await _sendCancel(s, 2);
   }
 
+  /// "I'm safe" messages nobody can have heard yet, by room, with why the
+  /// last try failed (null = on its way).
+  final Map<String, String?> _safeWaiting = {};
+
+  /// True until your board has sent "I'm safe" at least once.
+  bool safeWaiting(String? groupId) =>
+      _safeWaiting.containsKey(groupId ?? ChatService.meshRoomId);
+
+  /// Why it couldn't go out yet, or null.
+  String? safeProblem(String? groupId) =>
+      _safeWaiting[groupId ?? ChatService.meshRoomId];
+
+  static String _roomOf(SosState s) => s.groupId ?? ChatService.meshRoomId;
+
+  /// How long the board may take to say it sent something.
+  static const _onAirWait = Duration(seconds: 90);
+
   Future<void> _sendCancel(SosState s, int left) async {
+    final onAir = Completer<bool>();
     final (_, error) = await service.sendSos(
       active: false,
       fix: fix,
@@ -565,25 +600,58 @@ class LocationService extends ChangeNotifier {
       bubbleId: s.bubbleId,
       groupId: s.groupId,
       sosId: s.sosId,
+      onResult: (sent) {
+        if (!onAir.isCompleted) onAir.complete(sent);
+      },
     );
-    // Nobody ever got the SOS, so nobody waits for the all-clear.
-    final waiting = error == null || s.handedOver;
-    final more = !waiting
-        ? 0
-        : error == null
-        ? left - 1
-        : left;
     if (_disposed) return;
-    final key = s.groupId ?? ChatService.meshRoomId;
-    final bubble = s.bubbleId;
-    if (bubble != null) {
-      store.updateLocation(key, bubble, (l) => l.safeOwed = more > 0);
+    // Nobody ever got the SOS, so nobody waits for the all-clear.
+    if (error != null && !s.handedOver) return _safeDone(s);
+    _owe(s, true);
+    final key = _roomOf(s);
+    if (error != null) {
+      _safeWaiting[key] = error;
+      _cancelLater(s, left);
+      notifyListeners();
+      return;
     }
-    if (more == 0 || sosIn(s.groupId) != null) return;
+    // Only what the board really sent counts. Not awaited: the screen
+    // doesn't have to wait for the radio.
+    unawaited(
+      onAir.future.timeout(_onAirWait, onTimeout: () => false).then((sent) {
+        if (_disposed || sosIn(s.groupId) != null) return;
+        if (sent) {
+          _safeWaiting.remove(key);
+        } else {
+          _safeWaiting[key] = 'Your board could not send it';
+        }
+        final more = sent ? left - 1 : left;
+        if (more == 0) return _safeDone(s);
+        _cancelLater(s, more);
+        notifyListeners();
+      }),
+    );
+  }
+
+  void _owe(SosState s, bool owed) {
+    final bubble = s.bubbleId;
+    if (bubble == null) return;
+    store.updateLocation(_roomOf(s), bubble, (l) => l.safeOwed = owed);
+  }
+
+  void _safeDone(SosState s) {
+    _owe(s, false);
+    _safeWaiting.remove(_roomOf(s));
+    notifyListeners();
+  }
+
+  void _cancelLater(SosState s, int left) {
+    if (sosIn(s.groupId) != null) return; // a new SOS replaced it
+    final key = _roomOf(s);
     _cancels[key]?.cancel();
     _cancels[key] = Timer(cancelRepeatAfter, () {
       _cancels.remove(key);
-      _sendCancel(s, more);
+      _sendCancel(s, left);
     });
   }
 
@@ -595,7 +663,7 @@ class LocationService extends ChangeNotifier {
       ? 'Cancel your SOS first'
       : _live != null
       ? 'Stop sharing your location first'
-      : _cancels.isNotEmpty
+      : _cancels.isNotEmpty || _safeWaiting.isNotEmpty
       ? "Your \"I'm safe\" is still going out. Try again in a moment."
       : null;
 

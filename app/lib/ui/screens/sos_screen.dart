@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -36,7 +34,7 @@ class _SosScreenState extends State<SosScreen> {
   @override
   void initState() {
     super.initState();
-    _note.text = 
+    _note.text =
         context.read<LocationService>().sosIn(widget.groupId)?.text ?? '';
   }
 
@@ -53,8 +51,8 @@ class _SosScreenState extends State<SosScreen> {
         title: const Text("Cancel your SOS?"),
         content: Text(
           widget.groupId == null
-              ? "Everyone nearby will be told you're safe now."
-              : "The group will be told you're safe now.",
+              ? "Your board tells everyone nearby that you're safe now."
+              : "Your board tells the group that you're safe now.",
         ),
         actions: [
           TextButton(
@@ -70,8 +68,12 @@ class _SosScreenState extends State<SosScreen> {
     );
     if (ok != true || !mounted) return;
     AppHaptics.selection();
-    await context.read<LocationService>().cancelSos(groupId: widget.groupId);
-    if (mounted) Navigator.of(context).maybePop();
+    final loc = context.read<LocationService>();
+    await loc.cancelSos(groupId: widget.groupId);
+    // Not sent yet: stay, and say so.
+    if (mounted && loc.safeProblem(widget.groupId) == null) {
+      Navigator.of(context).maybePop();
+    }
   }
 
   /// Who tapped "I see it" on a private SOS.
@@ -116,9 +118,19 @@ class _SosScreenState extends State<SosScreen> {
               const ScreenHeader(title: 'SOS'),
               Expanded(
                 child: Center(
-                  child: Text(
-                    "SOS is off. You're marked safe.",
-                    style: text.titleMedium,
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSizes.pagePadding),
+                    child: Text(
+                      !loc.safeWaiting(group)
+                          ? "Your SOS is off and your board sent \"I'm safe\"."
+                          : loc.safeProblem(group) == null
+                          ? "Your SOS is off. Sending \"I'm safe\"…"
+                          : "Your SOS is off, but nobody knows you're safe yet: "
+                                '${loc.safeProblem(group)}. It keeps trying by '
+                                'itself.',
+                      textAlign: TextAlign.center,
+                      style: text.titleMedium,
+                    ),
                   ),
                 ),
               ),
@@ -173,7 +185,7 @@ class _SosScreenState extends State<SosScreen> {
                   Text(
                     room == null ? 'Your SOS is on' : 'Your SOS to $room is on',
                     textAlign: TextAlign.center,
-                    style: text.headlineSmall?.copyWith(color: AppColors.sos),
+                    style: text.headlineSmall?.copyWith(color: AppColors.sosText),
                   ),
                   const SizedBox(height: AppSizes.gap),
                   Text(
@@ -247,10 +259,13 @@ class _SosScreenState extends State<SosScreen> {
                         FocusScope.of(context).unfocus();
                         loc.setSosNote(_note.text.trim(), groupId: group);
                       },
-                      child: Text(
-                        utf8.encode(_note.text.trim()).isEmpty
-                            ? 'Send without a note'
-                            : 'Send note',
+                      child: ValueListenableBuilder(
+                        valueListenable: _note,
+                        builder: (_, v, _) => Text(
+                          v.text.trim().isEmpty
+                              ? 'Send without a note'
+                              : 'Send note',
+                        ),
                       ),
                     ),
                   ),

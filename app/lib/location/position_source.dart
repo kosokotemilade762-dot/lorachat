@@ -18,6 +18,15 @@ abstract class PositionSource {
   Future<void> openSettings(LocationAccess why) async {}
 }
 
+/// The web preview draws live map tiles, so whoever serves them could see
+/// where you look: it always uses the demo position instead of yours.
+class NoPositionSource extends PositionSource {
+  @override
+  Future<LocationAccess> requestAccess() async => LocationAccess.unsupported;
+  @override
+  Stream<GeoFix> watch() => const Stream.empty();
+}
+
 class GeolocatorPositionSource extends PositionSource {
   @override
   Future<LocationAccess> requestAccess() async {

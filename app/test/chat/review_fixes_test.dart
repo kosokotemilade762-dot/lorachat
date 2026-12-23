@@ -210,6 +210,11 @@ void main() {
       loc.cancelSos(groupId: crew);
       c.fake.elapse(const Duration(seconds: 1));
       expect(loc.blocksBoardSwitch, isNotNull);
+      // The screen says nobody knows yet, and the room can't be left.
+      expect([loc.safeWaiting(crew), loc.safeProblem(crew)], [true, isNotNull]);
+      expect(c.h.service.cantLeave(crew), isNotNull);
+      c.run(c.h.service.leaveRoom(crew));
+      expect(c.h.store.conversation(crew), isNotNull);
       loc.dispose(); // the app is closed
       expect(c.h.store.owedAllClears, hasLength(1));
 
@@ -224,7 +229,22 @@ void main() {
       expect((c.lastSent().ext! as GroupSosBody).sos.active, isFalse);
       expect(c.h.store.owedAllClears, isEmpty);
       expect(again.blocksBoardSwitch, isNull);
+      expect(again.safeWaiting(crew), isFalse);
+      expect(c.h.service.cantLeave(crew), isNull);
       again.dispose();
+    });
+
+    crewTest('"I see it" without a board goes out when one connects', (c) {
+      final mia = c.h.peerNamed('Mia');
+      c.hear(mia, const GroupSosBody(sosId: 5, sos: SosBody(active: true)));
+      c.h.link.disconnect();
+      c.fake.elapse(const Duration(seconds: 1));
+      c.h.store.acknowledgeSos(c.h.store.activeSos.single.message.msgId);
+      c.fake.elapse(const Duration(seconds: 20));
+      c.h.link.sent.clear();
+      c.h.connect(c.fake);
+      c.fake.elapse(const Duration(seconds: 5));
+      expect((c.lastSent().ext! as SosSeenBody).sosId, 5);
     });
 
     crewTest('a practice SOS blocks switching to the real board', (c) {

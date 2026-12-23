@@ -21,6 +21,9 @@ class _SosButtonState extends State<SosButton>
   late final AnimationController _hold = AnimationController(
     vsync: this,
     duration: AppMotion.sosHold,
+    // "Remove animations" shortens animations 20x: without this, a tap
+    // would be enough to send an SOS.
+    animationBehavior: AnimationBehavior.preserve,
   )..addListener(_onTick);
   int _ticks = 0;
 

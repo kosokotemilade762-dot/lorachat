@@ -137,6 +137,7 @@ class _ChatStyleScreenState extends State<ChatStyleScreen> {
       selected: selected,
       label: name,
       excludeSemantics: true,
+      onTap: onTap,
       child: InkResponse(
         onTap: onTap,
         radius: AppSizes.minTapTarget / 2 + 4,

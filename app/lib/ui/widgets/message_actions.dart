@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 
 import '../../chat/models.dart';
@@ -123,17 +125,27 @@ class _MessageActionsLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final pad = MediaQuery.paddingOf(context);
-    // Reaction bar above the bubble if there's room, else below it.
+    final top = pad.top + 8;
+    final bottom = size.height - pad.bottom - 8;
+    // Reaction bar above the bubble if there's room, else below it. A long
+    // message can reach past both edges of the screen: then at the top.
     final barAbove = anchor.top - _barHeight - 8 > pad.top;
-    final barTop = barAbove ? anchor.top - _barHeight - 8 : anchor.bottom + 8;
-    // Menu below the bubble if there's room, else above the bar.
-    final belowStart = barAbove ? anchor.bottom + 8 : barTop + _barHeight + 8;
-    final menuTop = belowStart + _menuHeight < size.height - pad.bottom
-        ? belowStart
-        : ((barAbove ? barTop : anchor.top) - _menuHeight - 8).clamp(
-            pad.top + 8,
-            size.height,
-          );
+    final barTop = (barAbove ? anchor.top - _barHeight - 8 : anchor.bottom + 8)
+        .clamp(top, max(top, bottom - _barHeight));
+    final barFits =
+        barAbove || anchor.bottom + 8 + _barHeight + 8 + _menuHeight <= bottom;
+    final bar = barFits || !canReact ? barTop : top;
+    // Menu below the bubble (or the bar) if there's room, else above.
+    final below = (barAbove ? anchor.bottom : bar + _barHeight) + 8;
+    final above = (barAbove ? bar : anchor.top) - _menuHeight - 8;
+    final menuTop = below + _menuHeight <= bottom
+        ? below
+        : above >= top
+        ? above
+        // Neither: next to the bar, over the bubble.
+        : canReact
+        ? bar + _barHeight + 8
+        : max(top, bottom - _menuHeight);
     final side = AppSizes.pagePadding;
     Widget place(double top, Widget child) => Positioned(
       top: top,
@@ -143,7 +155,7 @@ class _MessageActionsLayout extends StatelessWidget {
     );
     return Stack(
       children: [
-        if (canReact) place(barTop, _ReactionBar(current: current)),
+        if (canReact) place(bar, _ReactionBar(current: current)),
         place(menuTop, _Menu(items: items)),
       ],
     );

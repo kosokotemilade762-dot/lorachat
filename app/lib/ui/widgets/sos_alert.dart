@@ -78,7 +78,8 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
         : null;
 
     void acknowledge() {
-      AppHaptics.stopSosAlarm();
+      // Someone else may still need help: then it keeps buzzing.
+      if (pending.length == 1) AppHaptics.stopSosAlarm();
       store.acknowledgeSos(p.message.msgId);
     }
 
@@ -97,94 +98,106 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
       explicitChildNodes: true,
       label: '${p.name} needs help. $where',
       child: Material(
-        color: AppColors.sos,
+        color: AppColors.sosFill,
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(AppSizes.pagePadding * 1.5),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Spacer(),
-                Center(
-                  child: AppMotion.reduced(context)
-                      ? icon
-                      : icon
-                            .animate(onPlay: (c) => c.repeat(reverse: true))
-                            .scale(
-                              begin: const Offset(1, 1),
-                              end: const Offset(1.15, 1.15),
-                              duration: AppMotion.sosPulse,
-                              curve: AppMotion.standard,
+                // Scrolls when the text is large; the buttons stay in reach.
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: AppMotion.reduced(context)
+                                ? icon
+                                : icon
+                                      .animate(onPlay: (c) => c.repeat(reverse: true))
+                                      .scale(
+                                        begin: const Offset(1, 1),
+                                        end: const Offset(1.15, 1.15),
+                                        duration: AppMotion.sosPulse,
+                                        curve: AppMotion.standard,
+                                      ),
+                          ),
+                          const SizedBox(height: AppSizes.gapLarge * 1.5),
+                          Text(
+                            [
+                              'SOS',
+                              if (type != SosType.none) type.label.toUpperCase(),
+                            ].join(' · '),
+                            textAlign: TextAlign.center,
+                            style: text.titleLarge?.copyWith(
+                              color: AppColors.onSos,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 4,
                             ),
-                ),
-                const SizedBox(height: AppSizes.gapLarge * 1.5),
-                Text(
-                  [
-                    'SOS',
-                    if (type != SosType.none) type.label.toUpperCase(),
-                  ].join(' · '),
-                  textAlign: TextAlign.center,
-                  style: text.titleLarge?.copyWith(
-                    color: AppColors.onSos,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 4,
-                  ),
-                ),
-                const SizedBox(height: AppSizes.gap),
-                Text(
-                  '${p.name} needs help',
-                  textAlign: TextAlign.center,
-                  style: text.displaySmall?.copyWith(
-                    color: AppColors.onSos,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if (room != null) ...[
-                  const SizedBox(height: AppSizes.gap),
-                  Text(
-                    'Private SOS to $room',
-                    textAlign: TextAlign.center,
-                    style: text.bodyLarge?.copyWith(color: AppColors.onSos),
-                  ),
-                ],
-                if (l.plainNote.isNotEmpty) ...[
-                  const SizedBox(height: AppSizes.gapLarge),
-                  Text(
-                    '"${l.plainNote}"',
-                    textAlign: TextAlign.center,
-                    style: text.headlineSmall?.copyWith(
-                      color: AppColors.onSos,
+                          ),
+                          const SizedBox(height: AppSizes.gap),
+                          Text(
+                            '${p.name} needs help',
+                            textAlign: TextAlign.center,
+                            style: text.displaySmall?.copyWith(
+                              color: AppColors.onSos,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (room != null) ...[
+                            const SizedBox(height: AppSizes.gap),
+                            Text(
+                              'Private SOS to $room',
+                              textAlign: TextAlign.center,
+                              style: text.bodyLarge?.copyWith(color: AppColors.onSos),
+                            ),
+                          ],
+                          if (l.plainNote.isNotEmpty) ...[
+                            const SizedBox(height: AppSizes.gapLarge),
+                            Text(
+                              '"${l.plainNote}"',
+                              textAlign: TextAlign.center,
+                              style: text.headlineSmall?.copyWith(
+                                color: AppColors.onSos,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: AppSizes.gapLarge),
+                          Text(
+                            where,
+                            textAlign: TextAlign.center,
+                            style: text.titleLarge?.copyWith(color: AppColors.onSos),
+                          ),
+                          const SizedBox(height: AppSizes.gap),
+                          Text(
+                            'Sent ${formatLocationAge(p.message.at, DateTime.now())}',
+                            textAlign: TextAlign.center,
+                            style: text.bodyLarge?.copyWith(color: AppColors.onSos),
+                          ),
+                          if (more != null) ...[
+                            const SizedBox(height: AppSizes.gap),
+                            Text(
+                              more,
+                              textAlign: TextAlign.center,
+                              style: text.bodyLarge?.copyWith(
+                                color: AppColors.onSos,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
-                ],
+                ),
                 const SizedBox(height: AppSizes.gapLarge),
-                Text(
-                  where,
-                  textAlign: TextAlign.center,
-                  style: text.titleLarge?.copyWith(color: AppColors.onSos),
-                ),
-                const SizedBox(height: AppSizes.gap),
-                Text(
-                  'Sent ${formatLocationAge(p.message.at, DateTime.now())}',
-                  textAlign: TextAlign.center,
-                  style: text.bodyLarge?.copyWith(color: AppColors.onSos),
-                ),
-                if (more != null) ...[
-                  const SizedBox(height: AppSizes.gap),
-                  Text(
-                    more,
-                    textAlign: TextAlign.center,
-                    style: text.bodyLarge?.copyWith(
-                      color: AppColors.onSos,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-                const Spacer(),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.onSos,
-                    foregroundColor: AppColors.sos,
+                    foregroundColor: AppColors.sosFill,
                     minimumSize: const Size.fromHeight(
                       AppSizes.minTapTarget * 1.4,
                     ),

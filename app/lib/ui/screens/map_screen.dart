@@ -109,7 +109,7 @@ class _MapScreenState extends State<MapScreen> {
               : null,
         ),
       );
-    } else if (radar || me == null) {
+    } else if (radar) {
       body = me == null
           ? Center(
               child: EmptyState(
@@ -439,7 +439,7 @@ class _SosOnPill extends StatelessWidget {
   Widget build(BuildContext context) => SosPulse(
     child: FilledButton.icon(
       style: FilledButton.styleFrom(
-        backgroundColor: AppColors.sos,
+        backgroundColor: AppColors.sosFill,
         foregroundColor: AppColors.onSos,
         minimumSize: const Size(0, AppSizes.minTapTarget + 8),
       ),

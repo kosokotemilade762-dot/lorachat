@@ -87,7 +87,7 @@ class ThumbnailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSizes.pagePadding),
         child: FutureBuilder<Thumbnail?>(
           future: make,

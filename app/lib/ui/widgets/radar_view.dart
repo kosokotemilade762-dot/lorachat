@@ -89,6 +89,22 @@ class RadarView extends StatelessWidget {
                 top: c.dy - AppSizes.meDot,
                 child: const MeDot(),
               ),
+              // Too far for the biggest scale: on the edge, with the distance.
+              for (final (_, d, b) in placed)
+                if (d > range)
+                  Positioned(
+                    left: c.dx + math.sin(b * math.pi / 180) * r - 40,
+                    top:
+                        c.dy -
+                        math.cos(b * math.pi / 180) * r +
+                        AppSizes.minTapTarget / 2,
+                    width: 80,
+                    child: Text(
+                      Geo.formatDistance(d),
+                      style: label,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
               for (final (p, d, b) in placed)
                 Positioned(
                   left:

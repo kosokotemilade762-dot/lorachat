@@ -8,10 +8,12 @@ import '../../theme/app_sizes.dart';
 import 'glass.dart';
 
 class AppTab {
-  const AppTab({required this.label, required this.icon, this.badge = false});
+  const AppTab({required this.label, required this.icon, this.badge});
   final String label;
   final IconData Function({bool active}) icon;
-  final bool badge;
+
+  /// Shows a dot; the words are for screen readers.
+  final String? badge;
 }
 
 /// Bottom tab bar: selected icon switches light -> fill with a spring bounce
@@ -104,6 +106,7 @@ class _TabItemState extends State<_TabItem>
       selected: widget.selected,
       button: true,
       label: widget.tab.label,
+      value: widget.tab.badge,
       child: InkResponse(
         onTap: widget.onTap,
         containedInkWell: true,
@@ -129,7 +132,7 @@ class _TabItemState extends State<_TabItem>
                         color: color,
                       ),
                     ),
-                    if (widget.tab.badge)
+                    if (widget.tab.badge != null)
                       Positioned(
                         right: -2,
                         top: -2,
@@ -149,6 +152,10 @@ class _TabItemState extends State<_TabItem>
               const SizedBox(height: 4),
               Text(
                 widget.tab.label,
+                // The bar has a fixed height; bigger text would be cut off.
+                textScaler: MediaQuery.textScalerOf(
+                  context,
+                ).clamp(maxScaleFactor: 1.3),
                 style: text.labelMedium?.copyWith(
                   color: color,
                   fontWeight: widget.selected

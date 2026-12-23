@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -79,17 +78,17 @@ class ProfileService extends ChangeNotifier {
   );
 
   void _save() {
-    unawaited(
-      store.repo.setSetting(
-        settingKey,
-        jsonEncode({
-          if (_avatar != null) 'a': _avatar!.code,
-          'b': _bio,
-          'p': _pic,
-          'v': _version,
-          'c': base64Encode(_code),
-        }),
-      ),
+    // In order with the people saved before it: if the app dies halfway
+    // through [resetCode], the old code is still the one in use.
+    store.saveSetting(
+      settingKey,
+      jsonEncode({
+        if (_avatar != null) 'a': _avatar!.code,
+        'b': _bio,
+        'p': _pic,
+        'v': _version,
+        'c': base64Encode(_code),
+      }),
     );
   }
 

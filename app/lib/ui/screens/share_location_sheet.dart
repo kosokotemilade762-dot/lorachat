@@ -125,19 +125,18 @@ class _ShareSheetState extends State<_ShareSheet> {
               ),
             ),
             const SizedBox(height: AppSizes.gap),
-            if (!liveHere)
-              SwitchListTile(
-                secondary: Icon(AppIcons.hide, size: AppSizes.icon),
-                title: const Text('Approximate (about 1 km)'),
-                subtitle: const Text(
-                  'Shows the area you are in, not the exact spot',
-                ),
-                value: _approximate,
-                onChanged: (v) {
-                  AppHaptics.selection();
-                  setState(() => _approximate = v);
-                },
+            SwitchListTile(
+              secondary: Icon(AppIcons.hide, size: AppSizes.icon),
+              title: const Text('Approximate (about 1 km)'),
+              subtitle: const Text(
+                'Shows the area you are in, not the exact spot',
               ),
+              value: _approximate,
+              onChanged: (v) {
+                AppHaptics.selection();
+                setState(() => _approximate = v);
+              },
+            ),
             ListTile(
               leading: Icon(AppIcons.location, size: AppSizes.icon),
               title: Text(

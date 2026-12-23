@@ -11,6 +11,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../routes.dart';
+import '../widgets/clock_tick.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
 import '../widgets/mascot_view.dart';
@@ -105,7 +106,9 @@ class PeopleScreen extends StatelessWidget {
                       const EdgeInsets.symmetric(horizontal: AppSizes.gap),
                   itemCount: people.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 4),
-                  itemBuilder: (context, i) => _PersonTile(peer: people[i]),
+                  itemBuilder: (context, i) => ClockTick(
+                    builder: (_) => _PersonTile(peer: people[i]),
+                  ),
                 ),
     );
   }

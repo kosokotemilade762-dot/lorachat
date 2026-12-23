@@ -9,6 +9,7 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import 'bubble_style.dart';
+import 'clock_tick.dart';
 import '../screens/find_screen.dart';
 import '../screens/person_location_sheet.dart';
 
@@ -19,7 +20,9 @@ class LocationBubbleContent extends StatelessWidget {
   final ChatMessage message;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockTick(builder: _content);
+
+  Widget _content(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final m = message;
     final l = m.location!;
@@ -83,7 +86,7 @@ class LocationBubbleContent extends StatelessWidget {
               child: Text(
                 title,
                 style: text.titleMedium?.copyWith(
-                  color: sos && active ? AppColors.sos : BubbleStyle.of(context).text,
+                  color: sos && active ? AppColors.sosText : BubbleStyle.of(context).text,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -108,7 +111,7 @@ class LocationBubbleContent extends StatelessWidget {
           FilledButton.icon(
             style: sos && active
                 ? FilledButton.styleFrom(
-                    backgroundColor: AppColors.sos,
+                    backgroundColor: AppColors.sosFill,
                     foregroundColor: AppColors.onSos,
                   )
                 : null,

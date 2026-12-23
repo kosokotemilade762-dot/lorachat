@@ -22,7 +22,9 @@ import '../../theme/app_sizes.dart';
 import '../routes.dart';
 import '../widgets/avatar_art.dart';
 import '../widgets/composer.dart' show Utf8LengthLimitingFormatter;
+import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
+import '../widgets/mascot_view.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/screen_header.dart';
 import 'my_code_screen.dart';
@@ -78,7 +80,7 @@ class _MyProfileScreenState extends State<MyProfileScreen> {
     setState(() => _busy = true);
     try {
       final photo = await pickPhoto();
-      if (photo == null) return;
+      if (photo == null || !mounted) return;
       final cropped = await nav.push(
         slideRoute<Uint8List>(CropScreen(photo: photo)),
       );
@@ -460,19 +462,23 @@ class _CropScreenState extends State<CropScreen> {
   /// Bigger than the 64 px it ends up as, so the shrinking looks smooth.
   static const _outputSide = 256.0;
 
+  bool _saving = false;
+
   Future<void> _use() async {
+    setState(() => _saving = true);
     final nav = Navigator.of(context);
+    final route = ModalRoute.of(context);
     final box =
         _area.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     final image = await box.toImage(pixelRatio: _outputSide / box.size.width);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
-    nav.pop(data?.buffer.asUint8List());
+    // Back was pressed meanwhile: don't close another screen.
+    if (route?.isCurrent ?? false) nav.pop(data?.buffer.asUint8List());
   }
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -493,10 +499,13 @@ class _CropScreenState extends State<CropScreen> {
                           key: _area,
                           child: ClipRect(
                             child: _broken
-                                ? Center(
-                                    child: Text(
-                                      "Couldn't open that photo",
-                                      style: text.bodyLarge,
+                                ? const Center(
+                                    child: EmptyState(
+                                      compact: true,
+                                      illustration: MascotView(
+                                        pose: MascotPose.lost,
+                                      ),
+                                      title: "Couldn't open that photo",
                                     ),
                                   )
                                 : _aspect == null
@@ -524,7 +533,7 @@ class _CropScreenState extends State<CropScreen> {
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(AppSizes.minTapTarget),
                 ),
-                onPressed: _broken || _aspect == null ? null : _use,
+                onPressed: _broken || _saving || _aspect == null ? null : _use,
                 child: const Text('Use this picture'),
               ),
             ),

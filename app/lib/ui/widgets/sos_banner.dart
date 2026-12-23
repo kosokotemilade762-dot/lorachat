@@ -86,7 +86,7 @@ class SosBanner extends StatelessWidget {
       button: true,
       label: '$title. $subtitle',
       child: Material(
-        color: AppColors.sos,
+        color: AppColors.sosFill,
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(

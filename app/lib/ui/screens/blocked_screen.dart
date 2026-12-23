@@ -4,10 +4,10 @@ import 'package:provider/provider.dart';
 import '../../chat/chat_store.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
-import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/person_avatar.dart';
 import '../widgets/screen_header.dart';
 
 /// Settings → Blocked people (DECISIONS #89).
@@ -37,11 +37,7 @@ class BlockedScreen extends StatelessWidget {
                         for (final p in people)
                           ListTile(
                             minTileHeight: 60,
-                            leading: Icon(
-                              AppIcons.block,
-                              size: AppSizes.icon,
-                              color: AppColors.textSecondary,
-                            ),
+                            leading: PersonAvatar(userId: p.userId, size: 40),
                             title: Text(p.displayName, style: text.bodyLarge),
                             trailing: TextButton(
                               onPressed: () {

@@ -164,7 +164,9 @@ Future<AppServices> createServices({
   final location = LocationService(
     service: service,
     store: store,
-    positions: positions ?? GeolocatorPositionSource(),
+    positions:
+        positions ??
+        (kIsWeb ? NoPositionSource() : GeolocatorPositionSource()),
     headings: headings ?? PlatformHeadingSource(),
     now: nodeLink.now,
     // Demo mode without GPS: stand in the demo venue (DECISIONS #59).

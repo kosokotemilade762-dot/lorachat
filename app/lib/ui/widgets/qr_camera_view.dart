@@ -31,6 +31,9 @@ class _QrCameraViewState extends State<QrCameraView>
   CameraController? _controller;
   bool _failed = false;
   bool _busy = false;
+
+  /// Goes up with every stop: a start from before it must let go again.
+  int _run = 0;
   bool _starting = false;
 
   @override
@@ -52,8 +55,10 @@ class _QrCameraViewState extends State<QrCameraView>
   }
 
   Future<void> _start() async {
-    if (_starting) return;
+    if (_starting) return; // starts over by itself if it was stopped
     _starting = true;
+    final run = _run;
+    CameraController? pending;
     try {
       final cams = await availableCameras();
       if (cams.isEmpty) throw CameraException('none', 'No camera');
@@ -67,21 +72,25 @@ class _QrCameraViewState extends State<QrCameraView>
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420, // plane 0 = luminance
       );
+      pending = c;
       await c.initialize();
-      if (!mounted) {
-        await c.dispose();
-        return;
-      }
+      if (run != _run) return;
       await c.startImageStream(_onFrame);
+      if (run != _run) return;
+      pending = null; // from here on _stop looks after it
       setState(() {
         _controller = c;
         _failed = false;
       });
     } catch (e) {
       debugPrint('QrCameraView: camera did not start: $e');
-      if (mounted) setState(() => _failed = true);
+      if (mounted && run == _run) setState(() => _failed = true);
     } finally {
       _starting = false;
+      if (pending != null) await _release(pending);
+      final front =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      if (run != _run && mounted && front && _controller == null) _start();
     }
   }
 
@@ -105,23 +114,31 @@ class _QrCameraViewState extends State<QrCameraView>
         .whenComplete(() => _busy = false);
   }
 
-  Future<void> _stop() async {
+  void _stop() {
+    _run++;
     final c = _controller;
-    _controller = null;
-    if (mounted) setState(() {});
     if (c == null) return;
+    setState(() => _controller = null);
+    _release(c);
+  }
+
+  static Future<void> _release(CameraController c) async {
     try {
       if (c.value.isStreamingImages) await c.stopImageStream();
     } catch (_) {}
-    await c.dispose().catchError((Object e) {
+    try {
+      await c.dispose();
+    } catch (e) {
       debugPrint('QrCameraView: dispose: $e');
-    });
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _stop();
+    _run++;
+    final c = _controller;
+    if (c != null) _release(c);
     super.dispose();
   }
 

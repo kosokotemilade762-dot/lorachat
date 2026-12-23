@@ -120,7 +120,7 @@ class _ScanScreenState extends State<ScanScreen> {
     if (!mounted) return;
     AppHaptics.delivered();
     nav.pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => ThreadScreen(conversationId: id)),
+      slideRoute<void>(ThreadScreen(conversationId: id)),
     );
   }
 

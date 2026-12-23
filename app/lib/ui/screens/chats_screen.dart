@@ -380,6 +380,8 @@ class _PinnedChatState extends State<_PinnedChat> {
       },
       builder: (context, incoming, _) => LongPressDraggable<String>(
         data: c.id,
+        // AppHaptics below does it, and respects the haptics switch.
+        hapticFeedbackOnStart: false,
         onDragStarted: () {
           _moved = 0;
           AppHaptics.longPress();
@@ -403,11 +405,21 @@ class _PinnedChatState extends State<_PinnedChat> {
           child: InkWell(
             onTap: _open,
             borderRadius: BorderRadius.circular(AppSizes.radius),
-            child: AnimatedScale(
-              scale: incoming.isEmpty ? 1 : 1.08,
-              duration: AppMotion.fast,
-              child: _cell(face, text, c),
-            ),
+            child: AppMotion.reduced(context)
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: incoming.isEmpty
+                          ? AppColors.transparent
+                          : AppColors.highlight,
+                      borderRadius: BorderRadius.circular(AppSizes.radius),
+                    ),
+                    child: _cell(face, text, c),
+                  )
+                : AnimatedScale(
+                    scale: incoming.isEmpty ? 1 : 1.08,
+                    duration: AppMotion.fast,
+                    child: _cell(face, text, c),
+                  ),
           ),
         ),
       ),
@@ -579,11 +591,7 @@ class _SearchResults extends StatelessWidget {
       for (final c in r.rooms)
         ListTile(
           minTileHeight: 60,
-          leading: Icon(
-            conversationIcon(c),
-            size: AppSizes.icon,
-            color: AppColors.accent,
-          ),
+          leading: ConversationAvatar(conversation: c, size: 40),
           title: Text(c.title, style: text.titleMedium),
           onTap: () => go(ThreadScreen(conversationId: c.id)),
         ),
