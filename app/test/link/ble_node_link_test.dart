@@ -95,7 +95,7 @@ class FakeTransport implements BleTransport {
             fwVersion: '0.4.0',
           ),
         );
-      case BleSend s:
+      case final BleSend s:
         toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.sent));
       default:
         break;
