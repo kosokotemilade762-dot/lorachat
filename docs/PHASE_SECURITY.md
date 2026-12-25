@@ -1,0 +1,39 @@
+# Security fixes: hardware and phone test
+
+**Tested on a computer only: the board logic, and the app logic without its screens. Nothing here has run
+on a board or phone yet.** DECISIONS #107 to #110.
+
+You need two boards of the same kind and two phones, **all updated**. Older apps don't show the new SOS.
+Flash first: `lorachat-fw-rak3172` (v2) or `lorachat-fw-e220` (v1), offset 0x0. Then the app.
+
+**SOS tests: away from other LoRaChat users.** They get a real alarm.
+
+## Pairing
+
+| # | Do this | Pass looks like |
+|---|---|---|
+| 1 | Phone A: connect to board A | The phone asks to pair. Say yes. Messages work. |
+| 2 | Close the app on A, open it again. Then walk away and back | It reconnects by itself, without a question. |
+| 3 | Phone B: try board A (disconnect A first) | B doesn't get in. After two tries the Board tab says it needs to pair. |
+| 4 | Hold BOOT on board A for 3 s (v2: the green LED blinks), then try with B again | B pairs and works. |
+| 5 | Switch board A off and on, connect with A | It still knows A. |
+| 6 | Pair phone B with board B and disconnect it from board A | Both phones on their own board. |
+
+Do 1 to 5 with the iPhone as well. **If a phone can't pair:** remove the board in the phone's Bluetooth
+settings and try again. If that fails, connect the board by USB, type `lock off`, and tell me the phone
+model and what `ble` prints. `lock on` turns it back on.
+
+## Messages and SOS
+
+| # | Do this | Pass looks like |
+|---|---|---|
+| 7 | Send 20 DMs each way, and messages in #mesh and a group | All arrive, no yellow warnings. |
+| 8 | Scan each other's codes again (People) | Verified, on both phones. |
+| 9 | Start an SOS on A | B alarms. Within a few seconds it does **not** say "not confirmed". |
+| 10 | "I'm safe" on A | B's alarm ends. |
+| 11 | The same with an SOS to a group | The same, and A sees that B has seen it. |
+| 12 | Move phone B to board A (hold BOOT), send a DM from B to A's old chat | It arrives, and answers go to the right place. |
+| 13 | Make a room `test` on A with password `one`; on B with password `two`. Show B's invite code to A | A asks before replacing the room. Cancel keeps A's messages. |
+
+**Pass overall:** 1 to 13. The ones that matter most: **1, 2 and 5** (you can always get into your own
+board) and **9 to 11**.

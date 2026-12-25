@@ -16,6 +16,10 @@ phone or board.
 2026-12-24 and 25 on top of pull request 18, waiting for the owner's test with an Android phone, an
 iPhone and a board (`docs/PHASE_BLUETOOTH.md`). DECISIONS #104-#106. Slices 4 to 7 are in `docs/design/bluetooth-phone-mesh.md`.
 
+**Security fixes** (review of 2026-12-25, 8 items): built 2026-12-25 on branch `security-fixes`, on top
+of Bluetooth slice 3, waiting for the owner's test (`docs/PHASE_SECURITY.md`). DECISIONS #107-#110. New
+firmware **and** a new app on every phone: older versions don't show the new SOS.
+
 ## History
 
 **Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware
@@ -55,7 +59,7 @@ Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 2. Phase 3 (software done; the 3-board relay test in `docs/PHASE3.md` is still worth running).
 3. Phase 6c and Phase 4 (built; owner's test pending).
 4. Phase 7, partly built: auto-reconnect and frames kept while the phone is away are in.
-   Still to do: foreground service, passkey.
+   Still to do: foreground service. (The passkey became pairing, #107.)
 
 Still pending:
 - The owner says the boards work (2026-12-06); detailed Phase 0/3 results not reported yet.
