@@ -96,7 +96,7 @@ class SosState {
 
   /// What really went out, for the SOS screen.
   bool sentLora = false;
-  bool get sentPhones => _gotIt.isNotEmpty;
+  bool sentPhones = false;
 
   /// How often "I'm safe" still has to go out over LoRa, and how often each
   /// phone was told.
@@ -480,8 +480,16 @@ class LocationService extends ChangeNotifier {
     _safeMissed.remove(_roomOf(s));
     _owedToPhones.remove(_roomOf(s));
     final old = _cancelling.remove(_roomOf(s));
-    // Everyone's "I'm safe" now belongs to the new one.
-    if (old != null && old.groupId == null) _owe(old, false);
+    if (old != null && old.groupId == null) {
+      // Everyone's "I'm safe" now belongs to the new one, and so do the people
+      // who still wait for the old one's.
+      _owe(old, false);
+      s
+        .._gotIt.addAll(old._untold)
+        .._gotItUnknown |= old._gotItUnknown
+        ..viaLora |= old.viaLora && old._loraLeft > 0
+        ..handedOver |= old.handedOver;
+    }
     if (s.groupId == null) {
       _sos = s;
     } else {
@@ -657,10 +665,11 @@ class LocationService extends ChangeNotifier {
     if (step != SendStep.failed) {
       s.handedOver = true;
       phones != null ? s._gotIt.addAll(phones) : s.viaLora = true;
+      s.sentPhones |= phones?.isNotEmpty ?? false;
       if (phones == null && step == SendStep.sent) s.sentLora = true;
     }
     if (_disposed) return;
-    if (phones != null && phones.isNotEmpty) _tellLate(s);
+    if (phones != null && phones.isNotEmpty) _tellLate(s, phones);
     if (sosIn(s.groupId) != s || step == SendStep.handed) return;
     if (!full && s.sent > 0) return;
     if (step == SendStep.sent) {
@@ -677,8 +686,15 @@ class LocationService extends ChangeNotifier {
   }
 
   /// A slow phone says it got [s] after everyone else heard "I'm safe".
-  void _tellLate(SosState s) {
+  void _tellLate(SosState s, Set<int> phones) {
     final key = _roomOf(s);
+    final newer = sosIn(s.groupId) ?? _cancelling[key];
+    if (s.groupId == null && newer != null && newer != s) {
+      newer
+        .._gotIt.addAll(phones)
+        ..handedOver = true;
+      return;
+    }
     if (!s._allTold || sosIn(s.groupId) != null || _cancelling[key] != null) {
       return;
     }

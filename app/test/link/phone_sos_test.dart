@@ -424,6 +424,31 @@ void main() {
     });
   });
 
+  test("I'm safe after a second SOS also reaches who only got the first", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = people(fake, 2);
+      kofi.link.setUsePhones(true);
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(settle);
+      kofi.radio.walkAway();
+      fake.elapse(const Duration(seconds: 1));
+      loc.cancelSos();
+      fake.elapse(const Duration(seconds: 5));
+      loc.startSos();
+      fake.elapse(const Duration(seconds: 5));
+      expect(loc.sos!.sentPhones, isFalse, reason: 'nobody got this one');
+      loc.cancelSos();
+      fake.elapse(const Duration(seconds: 5));
+      expect(loc.safeWaiting(null), isTrue);
+      kofi.radio.inRange = true;
+      fake.elapse(const Duration(minutes: 1));
+      expect(kofi.store.activeSos, isEmpty);
+      expect(loc.safeWaiting(null), isFalse);
+      loc.dispose();
+    });
+  });
+
   test("closing the app while the SOS is still being sent keeps I'm safe", () {
     fakeAsync((fake) {
       final [ada, kofi] = people(fake, 2);
