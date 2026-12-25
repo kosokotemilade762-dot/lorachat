@@ -2,6 +2,8 @@ part of '../chat_service.dart';
 
 /// Thumbnails in direct chats and profile pictures (PROTOCOL.md §3.8).
 mixin _Images on _ChatServiceCore {
+  static const noPicturesYet = "Pictures don't work in Bluetooth mode yet";
+
   /// Sends a thumbnail in a DM (PROTOCOL.md §3.8): the offer goes now, like a
   /// DM; the rest is sent when the other phone asks for it. Returns null on
   /// success or a user-facing reason.
@@ -10,6 +12,7 @@ mixin _Images on _ChatServiceCore {
     if (thumb.size < 1 || thumb.size > maxImageBytes) {
       return 'Thumbnail is too big';
     }
+    if (link.isPhones) return noPicturesYet;
     final (conv, peer, nodeId, error) = _ready(conversationId);
     if (error != null) return error;
     if (peer == null) return 'Thumbnails can only be sent in direct messages';
@@ -60,6 +63,7 @@ mixin _Images on _ChatServiceCore {
       return 'Thumbnail not found';
     }
     if (img.state == ImageState.complete) return null;
+    if (link.isPhones) return noPicturesYet;
     if (link.state != LinkState.connected) return 'Connect a board to load';
     final peer = store.peer(conv.peerUserId ?? -1);
     if (peer == null) return 'Unknown contact';
@@ -114,6 +118,7 @@ mixin _Images on _ChatServiceCore {
 
   /// For ProfileService: your profile picture, outside the chat.
   Future<String?> sendProfilePicture(Peer peer, Thumbnail thumb) async {
+    if (link.isPhones) return noPicturesYet;
     final (conv, p, nodeId, error) = _ready(store.ensureDirect(peer).id);
     if (error != null) return error;
     final msgId = randomId();

@@ -397,6 +397,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     return Composer(
       controller: _draft,
       enabled: enabled,
+      disabledHint: context.read<NodeLink>().notReadyText,
       replyingTo: _replyTo,
       onCancelReply: () => setState(() => _replyTo = null),
       onLocation: () => showShareLocationSheet(context, conv.id),

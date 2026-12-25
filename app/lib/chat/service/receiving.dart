@@ -141,7 +141,9 @@ mixin _Receiving on _ChatServiceCore {
     if (!_seenDmCopies.add(copy)) return;
     if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
     // Try the keys of every peer we know on the sending node.
-    for (final peer in store.peers.where((x) => x.nodeId == f.src)) {
+    for (final peer in store.peers.where(
+      (x) => link.addressOf(userId: x.userId, boardId: x.nodeId) == f.src,
+    )) {
       final plain = await cipher.open(
         'dm:${peer.userId}',
         p.ciphertext,

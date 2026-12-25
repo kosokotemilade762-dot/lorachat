@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../link/node_link.dart';
+import '../../link/switchable_node_link.dart';
 import '../../location/location_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
@@ -45,7 +46,18 @@ class _StatusBarState extends State<StatusBar> {
     final state = link.state;
     final connected = state == LinkState.connected;
 
+    final phones = phoneLinkOf(link);
     final (IconData btIcon, Color btColor, String label) = switch (state) {
+      LinkState.connected when phones != null => (
+        AppIcons.bluetoothConnected,
+        AppColors.accent,
+        'Bluetooth · ${phonesNearby(phones.nearby)}',
+      ),
+      LinkState.scanning when phones != null => (
+        AppIcons.bluetooth,
+        AppColors.textSecondary,
+        'Bluetooth · looking…',
+      ),
       LinkState.connected => (
         AppIcons.bluetoothConnected,
         AppColors.accent,

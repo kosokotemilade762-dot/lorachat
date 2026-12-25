@@ -56,6 +56,17 @@ abstract class NodeLink extends ChangeNotifier {
   /// True for the in-app demo board.
   bool get isDemo;
 
+  /// True when this reaches other phones directly, with no board
+  /// (Bluetooth mode, PROTOCOL.md §7).
+  bool get isPhones => false;
+
+  /// Why nothing can be sent while this isn't connected.
+  String get notReadyText => 'Connect a board to send';
+
+  /// Where frames for a person go on this link: their board ([boardId]), or
+  /// their phone.
+  int addressOf({required int userId, required int boardId}) => boardId;
+
   /// Reconnect attempts that failed in a row (0 while connected).
   int get reconnectFailures => 0;
 

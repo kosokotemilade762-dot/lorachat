@@ -445,7 +445,7 @@ abstract class _ChatServiceCore {
     if (conv == null) return (null, null, null, 'Conversation not found');
     final nodeId = link.nodeInfo?.nodeId;
     if (link.state != LinkState.connected || nodeId == null) {
-      return (null, null, null, 'Connect a board to send');
+      return (null, null, null, link.notReadyText);
     }
     Peer? peer;
     if (conv.kind == ConversationKind.direct) {
@@ -505,7 +505,9 @@ abstract class _ChatServiceCore {
       final type = p.imageOffer
           ? FrameType.imgOffer
           : (p.isDm ? FrameType.dm : FrameType.roomMsg);
-      final dst = p.isDm ? peer!.nodeId : broadcastId;
+      final dst = p.isDm
+          ? link.addressOf(userId: peer!.userId, boardId: peer.nodeId)
+          : broadcastId;
       final payloadLen =
           (p.isDm ? 4 : 2) + nonceLength + p.inner.length + macTagLength;
       final ad = Frame(

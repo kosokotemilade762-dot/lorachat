@@ -18,6 +18,8 @@ import 'link/ble_node_link.dart';
 import 'link/board_memory.dart';
 import 'link/ble_transport.dart';
 import 'link/node_link.dart';
+import 'link/phone_mesh_link.dart';
+import 'link/phone_transport.dart';
 import 'link/switchable_node_link.dart';
 import 'location/location_service.dart';
 import 'location/position_source.dart';
@@ -113,10 +115,18 @@ Future<AppServices> createServices({
   final world = link == null ? await DemoWorld.create() : null;
   // The real board over Bluetooth, with the demo board one switch away
   // (Board tab). The web preview has no Bluetooth: demo only (DECISIONS #63).
+  final bluetooth = BleTransport();
   final nodeLink =
       link ??
       SwitchableNodeLink(
-        real: BleNodeLink(transport: BleTransport()),
+        real: BleNodeLink(transport: bluetooth),
+        phones: kIsWeb
+            ? null
+            : PhoneMeshLink(
+                bluetooth: bluetooth,
+                transport: PhoneTransport(),
+                userId: identity.userId,
+              ),
         demo: FakeNodeLink(world: world!, demoLocations: true),
         useDemo: data.settings[AppSettings.demoModeKey] == 'true',
         demoOnly: kIsWeb,

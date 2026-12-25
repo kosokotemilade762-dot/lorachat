@@ -141,7 +141,7 @@ class ContactScreen extends StatelessWidget {
                         ..._security(context, store, peer, text, dim),
                         const SizedBox(height: AppSizes.gapLarge),
                         Text(
-                          'Board ${hex4(peer.nodeId)} · heard '
+                          '${boardLabel(peer.nodeId)} · heard '
                           '${formatAgo(now.difference(peer.lastSeen))} ago'
                           '${peer.rssi == null ? '' : ' · ${peer.rssi} dBm'}',
                           style: dim,

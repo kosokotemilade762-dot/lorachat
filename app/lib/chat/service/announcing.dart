@@ -89,13 +89,14 @@ mixin _Announcing on _ChatServiceCore {
     final replaced = store.keyChangeCandidate(
       userId: uid,
       nickname: a.nickname,
-      nodeId: f.src,
+      nodeId: link.isPhones ? -1 : f.src, // a phone's address is no board
     );
     store.upsertPeer(
       Peer(
         userId: uid,
         nickname: a.nickname,
-        nodeId: f.src,
+        // Heard over Bluetooth: their board, if any, stays as we knew it.
+        nodeId: link.isPhones ? store.peer(uid)?.nodeId ?? noBoardId : f.src,
         publicKey: a.publicKey,
         lastSeen: link.now().subtract(Duration(seconds: ageS)),
         rssi: rssi,

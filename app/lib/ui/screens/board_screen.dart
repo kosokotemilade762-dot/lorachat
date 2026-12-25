@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../link/ble_node_link.dart';
 import '../../link/node_link.dart';
+import '../../link/phone_mesh_link.dart';
 import '../../link/switchable_node_link.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_haptics.dart';
@@ -30,6 +31,8 @@ class BoardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final link = context.watch<NodeLink>();
+    final phones = phoneLinkOf(link);
+    if (phones != null) return _PhoneMode(phones: phones);
     return switch (link.state) {
       LinkState.idle => _Idle(link: link),
       LinkState.scanning || LinkState.connecting => _Scanning(link: link),
@@ -96,6 +99,7 @@ class _Reconnecting extends StatelessWidget {
               onPressed: link.disconnect,
               child: const Text('Forget this board'),
             ),
+            _PhoneModeSwitch(link: link),
           ],
         ),
       ),
@@ -110,12 +114,12 @@ class _Idle extends StatelessWidget {
 
   static String problemText(BleProblem p) => switch (p) {
     BleProblem.permissionDenied =>
-      'LoRaChat needs Bluetooth permission to find your board.',
+      'LoRaChat needs Bluetooth permission to find boards and phones.',
     BleProblem.permissionBlocked =>
       'Bluetooth permission is off for LoRaChat. Turn it on in Settings.',
     BleProblem.bluetoothOff => 'Bluetooth is off. Turn it on and try again.',
     BleProblem.locationOff =>
-      'Turn on Location: older Android phones need it to scan for boards.',
+      'Turn on Location: older Android phones need it to use Bluetooth.',
     BleProblem.unsupported =>
       'This phone has no Bluetooth LE. You can still try the demo board.',
     BleProblem.notReady => "Bluetooth isn't ready yet. Try again.",
@@ -196,6 +200,7 @@ class _Idle extends StatelessWidget {
           ),
         if (switchable != null) ...[
           const SizedBox(height: AppSizes.gapLarge),
+          _PhoneModeSwitch(link: link),
           SwitchListTile(
             secondary: Icon(AppIcons.loraBoard, size: AppSizes.icon),
             title: Text('Use the demo board', style: text.bodyLarge),
@@ -217,6 +222,91 @@ class _Idle extends StatelessWidget {
                   },
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// Turns Bluetooth mode on or off (docs/design/bluetooth-phone-mesh.md).
+/// Hidden where it can't work: the web preview and the demo board.
+class _PhoneModeSwitch extends StatelessWidget {
+  const _PhoneModeSwitch({required this.link});
+  final NodeLink link;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = link;
+    if (l is! SwitchableNodeLink || l.phones == null || l.usingDemo) {
+      return const SizedBox.shrink();
+    }
+    final text = Theme.of(context).textTheme;
+    return SwitchListTile(
+      secondary: Icon(AppIcons.bluetooth, size: AppSizes.icon),
+      title: Text('Bluetooth mode', style: text.bodyLarge),
+      subtitle: Text(
+        'No board? Message LoRaChat phones near you directly',
+        style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+      ),
+      value: l.usingPhones,
+      onChanged: (v) {
+        AppHaptics.selection();
+        l.setUsePhones(v);
+      },
+    );
+  }
+}
+
+/// The Board tab in Bluetooth mode: who is in reach, and the way back.
+class _PhoneMode extends StatelessWidget {
+  const _PhoneMode({required this.phones});
+  final PhoneMeshLink phones;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final dim = text.bodyMedium?.copyWith(color: AppColors.textSecondary);
+    final problem = phones.problem;
+    final connected = phones.state == LinkState.connected;
+    return ListView(
+      padding: const EdgeInsets.all(AppSizes.pagePadding),
+      children: [
+        const SizedBox(height: AppSizes.gapLarge),
+        EmptyState(
+          illustration: MascotView(
+            pose: problem != null
+                ? MascotPose.lost
+                : (connected ? MascotPose.waiting : MascotPose.searching),
+          ),
+          title: problem != null
+              ? "Bluetooth mode couldn't start"
+              : (connected
+                    ? phonesNearby(phones.nearby)
+                    : 'Looking for LoRaChat phones…'),
+          actionLabel: problem == null ? null : 'Try again',
+          onAction: problem == null ? null : phones.startScan,
+        ),
+        if (problem != null) ...[
+          Text(
+            _Idle.problemText(problem),
+            textAlign: TextAlign.center,
+            style: text.bodyLarge,
+          ),
+          TextButton(
+            onPressed: phones.openSettings,
+            child: const Text('Open settings'),
+          ),
+        ],
+        const SizedBox(height: AppSizes.gap),
+        Text(
+          'Your phone messages nearby LoRaChat phones directly. It works at '
+          'short range, both phones need Bluetooth mode on, and LoRaChat has '
+          'to stay open. Private messages stay private. When your board '
+          'reconnects, LoRaChat goes back to LoRa by itself.',
+          textAlign: TextAlign.center,
+          style: dim,
+        ),
+        const SizedBox(height: AppSizes.gapLarge),
+        _PhoneModeSwitch(link: context.read<NodeLink>()),
       ],
     );
   }

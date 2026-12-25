@@ -896,3 +896,60 @@ For reference, if the frames had to meet the 0.4 s figure anyway:
 The owner should check the E220's FCC grant (if it has one) and how it was tested before
 using it at 22 dBm in the US. This affects text as much as images, because every frame type
 can be 200 bytes. Sources: 47 CFR §15.247 (eCFR), Semtech AN1200.26 "LoRa and FCC Part 15.247".
+
+---
+
+## 7. Phone links (phone ↔ phone Bluetooth, DECISIONS #104)
+
+Bluetooth mode lets phones talk with no board. It is a separate network: a phone never passes
+frames from here to LoRa or back. Frames, payloads and encryption are exactly §2, §3 and §5.
+Boards never see any of this.
+
+### 7.1 GATT service
+
+Every phone in Bluetooth mode advertises **and** scans, and serves:
+
+| What | UUID | Properties |
+|---|---|---|
+| Service | `4c6f5261-1001-4699-ab10-94e7f7cc31b1` | |
+| `RX` (connecting phone → this phone) | `4c6f5261-1002-4699-ab10-94e7f7cc31b1` | write with response |
+| `TX` (this phone → connecting phone) | `4c6f5261-1003-4699-ab10-94e7f7cc31b1` | notify |
+
+The connecting phone asks for MTU 247 and subscribes to `TX`. One link carries both directions.
+A phone holds at most **4** links.
+
+### 7.2 Addresses
+
+A phone has no node ID, so frames use its **phone ID**: the first 2 bytes of its `user_id`, with
+`0x0000` sent as `0x0001` and `0xFFFF` as `0xFFFE`. It can be worked out for anyone whose key is
+known, so ANNOUNCE doesn't change. An app must not save a phone ID as somebody's board. Two people
+can share a phone ID: `to_user` and the tag check decide, as they do for two people on one board.
+
+### 7.3 Messages
+
+`kind` (1) + body. Unknown kinds and malformed messages are ignored.
+
+| kind | Name | Body |
+|---|---|---|
+| `0x01` | `HELLO` | `version` (1) = 1, `user_id` (4) |
+| `0x02` | `FRAME` | one frame as in §2 (13–200 bytes, CRC included) |
+| `0x03` | `BYE` | empty: "please close this link" |
+
+- The connecting phone sends `HELLO` first; the other one answers with its own. Until both are in,
+  `FRAME` is ignored. A link with no `HELLO` after **10 s** is closed.
+- Only the connecting phone can close a link, so the other one sends `BYE` to ask for it. A phone
+  that leaves Bluetooth mode sends `BYE` on every link.
+- If both phones connected to each other, they keep the link made by the one with the **higher
+  `user_id`**; its owner closes the other.
+- A frame to broadcast goes to every linked phone, one to a phone ID only to that phone. Nothing is
+  relayed yet, so `ttl` is ignored.
+- `HELLO` proves nothing: a stranger can claim someone's `user_id` and get, or block, frames meant
+  for them. They still can't read or forge any, and no ACK comes back, so the sender sees "failed".
+
+### 7.4 Pieces
+
+A link may carry as little as 20 bytes at a time, so each message is cut into pieces of at most
+MTU − 3 bytes. Each starts with one byte: bit 7 = first piece, bit 6 = last piece, bits 5–0 = a
+counter that goes up by 1 per piece on that link and direction, from 0, and wraps after 63. A
+receiver drops a message with a missing piece, or longer than 201 bytes, and waits for the next
+first piece.

@@ -29,6 +29,7 @@ class Composer extends StatefulWidget {
   const Composer({
     super.key,
     required this.enabled,
+    this.disabledHint = 'Connect a board to send',
     required this.onSend,
     this.replyingTo,
     this.onCancelReply,
@@ -42,6 +43,7 @@ class Composer extends StatefulWidget {
   /// Holds the draft; the chat keeps it while the composer is hidden.
   final TextEditingController? controller;
   final bool enabled;
+  final String disabledHint;
 
   /// Long-press on Send: pick an effect or Urgent. True if it was sent.
   final Future<bool> Function(String text) onSendOptions;
@@ -255,7 +257,7 @@ class _ComposerState extends State<Composer> {
             onSubmitted: (_) => _send(),
             inputFormatters: [Utf8LengthLimitingFormatter(maxTextBytes)],
             decoration: InputDecoration(
-              hintText: widget.enabled ? 'Message' : 'Connect a board to send',
+              hintText: widget.enabled ? 'Message' : widget.disabledHint,
               counterText: '',
               suffixText: _bytes > maxTextBytes - 40
                   ? '$_bytes/$maxTextBytes'
