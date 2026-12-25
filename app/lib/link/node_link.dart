@@ -84,6 +84,9 @@ abstract class NodeLink extends ChangeNotifier {
   int get nearby => near.length;
   bool reaches(int userId) => near.contains(userId);
 
+  /// Whose phones took [msgId], sent a moment ago. A board can't say.
+  Set<int> tookIt(int msgId) => const {};
+
   /// An SOS, or its "I'm safe", has to reach phones nearby too, whatever mode
   /// the app is in.
   void needPhones(bool needed) {}

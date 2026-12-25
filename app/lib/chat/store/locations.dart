@@ -70,7 +70,12 @@ mixin _StoredLocations on _ChatStoreCore {
     // Confirmed ones count apart, so a forged date can't shut out real ones.
     final key =
         '$conversationId|${m.senderUserId}|${loc.kind.name}${sure ? '+' : ''}';
-    if (!_isNews(key, m.sentAt, m.at, end: loc.ended)) return;
+    // An end from before this one began was for the one before it.
+    final began = running?.sentAt;
+    final endsThis =
+        loc.ended &&
+        (began == null || !(m.sentAt?.isBefore(began) ?? false));
+    if (!_isNews(key, m.sentAt, m.at, end: endsThis)) return;
     if (loc.kind == LocationKind.sos &&
         running != null &&
         !running.location!.ended) {

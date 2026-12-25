@@ -391,8 +391,11 @@ class PhoneMeshLink extends NodeLink {
         }
         return true;
       } on TimeoutException {
-        // An SOS over LoRa may be waiting for this answer.
-        if (_phones[p.linkId] == p) unawaited(_close(p, bye: false));
+        // An SOS over LoRa may be waiting for this answer. Only the side that
+        // connected can end the link; the other one still hears this phone.
+        if (p.outgoing && _phones[p.linkId] == p) {
+          unawaited(_close(p, bye: false));
+        }
         return false;
       } catch (_) {
         return false; // a dead link reports itself as closed
@@ -405,15 +408,25 @@ class PhoneMeshLink extends NodeLink {
   @override
   Future<void> writeBytes(Uint8List bytes) => submit(BleMessage.decode(bytes));
 
+  final Map<int, Set<int>> _took = {}; // msg_id -> user ids
+  @override
+  Set<int> tookIt(int msgId) => _took[msgId] ?? const {};
+
   /// Answers like a board. False if no phone got it.
   @override
   Future<bool> submit(BleMessage message) async {
     if (message is! BleSend) return true; // questions only a board can answer
     if (message.type == FrameType.announce) _announce = message;
-    final sent = await Future.wait([
-      for (final p in _targets(message.dst)) _write(p, _frame(message)),
+    final took = <int>{};
+    await Future.wait([
+      for (final p in _targets(message.dst))
+        _write(p, _frame(message)).then((ok) {
+          if (ok) took.add(p.userId!);
+        }),
     ]);
-    if (_disposed || !sent.contains(true)) return false;
+    if (_disposed || took.isEmpty) return false;
+    _took[message.msgId] = took;
+    if (_took.length > 32) _took.remove(_took.keys.first);
     onBytesFromNode(
       BleTxDone(msgId: message.msgId, status: TxStatus.sent).encode(),
     );

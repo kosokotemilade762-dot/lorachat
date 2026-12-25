@@ -287,7 +287,8 @@ range.
 
 **Old copies** (DECISIONS #110): for each person and chat a receiver remembers the newest `sent_at` of
 their live share and SOS, also after a restart, and ignores anything older. If that newest one is in
-the future, their clock was wrong: then an end counts, and so does an update from about now. A
+the future, their clock was wrong: then an end counts unless it was sent before the running one began,
+and so does an update from about now. A
 position sent more than 2 minutes before it was heard is shown with the time it was sent.
 
 Size check: LOCATION in a DM payload is 4 + 12 + 20 + 16 = 52 bytes (65-byte frame). The
