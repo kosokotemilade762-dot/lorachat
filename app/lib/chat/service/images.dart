@@ -138,6 +138,7 @@ mixin _Images on _ChatServiceCore {
   /// IMG_OFFER: decrypted like a DM, ACKed like a DM (PROTOCOL.md §3.8.2).
   @override
   Future<void> _onImgOffer(Frame f, int rssi, DateTime at) async {
+    final viaPhones = link.isPhones;
     final p = ImgOfferPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
@@ -154,13 +155,13 @@ mixin _Images on _ChatServiceCore {
       final offer = ImageOfferInner.decode(plain);
       if (offer.sender != peer.userId) continue;
       if (peer.blocked) {
-        await _sendAck(peer, f);
+        await _sendAck(peer, f, viaPhones: viaPhones);
         return;
       }
       if (offer.mime == imageMimeProfile) {
         // A profile picture: loads by itself, never shows in the chat. Only
         // from someone whose code you scanned.
-        await _sendAck(peer, f);
+        await _sendAck(peer, f, viaPhones: viaPhones);
         if (offer.size > thumbnailBudget) return;
         if (!(wantsProfileFrom?.call(peer) ?? false)) return;
         await images.onOffer(
@@ -184,7 +185,7 @@ mixin _Images on _ChatServiceCore {
         if (img == null) return;
         // Another copy of the same offer may have got here first.
         if (_haveDm(conv, peer.userId, f.msgId)) {
-          await _sendAck(peer, f);
+          await _sendAck(peer, f, viaPhones: viaPhones);
           return;
         }
         store.addMessage(
@@ -212,7 +213,7 @@ mixin _Images on _ChatServiceCore {
         );
         if (conv.timer != DisappearTimer.off) _watchExpiry();
       }
-      await _sendAck(peer, f);
+      await _sendAck(peer, f, viaPhones: viaPhones);
       return;
     }
   }

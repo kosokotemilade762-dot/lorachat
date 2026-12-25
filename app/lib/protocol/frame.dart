@@ -14,7 +14,7 @@ const int ttlCap = 4;
 const int broadcastId = 0xFFFF;
 
 /// Stored for a person whose board we never heard (Bluetooth mode only).
-const int noBoardId = 0;
+const int noBoardId = -1;
 
 abstract final class FrameType {
   static const int announce = 1;

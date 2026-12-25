@@ -52,6 +52,7 @@ class PhoneMeshLink extends NodeLink {
   static const maxLinks = 4;
   static const helloTimeout = Duration(seconds: 10);
   static const retryAfter = Duration(seconds: 5);
+  static const byeTimeout = Duration(seconds: 2);
 
   /// Two phones that see each other at the same moment would both connect.
   static const maxConnectDelayMs = 1500;
@@ -194,7 +195,9 @@ class PhoneMeshLink extends NodeLink {
     setBoard(null);
     setState(LinkState.idle);
     await _inOrder(() async {
-      await Future.wait([for (final p in phones) _write(p, const PhoneBye())]);
+      // A stuck write must not keep this phone findable.
+      await Future.wait([for (final p in phones) _write(p, const PhoneBye())])
+          .timeout(byeTimeout, onTimeout: () => const []);
       await transport.stop();
     });
   }

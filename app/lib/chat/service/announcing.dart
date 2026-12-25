@@ -89,7 +89,7 @@ mixin _Announcing on _ChatServiceCore {
     final replaced = store.keyChangeCandidate(
       userId: uid,
       nickname: a.nickname,
-      nodeId: link.isPhones ? -1 : f.src, // a phone's address is no board
+      nodeId: link.isPhones ? null : f.src, // a phone's address is no board
     );
     store.upsertPeer(
       Peer(

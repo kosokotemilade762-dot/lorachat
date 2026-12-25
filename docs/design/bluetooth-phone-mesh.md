@@ -49,10 +49,11 @@ pieces → the other phone's `PhoneMeshLink` → `ChatService` → DM_ACK the sa
 | U3 | Two phones that both connect | *default:* higher `user_id` keeps its link |
 | U4 | A phone with a working board also listens on Bluetooth | Timmy: yes. Not in slice 1, see S2 |
 
-**Slices.** One PR each, in Timmy's order. The next one starts after he has tested the one before.
+**Slices.** "Pass test" numbers are the ones on Timmy's idea page. One PR each, in his order. The next one starts after he has tested the one before.
 
-- [ ] **S1: direct chat, apps open, both boards off.** Switch on the Board tab. Pass test 1, and 7
-  (board back) for the phone whose board returns. Steps: `docs/PHASE_BLUETOOTH.md`.
+- [ ] **S1: direct chat, apps open, both boards off.** Switch on the Board tab. Idea page tests 1
+  (50 DMs each way) and 7 (board back, for the phone whose board returns). In
+  `docs/PHASE_BLUETOOTH.md` those are tests 3 and 8.
 - [ ] **S2: ask-first card, "How it works", live count banner, and listening while your board works.**
   Asks after ~30 s without the board, once per disconnect. Pass tests 2, 3, 7.
 - [ ] **S3: location and SOS.** An SOS skips the question. Pass tests 9, 10, 11.

@@ -136,8 +136,15 @@ class _BlePhones implements PhoneTransport {
   Future<void> connect(String deviceId) async {
     final id = _outId(deviceId);
     final subs = _out[deviceId] = [];
+    // Dropped (or stopped) while it's being set up: listening from here on
+    // would never be cancelled.
+    void stillLinked() {
+      if (!identical(_out[deviceId], subs)) throw StateError('link lost');
+    }
+
     try {
       await ub.UniversalBle.connect(deviceId, timeout: _connectTimeout);
+      stillLinked();
       subs.add(
         ub.UniversalBle.connectionStream(deviceId).listen((connected) {
           if (connected) return;
@@ -152,6 +159,7 @@ class _BlePhones implements PhoneTransport {
       } catch (_) {
         _chunk[deviceId] = _smallestChunk; // slower, but it works
       }
+      stillLinked();
       subs.add(
         ub.UniversalBle.characteristicValueStream(
           deviceId,
@@ -163,12 +171,12 @@ class _BlePhones implements PhoneTransport {
         PhoneUuids.service,
         PhoneUuids.tx,
       );
+      stillLinked();
     } catch (_) {
-      await close(id);
+      final newer = _out[deviceId];
+      if (newer == null || identical(newer, subs)) await close(id);
       rethrow;
     }
-    // Dropped (or stopped) while it was being set up.
-    if (!identical(_out[deviceId], subs)) throw StateError('link lost');
     _events.add(PhoneOpened(id, deviceId, outgoing: true));
   }
 

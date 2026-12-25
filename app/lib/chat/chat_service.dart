@@ -451,9 +451,19 @@ abstract class _ChatServiceCore {
     if (conv.kind == ConversationKind.direct) {
       peer = store.peer(conv.peerUserId!);
       if (peer == null) return (null, null, null, 'Unknown contact');
+      if (_addressOf(peer) == noBoardId) {
+        return (
+          null,
+          null,
+          null,
+          "${peer.displayName}'s board hasn't been heard yet",
+        );
+      }
     }
     return (conv, peer, nodeId, null);
   }
+
+  int _addressOf(Peer p) => link.addressOf(userId: p.userId, boardId: p.nodeId);
 
   /// Returns why the board didn't get it, or null. The bubble shows it too.
   Future<String?> _queue(
@@ -498,6 +508,10 @@ abstract class _ChatServiceCore {
     Conversation conv,
     int nodeId,
   ) async {
+    if (p.imageOffer && link.isPhones) {
+      _fail(msgId); // offered over LoRa; pictures don't go over Bluetooth yet
+      return false;
+    }
     try {
       final Peer? peer = p.isDm ? store.peer(p.peerUserId!) : null;
       if (p.isDm && peer == null) throw StateError('peer gone');
@@ -505,9 +519,8 @@ abstract class _ChatServiceCore {
       final type = p.imageOffer
           ? FrameType.imgOffer
           : (p.isDm ? FrameType.dm : FrameType.roomMsg);
-      final dst = p.isDm
-          ? link.addressOf(userId: peer!.userId, boardId: peer.nodeId)
-          : broadcastId;
+      final dst = p.isDm ? _addressOf(peer!) : broadcastId;
+      if (dst == noBoardId) throw StateError('board not heard yet');
       final payloadLen =
           (p.isDm ? 4 : 2) + nonceLength + p.inner.length + macTagLength;
       final ad = Frame(
@@ -945,7 +958,7 @@ abstract class _ChatServiceCore {
   Future<void> _onRoomAck(Frame f);
   Future<void> _onImgOffer(Frame f, int rssi, DateTime at);
   bool _haveDm(Conversation conv, int userId, int msgId);
-  Future<void> _sendAck(Peer peer, Frame dmFrame);
+  Future<void> _sendAck(Peer peer, Frame dmFrame, {required bool viaPhones});
   ChatMessage _incoming(Frame f, InnerPlaintext inner, int rssi, DateTime at);
   ChatMessage _incomingLocation(
     Frame f,

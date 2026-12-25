@@ -24,7 +24,12 @@ class SwitchableNodeLink extends NodeLink {
     phones?.addListener(_relay);
     _subs = [
       real.messages.listen((m) {
-        if (active == real) _out.add(m);
+        if (active == real) {
+          _out.add(m);
+        } else if (_usePhones && real.state == LinkState.connected) {
+          _early.add(m);
+          if (_early.length > _maxEarly) _early.removeAt(0);
+        }
       }),
       demo.messages.listen((m) {
         if (_useDemo) _out.add(m);
@@ -50,6 +55,11 @@ class SwitchableNodeLink extends NodeLink {
   /// Between two links: nothing is connected for a moment, so the chat code
   /// starts over (announce, peers) on the new one.
   bool _between = false;
+
+  /// What the board said before it took over from Bluetooth mode. It hands
+  /// over its inbox right away and only once (PROTOCOL.md §4.2).
+  final List<BleMessage> _early = [];
+  static const _maxEarly = 64;
   late final List<StreamSubscription<BleMessage>> _subs;
   final _out = StreamController<BleMessage>.broadcast();
 
@@ -63,10 +73,13 @@ class SwitchableNodeLink extends NodeLink {
     change();
     _between = false;
     notifyListeners();
+    if (active == real) _early.forEach(_out.add);
+    _early.clear();
   }
 
   /// Bluetooth mode on or off. The board link keeps trying meanwhile, and
-  /// takes over again as soon as the board is back.
+  /// takes over again as soon as the board is back and has said who it is
+  /// (nothing can be sent through it before that).
   Future<void> setUsePhones(bool v) async {
     final p = phones;
     if (p == null || _useDemo || v == _usePhones) return;
@@ -76,7 +89,9 @@ class SwitchableNodeLink extends NodeLink {
   }
 
   void _onRealChanged() {
-    if (_usePhones && real.state == LinkState.connected) {
+    if (_usePhones &&
+        real.state == LinkState.connected &&
+        real.nodeInfo != null) {
       setUsePhones(false);
     } else {
       notifyListeners();

@@ -133,6 +133,7 @@ mixin _Receiving on _ChatServiceCore {
   }
 
   Future<void> _onDm(Frame f, int rssi, DateTime at) async {
+    final viaPhones = link.isPhones;
     final p = DmPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     // The same copy arriving twice (e.g. via two relays) is ACKed once;
@@ -141,9 +142,7 @@ mixin _Receiving on _ChatServiceCore {
     if (!_seenDmCopies.add(copy)) return;
     if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
     // Try the keys of every peer we know on the sending node.
-    for (final peer in store.peers.where(
-      (x) => link.addressOf(userId: x.userId, boardId: x.nodeId) == f.src,
-    )) {
+    for (final peer in store.peers.where((x) => _addressOf(x) == f.src)) {
       final plain = await cipher.open(
         'dm:${peer.userId}',
         p.ciphertext,
@@ -154,7 +153,11 @@ mixin _Receiving on _ChatServiceCore {
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
       if (peer.blocked) {
-        await _sendAck(peer, f); // hidden here; they can't tell
+        await _sendAck(
+          peer,
+          f,
+          viaPhones: viaPhones,
+        ); // hidden here; they can't tell
         return;
       }
       final conv = store.ensureDirect(peer);
@@ -184,7 +187,7 @@ mixin _Receiving on _ChatServiceCore {
         final already = _haveDm(conv, peer.userId, f.msgId);
         if (!already) _addIncoming(conv, f, inner, rssi, at);
       }
-      await _sendAck(peer, f);
+      await _sendAck(peer, f, viaPhones: viaPhones);
       return;
     }
   }
@@ -203,9 +206,14 @@ mixin _Receiving on _ChatServiceCore {
       conv.messages.any((m) => !m.outgoing && m.msgId == msgId);
 
   @override
-  Future<void> _sendAck(Peer peer, Frame dmFrame) async {
+  Future<void> _sendAck(
+    Peer peer,
+    Frame dmFrame, {
+    required bool viaPhones,
+  }) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
-    if (mac == null) return;
+    // Switched between LoRa and Bluetooth meanwhile: the sender isn't there.
+    if (mac == null || link.isPhones != viaPhones) return;
     final payload = DmAckPayload(
       toUser: peer.userId,
       ackedMsgId: dmFrame.msgId,

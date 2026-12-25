@@ -20,8 +20,11 @@ import 'package:lorachat/link/phone_mesh_link.dart';
 import 'package:lorachat/link/phone_transport.dart';
 import 'package:lorachat/link/switchable_node_link.dart';
 import 'package:lorachat/media/image_shrink.dart';
+import 'package:lorachat/protocol/ble_message.dart';
+import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/phone_message.dart';
 import 'package:lorachat/storage/secret_store.dart';
+import 'package:lorachat/ui/format.dart';
 
 import 'ble_node_link_test.dart' show FakeTransport;
 
@@ -42,6 +45,7 @@ class FakePhone implements PhoneTransport {
   final _events = StreamController<PhoneEvent>.broadcast();
   Timer? _scan;
   bool inRange = true;
+  bool stuckWrites = false;
   bool get up => _scan != null && inRange;
 
   @override
@@ -103,6 +107,7 @@ class FakePhone implements PhoneTransport {
 
   @override
   Future<void> write(String linkId, Uint8List data) async {
+    if (stuckWrites) return Completer<void>().future;
     await Future<void>.delayed(const Duration(milliseconds: 10));
     if (data.length > chunk) throw StateError('piece too long');
     final l = air.links.where(
@@ -284,7 +289,7 @@ void main() {
       final [ada, kofi] = linked(fake);
       ada.chat.sendText(ada.dm(kofi), 'over Bluetooth');
       fake.elapse(const Duration(seconds: 5));
-      expect(ada.store.peer(kofi.userId)!.nodeId, 0);
+      expect(ada.store.peer(kofi.userId)!.nodeId, noBoardId);
 
       ada.link.real.connect(
         const DiscoveredBoard(id: 'b', name: 'LoRaChat-1A2B', rssi: -50),
@@ -334,6 +339,118 @@ void main() {
           .then((e) => error = e);
       fake.flushMicrotasks();
       expect(error, contains('Bluetooth mode'));
+    });
+  });
+
+  const myBoard = DiscoveredBoard(id: 'b', name: 'LoRaChat-1A2B', rssi: -50);
+
+  test("a board that won't say who it is doesn't end Bluetooth mode", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      ada.board.noInfo = true;
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(seconds: 2));
+      expect(ada.link.real.state, LinkState.connected);
+      expect(ada.link.usingPhones, isTrue);
+      ada.chat.sendText(ada.dm(kofi), 'still here');
+      fake.elapse(const Duration(seconds: 5));
+      expect(ada.withApp(kofi).single.status, DeliveryStatus.delivered);
+
+      // What the board kept for us comes before its name, and isn't lost.
+      final got = <BleMessage>[];
+      ada.link.messages.listen(got.add);
+      final kept = Frame(
+        type: FrameType.ping,
+        ttl: 0,
+        src: 1,
+        dst: broadcastId,
+        msgId: 7,
+        payload: Uint8List(0),
+      ).encode();
+      ada.board
+        ..toPhone(BleStored(rssi: -90, ageS: 60, frame: kept))
+        ..noInfo = false;
+      fake.elapse(settle);
+      expect(ada.link.usingPhones, isFalse);
+      expect(got.whereType<BleStored>().single.frame, kept);
+    });
+  });
+
+  test('a receipt never crosses to the other network', () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      ada.board.noInfo = true;
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(seconds: 2));
+      // Bluetooth mode ends while the DM is being decrypted.
+      ada.link.messages.listen((m) {
+        if (m is BleRecv) ada.link.setUsePhones(false);
+      });
+      kofi.chat.sendText(kofi.dm(ada), 'hi');
+      fake.elapse(const Duration(seconds: 2));
+      expect(ada.withApp(kofi).single.text, 'hi');
+      final overLora = ada.board.writes.whereType<BleSend>();
+      expect(overLora.where((m) => m.type == FrameType.dmAck), isEmpty);
+    });
+  });
+
+  test('a picture waiting for its receipt is not sent to a phone', () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(seconds: 2));
+      ada.store.peer(kofi.userId)!.nodeId = 0x2E11;
+      ada.chat.sendImage(
+        ada.dm(kofi),
+        Thumbnail(bytes: Uint8List(10), width: 1, height: 1),
+      );
+      fake.elapse(const Duration(seconds: 1));
+      expect(ada.withApp(kofi).single.status, DeliveryStatus.transmitted);
+
+      final types = <int>[];
+      kofi.phones.messages.listen((m) {
+        if (m is BleRecv) types.add(Frame.decode(m.frame).type);
+      });
+      ada.board.drop();
+      ada.board.failConnect = true;
+      fake.elapse(const Duration(milliseconds: 100));
+      ada.link.setUsePhones(true);
+      fake.elapse(const Duration(minutes: 2));
+      expect(ada.phones.nearby, 1);
+      expect(types, isNot(contains(FrameType.imgOffer)));
+      expect(ada.withApp(kofi).single.status, DeliveryStatus.failed);
+    });
+  });
+
+  test("over LoRa, a DM waits until the person's board is known", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(seconds: 2));
+      expect(boardLabel(ada.store.peer(kofi.userId)!.nodeId), 'No board heard');
+
+      String? error;
+      ada.chat.sendText(ada.dm(kofi), 'hi').then((e) => error = e);
+      fake.elapse(const Duration(seconds: 1));
+      expect(error, contains('Kofi'));
+      expect(ada.withApp(kofi), isEmpty);
+
+      ada.store.peer(kofi.userId)!.nodeId = 0; // a real board's id
+      expect(boardLabel(0), 'Board 0000');
+      ada.chat.sendText(ada.dm(kofi), 'hi').then((e) => error = e);
+      fake.elapse(const Duration(seconds: 1));
+      expect(error, isNull);
+      expect(ada.board.writes.whereType<BleSend>().last.dst, 0);
+    });
+  });
+
+  test('turning it off works even if the goodbye gets stuck', () {
+    fakeAsync((fake) {
+      final [ada, _] = linked(fake);
+      ada.radio.stuckWrites = true;
+      ada.link.setUsePhones(false);
+      fake.elapse(const Duration(seconds: 5));
+      expect(ada.radio.up, isFalse);
     });
   });
 

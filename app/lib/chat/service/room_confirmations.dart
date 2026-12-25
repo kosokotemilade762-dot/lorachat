@@ -42,6 +42,7 @@ mixin _RoomConfirmations on _ChatServiceCore {
     if (_rng.nextDouble() * _directNeighbours() >= ChatService.roomAckTarget) {
       return;
     }
+    final viaPhones = link.isPhones;
     final spanMs =
         ChatService.roomAckMaxDelay.inMilliseconds -
         ChatService.roomAckMinDelay.inMilliseconds;
@@ -54,6 +55,7 @@ mixin _RoomConfirmations on _ChatServiceCore {
       if (link.state != LinkState.connected) return;
       final mac = await cipher.roomAckMac(conv.id, f.src, f.msgId);
       if (mac == null || conv.roomTag == null) return;
+      if (link.isPhones != viaPhones) return; // the sender isn't there
       await link.send(
         BleSend(
           type: FrameType.roomAck,

@@ -325,7 +325,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   Peer? keyChangeCandidate({
     required int userId,
     required String nickname,
-    required int nodeId,
+    required int? nodeId,
   }) {
     if (_peers.containsKey(userId)) return null;
     final name = nickname.toLowerCase();
