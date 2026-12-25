@@ -9,6 +9,7 @@
 #include <Arduino.h>
 
 #include "battery.h"
+#include "board_pins.h"
 #include "ble_phone.h"
 #if defined(LORACHAT_E220)
 #include "radio_e220.h"
@@ -162,6 +163,9 @@ void printHelp() {
       "  info            node id, firmware, ttl, radio config\n"
       "  stats           mesh counters\n"
       "  ble             phone connection, MTU, dropped notifications\n"
+      "  pair            let one more phone pair for 2 minutes (or hold BOOT for 3 s)\n"
+      "  forget          forget all paired phones; the next one to pair owns the board\n"
+      "  lock on|off     off = any phone nearby can use this board (saved)\n"
       "  peers           phones heard announcing (cached for the app)\n"
       "  send <text>     broadcast a DEBUG text message (all nodes print it)\n"
       "  ping [id]       ping all nodes in range, or one node (hex id, e.g. ping 1A2B)\n"
@@ -215,6 +219,9 @@ void printBle() {
                 phone.connected() ? "connected" : "not connected", phone.mtu(),
                 (unsigned long)phone.droppedTooBig(), (unsigned long)phone.droppedFull(),
                 (unsigned long)phone.droppedInbox());
+  Serial.printf("lock %s | paired phones %d | pairing %s | refused %lu\n",
+                phone.locked() ? "on" : "OFF", phone.pairedPhones(),
+                phone.pairingOpen(millis()) ? "open" : "closed", (unsigned long)phone.refused());
   const auto& in = node->inbox();
   Serial.printf("board inbox (kept while no phone): %u waiting | kept %lu, handed over %lu, "
                 "overflow %lu, expired %lu\n",
@@ -317,6 +324,30 @@ bool parseRate(const String& s, uint8_t& code) {
   return true;
 }
 
+void openPairing() {
+  phone.openPairing(millis());
+  Serial.println("[BLE]  one more phone can pair in the next 2 minutes");
+}
+
+// BOOT held for 3 s: whoever holds the board decides who may use it.
+void pollButton(uint32_t now) {
+  static uint32_t downAt = 0;
+  static bool down = false, done = false;
+  if (digitalRead(PIN_USER_BUTTON) == HIGH) {
+    down = done = false;
+  } else if (!down) {
+    down = true;
+    downAt = now;
+  } else if (!done && now - downAt >= 3000) {
+    done = true;
+    openPairing();
+  }
+#if !defined(LORACHAT_E220)
+  // Blinks while another phone can pair. (E220 boards use this pin for M1.)
+  digitalWrite(PIN_STATUS_LED, phone.pairingOpen(now) && (now / 250) % 2 == 0 ? HIGH : LOW);
+#endif
+}
+
 void handleLine(String line) {
   line.trim();
   if (line.length() == 0) return;
@@ -329,6 +360,15 @@ void handleLine(String line) {
     printStats();
   } else if (line == "ble") {
     printBle();
+  } else if (line == "pair") {
+    openPairing();
+  } else if (line == "forget") {
+    phone.forgetPhones();
+    Serial.println("forgot all phones; remove the board in each phone's Bluetooth settings too");
+  } else if (line == "lock on" || line == "lock off") {
+    phone.setLocked(line == "lock on");
+    Serial.println(line == "lock on" ? "only paired phones can use this board"
+                                     : "WARNING: any phone nearby can use this board");
   } else if (line == "peers") {
     printPeers();
   } else if (line.startsWith("send ")) {
@@ -429,6 +469,10 @@ void setup() {
   const uint32_t t = millis();
   while (!Serial && millis() - t < 3000) delay(10);  // give USB CDC time to attach
   nodeId = readNodeId();
+  pinMode(PIN_USER_BUTTON, INPUT_PULLUP);
+#if !defined(LORACHAT_E220)
+  pinMode(PIN_STATUS_LED, OUTPUT);
+#endif
 
   char id[5];
   mesh::formatNodeId(nodeId, id);
@@ -463,5 +507,6 @@ void loop() {
     case BlePhone::Event::Disconnected: Serial.println("[BLE]  phone disconnected"); break;
     default: break;
   }
+  pollButton(millis());
   pollConsole();
 }

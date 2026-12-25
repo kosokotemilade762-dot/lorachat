@@ -96,40 +96,68 @@ void MeshNode::remember(const DedupeKey& k, uint32_t nowMs) {
   slot->key = k;
   slot->atMs = nowMs;
   slot->used = true;
+  slot->acks = 0;
 }
 
 // ------------------------------------------------------------------ relay limits
 
+bool MeshNode::Bucket::take(uint8_t burst, uint32_t intervalMs, uint32_t nowMs) {
+  const uint32_t cap = static_cast<uint32_t>(burst) * intervalMs;
+  if (!init) {
+    init = true;
+    budgetMs = cap;
+    atMs = nowMs;
+  }
+  const uint32_t elapsed = nowMs - atMs;
+  atMs = nowMs;
+  budgetMs = (cap - budgetMs < elapsed) ? cap : budgetMs + elapsed;
+  if (budgetMs < intervalMs) return false;
+  budgetMs -= intervalMs;
+  return true;
+}
+
+// One relay for src: from its own budget, or the shared one while it's new to
+// us, and always from the total. Nothing is taken unless all of it is there.
 bool MeshNode::takeRelayToken(uint16_t src, uint32_t nowMs) {
-  const uint32_t cap = static_cast<uint32_t>(cfg_.relayBurst) * cfg_.relayIntervalMs;
+  if (!allRelays_.take(cfg_.relayTotalBurst, cfg_.relayTotalIntervalMs, nowMs)) return false;
   RelaySource* slot = nullptr;
   for (RelaySource& r : relaySources_) {
     if (r.used && r.src == src) {
+      if (r.bucket.take(cfg_.relayBurst, cfg_.relayIntervalMs, nowMs)) return true;
+      allRelays_.giveBack(cfg_.relayTotalIntervalMs);
+      return false;
+    }
+    // Room for a new one: a free slot, or the one idle longest.
+    if (slot == nullptr || (slot->used && (!r.used || nowMs - r.bucket.atMs >
+                                                          nowMs - slot->bucket.atMs))) {
       slot = &r;
-      break;
     }
   }
-  if (slot == nullptr) {
-    // A new source: take a free slot, or the one idle longest (it has had
-    // time to refill anyway).
-    for (RelaySource& r : relaySources_) {
-      if (!r.used) {
-        slot = &r;
-        break;
-      }
-      if (slot == nullptr || nowMs - r.atMs > nowMs - slot->atMs) slot = &r;
-    }
-    slot->used = true;
-    slot->src = src;
-    slot->budgetMs = cap;
-    slot->atMs = nowMs;
+  if (!newSources_.take(cfg_.newSourceBurst, cfg_.newSourceIntervalMs, nowMs)) {
+    allRelays_.giveBack(cfg_.relayTotalIntervalMs);
+    return false;
   }
-  const uint32_t elapsed = nowMs - slot->atMs;
-  slot->atMs = nowMs;
-  slot->budgetMs = (cap - slot->budgetMs < elapsed) ? cap : slot->budgetMs + elapsed;
-  if (slot->budgetMs < cfg_.relayIntervalMs) return false;
-  slot->budgetMs -= cfg_.relayIntervalMs;
+  slot->used = true;
+  slot->src = src;
+  slot->bucket = Bucket{};
+  slot->bucket.take(cfg_.relayBurst, cfg_.relayIntervalMs, nowMs);
   return true;
+}
+
+// The msg_id a DM_ACK confirms is readable (PROTOCOL.md §3.4), so we can tell
+// one for a DM that came by from one that somebody made up.
+bool MeshNode::isAckOfHeardDm(const Frame& f, uint32_t nowMs) {
+  if (f.type != static_cast<uint8_t>(FrameType::DmAck) || f.len != 16) return false;
+  const uint32_t acked = (static_cast<uint32_t>(f.payload[4]) << 24) |
+                         (static_cast<uint32_t>(f.payload[5]) << 16) |
+                         (static_cast<uint32_t>(f.payload[6]) << 8) | f.payload[7];
+  for (DedupeEntry& d : dedupe_) {
+    if (!d.used || nowMs - d.atMs >= cfg_.dedupeExpiryMs) continue;
+    if (d.key.src != f.dst || d.key.msgId != acked || d.acks >= cfg_.acksPerDm) continue;
+    d.acks++;
+    return true;
+  }
+  return false;
 }
 
 void MeshNode::noteSource(uint16_t src, uint32_t nowMs) {
@@ -537,10 +565,9 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
         return;
       }
       if (!imageAllowed(f.src, f.type, nowMs)) return;
-    } else if (f.type != static_cast<uint8_t>(FrameType::DmAck) &&
-               !takeRelayToken(f.src, nowMs)) {
-      // One source can't flood the mesh through us. ACKs are tiny and end a
-      // DM's retries, so they're always relayed.
+    } else if (!isAckOfHeardDm(f, nowMs) && !takeRelayToken(f.src, nowMs)) {
+      // Nobody can flood the mesh through us. The ACK of a DM is tiny and ends
+      // its retries, so that one always goes on.
       stats_.relayRateDrops++;
       return;
     }
@@ -578,10 +605,15 @@ void MeshNode::cachePeer(const uint8_t* data, size_t n, uint16_t src, int8_t rss
       if (static_cast<int32_t>(p.heardMs - slot->heardMs) < 0) slot = &p;
     }
   }
+  // A signed announce tells a phone more than a later short one from the same
+  // person (PROTOCOL.md §3.1): keep that, and note they are still around.
+  const bool shorter = slot->used && slot->src == src && n < slot->n && n > 43 &&
+                       std::memcmp(slot->bytes + 11, data + 11, 32) == 0;
   slot->used = true;
   slot->src = src;
   slot->rssi = rssi;
   slot->heardMs = nowMs;
+  if (shorter) return;
   slot->n = static_cast<uint8_t>(n);
   std::memcpy(slot->bytes, data, n);
 }

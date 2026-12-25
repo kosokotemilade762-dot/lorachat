@@ -481,3 +481,24 @@ TEST_CASE("sending still works after weeks of silence") {
   r.run(3000);
   CHECK(r.radio.sent.size() == 1);
 }
+
+TEST_CASE("the peer cache keeps a signed announce when a short one follows") {
+  Rig r;
+  Bytes key(32, 7);
+  Bytes full = key, brief = key;
+  full.resize(140, 1);
+  brief.push_back('A');
+  r.hear(frameBytes(kAnnounce, 0x0C0D, kBroadcastId, 1, 0, full));
+  r.now += 5000;
+  r.hear(frameBytes(kAnnounce, 0x0C0D, kBroadcastId, 2, 0, brief));
+  r.phoneCmd(BleKind::GetPeers);
+  auto peers = r.phone.of(BleKind::Peer);
+  REQUIRE(peers.size() == 1);
+  CHECK(peers[0].dataLen == full.size() + kFrameOverhead);
+  CHECK(peers[0].ageS == 0);
+  // Somebody else on that board: the newest counts.
+  brief[0] = 8;
+  r.hear(frameBytes(kAnnounce, 0x0C0D, kBroadcastId, 3, 0, brief));
+  r.phoneCmd(BleKind::GetPeers);
+  CHECK(r.phone.of(BleKind::Peer).back().dataLen == brief.size() + kFrameOverhead);
+}

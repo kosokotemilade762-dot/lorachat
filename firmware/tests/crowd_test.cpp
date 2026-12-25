@@ -78,6 +78,25 @@ struct Node {
   void meetOthers() { hear(frame(kAnnounce, 0x7777, 0xA0A0A0A0, 0)); }
 };
 
+// A DM_ACK payload (PROTOCOL.md §3.4) for the DM msgId.
+Bytes ackOf(uint32_t msgId) {
+  Bytes b(16, 0);
+  for (int i = 0; i < 4; i++) b[4 + i] = static_cast<uint8_t>(msgId >> (24 - 8 * i));
+  return b;
+}
+
+// Relays of 120 junk frames, one per second.
+uint32_t floodRelays(uint8_t type, bool newSourceEachTime) {
+  Node n;
+  n.meetOthers();
+  for (uint32_t i = 0; i < 120; i++) {
+    const uint16_t src = static_cast<uint16_t>(newSourceEachTime ? 0x2000 + i : 0x2222);
+    n.hear(frame(type, src, 1000 + i, 3, 0x3333, ackOf(i)));
+    n.run(1000);
+  }
+  return n.node.stats().relayed;
+}
+
 }  // namespace
 
 TEST_CASE("crowd defaults: TTL 3, cap 4, dedupe 256 / 10 min") {
@@ -142,7 +161,8 @@ TEST_CASE("relay rate per source: burst of 8, then 1 per 5 s; others and ACKs un
   CHECK(n.node.stats().relayRateDrops == 2);
   n.hear(frame(kRoom, 0x0E0F, 50));  // another source has its own bucket
   CHECK(n.node.stats().relayQueued == 9);
-  n.hear(frame(kAck, 0x0C0D, 60, 3, 0x0E0F));  // ACKs are never rate limited
+  n.hear(frame(kDm, 0x0E0F, 51, 0, 0x0C0D));  // a DM we heard (not relayed: TTL 0) ...
+  n.hear(frame(kAck, 0x0C0D, 60, 3, 0x0E0F, ackOf(51)));  // ... so its ACK isn't limited
   CHECK(n.node.stats().relayQueued == 10);
   n.now += 5000;
   n.hear(frame(kRoom, 0x0C0D, 11));
@@ -214,4 +234,40 @@ TEST_CASE("ROOM_ACK is sent with ACK priority (PROTOCOL.md §3.9)") {
   n.run(400);
   REQUIRE(n.radio.sent.size() >= 1);
   CHECK(decoded(n.radio.sent[0]).type == static_cast<uint8_t>(FrameType::RoomAck));
+}
+
+// DECISIONS #108: a made-up sender id must not get around the relay limits.
+TEST_CASE("a flood with a new sender id each time is limited") {
+  CHECK(floodRelays(kDm, false) <= 32);
+  CHECK(floodRelays(kDm, true) <= 46);
+}
+
+TEST_CASE("a flood of DM_ACKs for DMs nobody sent is limited") {
+  CHECK(floodRelays(kAck, false) <= 32);
+  CHECK(floodRelays(kAck, true) <= 46);
+}
+
+TEST_CASE("the ACK of a DM we heard is relayed, but only a few times") {
+  Node n;
+  n.radio.isReady = false;
+  n.meetOthers();
+  for (uint32_t id = 1; id <= 10; id++) n.hear(frame(kRoom, 0x0C0D, id));
+  const uint32_t before = n.node.stats().relayQueued;
+  n.hear(frame(kDm, 0x0E0F, 51, 0, 0x0C0D));
+  for (uint32_t id = 100; id < 110; id++) n.hear(frame(kAck, 0x0C0D, id, 3, 0x0E0F, ackOf(51)));
+  CHECK(n.node.stats().relayQueued == before + 4);
+}
+
+TEST_CASE("during a flood, someone already known is still relayed") {
+  Node n;
+  n.meetOthers();
+  n.hear(frame(kRoom, 0x0C0D, 1));
+  for (uint32_t i = 0; i < 100; i++) {
+    n.hear(frame(kDm, static_cast<uint16_t>(0x2000 + i), 1000 + i, 3, 0x3333));
+    n.run(1000);
+  }
+  const uint32_t before = n.node.stats().relayed;
+  n.hear(frame(kRoom, 0x0C0D, 2));
+  n.run(3000);
+  CHECK(n.node.stats().relayed == before + 1);
 }

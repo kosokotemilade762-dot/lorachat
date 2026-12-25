@@ -70,7 +70,15 @@ struct MeshConfig {
   // Crowd safety (PROTOCOL.md §6.4, DECISIONS #72).
   uint32_t dedupeExpiryMs = 600000;   // a (src, msg_id) is remembered for 10 min
   uint8_t relayBurst = 8;             // relays per source node: burst of 8 ...
-  uint32_t relayIntervalMs = 5000;    // ... then 1 per 5 s (12/min); DM_ACK exempt
+  uint32_t relayIntervalMs = 5000;    // ... then 1 per 5 s (12/min)
+  // The source id in a frame can be made up (DECISIONS #108). So sources we
+  // don't know yet share one budget, and all relays together have another.
+  uint8_t newSourceBurst = 16;
+  uint32_t newSourceIntervalMs = 4000;
+  uint8_t relayTotalBurst = 30;
+  uint32_t relayTotalIntervalMs = 1000;
+  // A DM_ACK for a DM we heard skips these limits, this often per DM copy.
+  uint8_t acksPerDm = 4;
   // Relay only when we've heard some node other than the frame's source within
   // this time: with two boards alone a relay can't help anyone (0 = always relay).
   uint32_t othersWindowMs = 1800000;
@@ -214,12 +222,19 @@ class MeshNode {
     DedupeKey key;
     uint32_t atMs;  // last heard
     bool used;
+    uint8_t acks;  // DM_ACKs relayed for it without a token
+  };
+  struct Bucket {  // tokens as milliseconds, like the origin guard
+    bool init = false;
+    uint32_t budgetMs = 0;
+    uint32_t atMs = 0;
+    bool take(uint8_t burst, uint32_t intervalMs, uint32_t nowMs);
+    void giveBack(uint32_t intervalMs) { budgetMs += intervalMs; }
   };
   struct RelaySource {  // per-source relay token bucket
     bool used = false;
     uint16_t src = 0;
-    uint32_t budgetMs = 0;
-    uint32_t atMs = 0;
+    Bucket bucket;
   };
   struct RecentSource {  // nodes heard lately (for othersWindowMs)
     bool used = false;
@@ -243,6 +258,7 @@ class MeshNode {
   bool seen(const DedupeKey& k, uint32_t nowMs);
   void remember(const DedupeKey& k, uint32_t nowMs);
   bool takeRelayToken(uint16_t src, uint32_t nowMs);
+  bool isAckOfHeardDm(const Frame& f, uint32_t nowMs);
   void noteSource(uint16_t src, uint32_t nowMs);
   bool othersAround(uint16_t exceptSrc, uint32_t nowMs) const;
   uint8_t textSuppressAfter(uint32_t nowMs) const;
@@ -275,6 +291,8 @@ class MeshNode {
 
   DedupeEntry dedupe_[kDedupeCap] = {};
   RelaySource relaySources_[kRelaySourceCap];
+  Bucket newSources_;
+  Bucket allRelays_;
   RecentSource recent_[kRecentCap];
 
   TxItem queue_[kQueueCap];
