@@ -495,6 +495,36 @@ void main() {
     });
   });
 
+  test('an SOS the board took during the switch still counts as LoRa', () {
+    fakeAsync((fake) {
+      final [ada, _] = linked(fake);
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(seconds: 2));
+      final loc = LocationService(
+        service: ada.chat,
+        store: ada.store,
+        positions: FakePositions(),
+        headings: NoHeadingSource(),
+        now: ada.link.now,
+      );
+      final slow = ada.board.slowWrites = Completer();
+      loc.startSos();
+      fake.elapse(const Duration(seconds: 1));
+      ada.board.drop();
+      ada.board.failConnect = true;
+      fake.elapse(const Duration(milliseconds: 100));
+      ada.link.setUsePhones(true);
+      fake.flushMicrotasks();
+      slow.complete();
+      fake.elapse(settle);
+      expect(overLora(ada, FrameType.roomMsg), hasLength(1));
+      loc.cancelSos();
+      fake.elapse(const Duration(minutes: 2));
+      expect(loc.safeWaiting(null), isTrue, reason: 'LoRa was not told');
+      loc.dispose();
+    });
+  });
+
   test('a room message is not repeated on the other network', () {
     fakeAsync((fake) {
       final [ada, _] = linked(fake);

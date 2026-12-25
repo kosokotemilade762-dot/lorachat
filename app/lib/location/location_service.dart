@@ -530,6 +530,8 @@ class LocationService extends ChangeNotifier {
     do {
       s._again = false;
       if (sosIn(s.groupId) != s) return;
+      // Noted before the send: the board may take it just as you switch.
+      final lora = !service.link.isPhones;
       final (id, error) = await service.sendSos(
         active: true,
         fix: fix,
@@ -543,7 +545,7 @@ class LocationService extends ChangeNotifier {
       s.bubbleId = id ?? s.bubbleId;
       if (error == null) {
         s.handedOver = true;
-        if (!service.link.isPhones) s.viaLora = true;
+        if (lora || !service.link.isPhones) s.viaLora = true;
       }
       if (sosIn(s.groupId) != s) return;
       if (error != null) {
