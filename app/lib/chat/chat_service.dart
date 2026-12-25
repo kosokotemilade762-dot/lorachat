@@ -55,7 +55,8 @@ class _Route {
 /// couldn't.
 enum SendStep { handed, sent, failed }
 
-typedef SendResult = void Function(SendStep step, {required bool phones});
+/// [phones]: over Bluetooth, and whose phones took it. Null: over LoRa.
+typedef SendResult = void Function(SendStep step, {Set<int>? phones});
 
 class _Pending {
   _Pending({
@@ -91,8 +92,11 @@ class _Pending {
   /// Told how the first try went.
   SendResult? onResult;
 
-  void report(bool sent) {
-    onResult?.call(sent ? SendStep.sent : SendStep.failed, phones: viaPhones);
+  void report(bool sent, {Set<int> took = const {}}) {
+    onResult?.call(
+      sent ? SendStep.sent : SendStep.failed,
+      phones: viaPhones ? took : null,
+    );
     onResult = null;
   }
 
@@ -626,7 +630,7 @@ abstract class _ChatServiceCore {
       p.txTimer?.cancel();
       p.txTimer = Timer(ChatService.txDoneTimeout, () => _lostTry(msgId, p));
       if (!await route.link.submit(send)) throw StateError('write failed');
-      p.onResult?.call(SendStep.handed, phones: route.phones);
+      p.onResult?.call(SendStep.handed, phones: route.phones ? const {} : null);
       // The board has it ("handed to board"); the store never moves a
       // message backwards, so a retry of one already on air stays on air.
       if (_pending[msgId] == p) {
@@ -710,7 +714,9 @@ abstract class _ChatServiceCore {
     final onResult = p.onResult;
     if (await _sendOnce(near, conv, peer, msgId, p.inner, p.ttl)) {
       p.copied = true;
-      onResult?.call(SendStep.sent, phones: true);
+      onResult?.call(SendStep.sent, phones: near.link.tookIt(msgId));
+      // It did go out, whatever LoRa says. A DM waits for its ACK.
+      if (!p.isDm) store.setStatus(p.bubbleId, DeliveryStatus.transmitted);
     }
   }
 
@@ -978,7 +984,10 @@ abstract class _ChatServiceCore {
       }
       p.report(false);
     } else {
-      p.report(true);
+      p.report(
+        true,
+        took: _route(phones: true)?.link.tookIt(t.msgId) ?? const {},
+      );
       store.setStatus(p.bubbleId, DeliveryStatus.transmitted);
     }
     if (p.isDm) {

@@ -219,16 +219,20 @@ mixin _Locations on _ChatServiceCore {
     if (phonesOnly) {
       final near = _route(phones: true);
       if (near == null) return (id, 'No phones nearby');
+      final frameId = randomId();
       final ok = await _sendOnce(
         near,
         conv!,
         null,
-        randomId(),
+        frameId,
         inner,
         ChatService.sosTtl,
       );
-      onResult?.call(ok ? SendStep.sent : SendStep.failed, phones: true);
-      return (id, null);
+      onResult?.call(
+        ok ? SendStep.sent : SendStep.failed,
+        phones: near.link.tookIt(frameId),
+      );
+      return (id, ok ? null : ChatService.notHandedToPhone);
     }
     if (bubbleId == null) {
       _latestFrame[id] = id;

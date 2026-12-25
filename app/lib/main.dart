@@ -211,9 +211,9 @@ Future<AppServices> createServices({
   settings.blocksBoardSwitch = () => location.blocksBoardSwitch;
   final offer = PhoneOffer(nodeLink);
   // Nothing may come between you and an SOS that's running.
-  offer.addListener(
-    () => notifier.offerPhones(offer.asking && !location.sosRunning),
-  );
+  void ask() => notifier.offerPhones(offer.asking && !location.sosRunning);
+  offer.addListener(ask);
+  location.addListener(ask);
 
   return AppServices(
     link: nodeLink,

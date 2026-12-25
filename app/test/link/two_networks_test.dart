@@ -15,6 +15,7 @@ import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
+import '../chat/location_test.dart' show fixAt, here;
 import 'phone_mesh_link_test.dart' show App, FakeAir;
 
 const _board = DiscoveredBoard(id: 'b', name: 'LoRaChat-1A2B', rssi: -50);
@@ -141,6 +142,21 @@ void main() {
       fake.elapse(const Duration(seconds: 2));
       expect(ada.withApp(kofi).single.text, 'just now');
       expect(kofi.withApp(ada).single.status, DeliveryStatus.delivered);
+    });
+  });
+
+  test('LoRa fails but a phone took it: a room message is not "failed"', () {
+    fakeAsync((fake) {
+      final (_, kofi) = adaDeadKofiAlive(fake);
+      kofi.board.stuckWrites = true;
+      kofi.chat.sendPin(_mesh, fixAt(here));
+      kofi.chat.sendText(_mesh, 'hi');
+      fake.elapse(const Duration(seconds: 20));
+      expect(
+        kofi.store.conversation(_mesh)!.messages.map((m) => m.status),
+        // The text is confirmed by the phone; a pin never is.
+        [DeliveryStatus.transmitted, DeliveryStatus.delivered],
+      );
     });
   });
 

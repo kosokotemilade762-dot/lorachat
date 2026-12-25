@@ -342,7 +342,7 @@ class LocationService extends ChangeNotifier {
   /// Keeps what depends on a running share or SOS in step with it.
   void _changed() {
     service.link.needPhones(
-      sosRunning || _cancels.isNotEmpty || _safeWaiting.isNotEmpty,
+      sosRunning || _owedToPhones.isNotEmpty,
     );
     if (sosRunning || _live != null) {
       _phoneTimer ??= Timer.periodic(phoneEvery, (_) => _phoneTick());
@@ -477,6 +477,7 @@ class LocationService extends ChangeNotifier {
     _cancels.remove(_roomOf(s))?.cancel();
     _safeWaiting.remove(_roomOf(s));
     _safeMissed.remove(_roomOf(s));
+    _owedToPhones.remove(_roomOf(s));
     if (s.groupId == null) {
       _sos = s;
     } else {
@@ -507,6 +508,7 @@ class LocationService extends ChangeNotifier {
       if (sosIn(s.groupId) != null) continue;
       _safeWaiting[_roomOf(s)] = null;
       s._cancelledAt = _now();
+      _owedToPhones.add(_roomOf(s));
       unawaited(_sendCancel(s));
       _changed();
     }
@@ -614,7 +616,6 @@ class LocationService extends ChangeNotifier {
       s._full = false;
       if (sosIn(s.groupId) != s) return;
       if (full) s._counted = false;
-      final near = _near;
       final (id, error) = await service.sendSos(
         active: true,
         fix: fix,
@@ -623,8 +624,8 @@ class LocationService extends ChangeNotifier {
         groupId: s.groupId,
         sosId: s.sosId,
         phonesOnly: !full,
-        onResult: (step, {required phones}) =>
-            _onSosResult(s, step, near: phones ? near : null, full: full),
+        onResult: (step, {phones}) =>
+            _onSosResult(s, step, phones: phones, full: full),
       );
       // Also when it was cancelled meanwhile: "I'm safe" needs the bubble.
       s.bubbleId = id ?? s.bubbleId;
@@ -636,18 +637,18 @@ class LocationService extends ChangeNotifier {
     } while (s._again);
   }
 
-  /// The board's own answer, or a phone that took it ([near]: who was there):
+  /// The board's own answer, or a phone that took it ([phones]: whose):
   /// only that counts as sent.
   void _onSosResult(
     SosState s,
     SendStep step, {
-    required Set<int>? near,
+    required Set<int>? phones,
     required bool full,
   }) {
     if (step != SendStep.failed) {
       s.handedOver = true;
-      near != null ? s._gotIt.addAll(near) : s.viaLora = true;
-      if (near == null && step == SendStep.sent) s.sentLora = true;
+      phones != null ? s._gotIt.addAll(phones) : s.viaLora = true;
+      if (phones == null && step == SendStep.sent) s.sentLora = true;
     }
     if (_disposed || sosIn(s.groupId) != s || step == SendStep.handed) return;
     if (!full && s.sent > 0) return;
@@ -657,7 +658,7 @@ class LocationService extends ChangeNotifier {
         .._counted = true
         ..lastError = null;
     } else {
-      s.lastError ??= near != null
+      s.lastError ??= phones != null
           ? 'The phone nearby did not get it'
           : 'Your board could not send it';
     }
@@ -676,6 +677,7 @@ class LocationService extends ChangeNotifier {
       _groupSos = null;
     }
     s._cancelledAt = _now();
+    _owedToPhones.add(_roomOf(s));
     // "I'm safe" is on its way from here on, not "nothing to send".
     if (s.handedOver) _safeWaiting[_roomOf(s)] = null;
     _changed();
@@ -686,6 +688,9 @@ class LocationService extends ChangeNotifier {
   /// "I'm safe" messages nobody can have heard yet, by room, with why the
   /// last try failed (null = on its way).
   final Map<String, String?> _safeWaiting = {};
+
+  /// Rooms with an "I'm safe" that phones may still have to hear.
+  final Set<String> _owedToPhones = {};
 
   /// Rooms where a phone got the SOS and never came back for "I'm safe".
   final Set<String> _safeMissed = {};
@@ -717,8 +722,7 @@ class LocationService extends ChangeNotifier {
   Future<void> _sendCancel(SosState s) async {
     final board = _up(phones: false);
     final phonesOnly = s._loraLeft <= 0;
-    final near = _near;
-    final due = near.any(
+    final due = _near.any(
       (u) => (s._gotItUnknown || s._gotIt.contains(u)) && !s._isTold(u),
     );
     // The first time also ends it on this phone.
@@ -735,19 +739,15 @@ class LocationService extends ChangeNotifier {
       groupId: s.groupId,
       sosId: s.sosId,
       phonesOnly: phonesOnly,
-      onResult: (step, {required phones}) {
+      onResult: (step, {phones}) {
         if (step == SendStep.handed) return;
         final sent = step == SendStep.sent;
-        if (sent && phones) {
-          // Who left or joined meanwhile may have missed it.
-          for (final u in near.intersection(_near)) {
-            s._told[u] = (s._told[u] ?? 0) + 1;
-          }
-        } else if (sent) {
-          s._loraLeft--;
+        for (final u in phones ?? const <int>{}) {
+          s._told[u] = (s._told[u] ?? 0) + 1;
         }
+        if (sent && phones == null) s._loraLeft--;
         // The board's answer is still to come.
-        if (phones && board && !phonesOnly) return;
+        if (phones != null && board && !phonesOnly) return;
         if (answer.isCompleted) return;
         answer.complete(sent ? null : 'Your board could not send it');
       },
@@ -771,11 +771,15 @@ class LocationService extends ChangeNotifier {
   /// Who still has to hear "I'm safe", and why they haven't yet.
   void _afterCancel(SosState s, String? problem) {
     if (sosIn(s.groupId) != null) return; // a new SOS replaced it
-    final late = _now().difference(s._cancelledAt) > _phonesWaitFor;
-    final lora = s.viaLora ? s._loraLeft : 0;
+    final waited = _now().difference(s._cancelledAt);
+    final late = waited > _phonesWaitFor;
+    // With no board to come back, LoRa can't be waited for forever.
+    final lora = s.viaLora && waited < allClearFor ? s._loraLeft : 0;
     final unheard = s._untold.any((u) => !s._told.containsKey(u));
     final key = _roomOf(s);
-    if (lora <= 0 && (late || s._untold.isEmpty && !s._gotItUnknown)) {
+    final phonesDone = late || s._untold.isEmpty && !s._gotItUnknown;
+    if (phonesDone) _owedToPhones.remove(key);
+    if (lora <= 0 && phonesDone) {
       if (unheard) _safeMissed.add(key);
       return _safeDone(s);
     }
@@ -800,6 +804,7 @@ class LocationService extends ChangeNotifier {
   }
 
   void _safeDone(SosState s) {
+    _owedToPhones.remove(_roomOf(s));
     _owe(s, false);
     _safeWaiting.remove(_roomOf(s));
     _changed();

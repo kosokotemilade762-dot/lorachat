@@ -966,4 +966,5 @@ first piece.
   ROOM_ACK from a phone does not: LoRa still has to reach the others.
 - Positions are not kept in order between networks. A receiver ignores a live or SOS update whose
   `sent_at` is up to 10 minutes older than the last one it applied from that person. An "I'm safe"
-  always counts, and so does a new private SOS (another `sos_id`) once the last one is over.
+  counts unless it was sent before the running SOS began, and so does a new private SOS (another
+  `sos_id`) once the last one is over.

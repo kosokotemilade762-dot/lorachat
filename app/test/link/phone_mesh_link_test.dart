@@ -51,6 +51,7 @@ class FakePhone implements PhoneTransport {
   bool inRange = true;
   Completer<void>? stuck;
   bool failWrites = false;
+  final deaf = <String>{}; // phones whose writes fail
   bool get up => _scan != null && inRange;
 
   @override
@@ -113,7 +114,7 @@ class FakePhone implements PhoneTransport {
   @override
   Future<void> write(String linkId, Uint8List data) async {
     if (stuck != null) await stuck!.future;
-    if (failWrites) throw StateError('write failed');
+    if (failWrites || deaf.any((d) => linkId.endsWith(':$d'))) throw StateError('write failed');
     await Future<void>.delayed(const Duration(milliseconds: 10));
     if (data.length > chunk) throw StateError('piece too long');
     final l = air.links.where(

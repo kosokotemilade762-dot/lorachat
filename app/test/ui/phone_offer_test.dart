@@ -230,6 +230,12 @@ void main() {
     final alert = app.sink.alerts.values.single;
     expect(alert.title, _asks);
     expect(alert.canReply, isFalse);
+    unawaited(app.services.location.startSos());
+    await tester.pump();
+    expect(app.sink.alerts, isEmpty, reason: 'not during an SOS');
+    unawaited(app.services.location.cancelSos());
+    await tester.pump();
+    expect(app.sink.alerts, hasLength(1));
     app.services.phoneOffer.use();
     await tester.pump();
     expect(app.sink.alerts, isEmpty);

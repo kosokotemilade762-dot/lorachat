@@ -308,6 +308,49 @@ void main() {
     });
   });
 
+  test("I'm safe is tried again for a phone that missed it", () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake, 3);
+      kofi.link.setUsePhones(true);
+      mia.link.setUsePhones(true);
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(settle);
+      expect(kofi.store.activeSos, hasLength(1));
+      ada.radio.deaf.add('Kofi');
+      loc.cancelSos();
+      fake.elapse(const Duration(minutes: 1));
+      expect(mia.store.activeSos, isEmpty);
+      expect(kofi.store.activeSos, hasLength(1));
+      expect(loc.safeWaiting(null), isTrue);
+      ada.radio.deaf.clear();
+      fake.elapse(settle);
+      expect(kofi.store.activeSos, isEmpty);
+      loc.dispose();
+    });
+  });
+
+  test('restored with no board ever: it stops listening and trying', () {
+    fakeAsync((fake) {
+      final [ada, kofi] = people(fake, 2);
+      kofi.link.setUsePhones(true);
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(settle);
+      kofi.radio.walkAway();
+      loc.cancelSos();
+      fake.elapse(settle);
+      loc.dispose();
+      final (again, _) = location(ada);
+      again.resumeSos();
+      fake.elapse(const Duration(minutes: 31));
+      expect(ada.radio.up, isFalse);
+      fake.elapse(const Duration(hours: 12));
+      expect(again.blocksBoardSwitch, isNull);
+      again.dispose();
+    });
+  });
+
   test("after a restart, I'm safe still reaches a phone that comes back", () {
     fakeAsync((fake) {
       final [ada, kofi] = people(fake, 2);
@@ -401,6 +444,8 @@ void main() {
       expect(ada.store.activeSos, isEmpty, reason: 'no second alarm');
       hear(60);
       expect(ada.store.activeSos, hasLength(1), reason: 'a new one');
+      hear(50, ended: true); // of the one before, slow over LoRa
+      expect(ada.store.activeSos, hasLength(1));
     });
   });
 }
