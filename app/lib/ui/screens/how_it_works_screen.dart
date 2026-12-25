@@ -167,6 +167,8 @@ class HowItWorksScreen extends StatelessWidget {
             'also in muted chats. Android 14 and newer may ask you to allow '
             'that in Settings → Notifications. An iPhone can\'t be covered '
             'while it is locked: it gets repeated notifications instead.',
+        'If an SOS says "not confirmed", LoRaChat can\'t prove who sent it. '
+            'Take it seriously, but it may not be the person it names.',
         'The map works offline for areas you save with the download button. '
             'That download is the only time LoRaChat uses the internet.',
       ],

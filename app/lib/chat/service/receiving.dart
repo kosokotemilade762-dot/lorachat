@@ -18,6 +18,12 @@ mixin _Receiving on _ChatServiceCore {
     } on FrameFormatException {
       return;
     }
+    // What follows an announce may need the key it brings.
+    while (f.type != FrameType.announce && _proving != null) {
+      final checking = _proving;
+      await checking;
+      if (identical(checking, _proving)) _proving = null;
+    }
     final stored = !isPeerReplay && ageS > 0;
     final at = link.now().subtract(Duration(seconds: ageS));
     if (!isPeerReplay && !stored && f.ttl >= ttl) {
@@ -119,13 +125,23 @@ mixin _Receiving on _ChatServiceCore {
         }
         return;
       }
-      if (inner.ext != null) {
-        _onExt(conv, f, inner, rssi, at);
+      if (inner.sos != null || inner.ext is GroupSosBody) {
+        await _onSos(conv, f, inner, rssi, at);
         return;
       }
-      if (inner.location != null || inner.sos != null) {
-        // SOS only counts in #mesh, where everyone can read it.
-        if (inner.sos != null && conv.id != ChatService.meshRoomId) return;
+      final otherBoard = _fromOtherBoard(f, inner.sender, viaPhones: viaPhones);
+      // Things that quietly change what you see: only from their own board.
+      if (otherBoard &&
+          (inner.location != null ||
+              inner.isReaction ||
+              inner.ext != null && inner.ext is! PollBody)) {
+        return;
+      }
+      if (inner.ext != null) {
+        _onExt(conv, f, inner, rssi, at, otherBoard: otherBoard);
+        return;
+      }
+      if (inner.location != null) {
         // A pin another board already delivered, or one you deleted. Live
         // shares and SOS update their own bubble.
         if (inner.location?.mode == LocationMode.pin &&
@@ -150,7 +166,9 @@ mixin _Receiving on _ChatServiceCore {
         // our first ACK may have been lost (PROTOCOL.md §5.11). One you
         // deleted stays deleted.
         final already = _haveRoom(conv, inner.sender, f.msgId);
-        if (!already) _addIncoming(conv, f, inner, rssi, at);
+        if (!already) {
+          _addIncoming(conv, f, inner, rssi, at, otherBoard: otherBoard);
+        }
         // Stored: stale by now, no ACK.
         if (!stored) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
       }
@@ -172,9 +190,7 @@ mixin _Receiving on _ChatServiceCore {
     if (!_seenDmCopies.add(copy)) return;
     if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
     // Try the keys of every peer we know on the sending node.
-    for (final peer in store.peers.where(
-      (x) => (viaPhones ? phoneIdOf(x.userId) : x.nodeId) == f.src,
-    )) {
+    for (final peer in _maybeFrom(f, viaPhones: viaPhones)) {
       final plain = await cipher.open(
         'dm:${peer.userId}',
         p.ciphertext,
@@ -184,6 +200,7 @@ mixin _Receiving on _ChatServiceCore {
       if (plain == null) continue;
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
+      if (!viaPhones) _provedBoard(peer, f.src, inner.sentAt);
       if (peer.blocked) {
         await _sendAck(
           peer,
@@ -222,6 +239,95 @@ mixin _Receiving on _ChatServiceCore {
       await _sendAck(peer, f, viaPhones: viaPhones);
       return;
     }
+  }
+
+  /// Whose DM this could be: first those on the sending board, then everyone
+  /// else, because they may have changed boards (or somebody claimed so).
+  @override
+  List<Peer> _maybeFrom(Frame f, {required bool viaPhones}) {
+    bool here(Peer x) =>
+        (viaPhones ? phoneIdOf(x.userId) : x.nodeId) == f.src;
+    final all = store.peers;
+    final others = all.where((x) => !here(x));
+    // Each one costs a key calculation, so not every stranger.
+    final strangers = others.where((x) => !store.isContact(x)).toList()
+      ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
+    return [
+      ...all.where(here),
+      ...others.where(store.isContact),
+      ...strangers.take(32),
+    ];
+  }
+
+  /// A DM only they could have written came from board [src]: that's theirs.
+  void _provedBoard(Peer peer, int src, int sentAt) {
+    if (peer.nodeId == src || sentAt <= peer.provenAt) return;
+    peer
+      ..nodeId = src
+      ..provenAt = sentAt;
+    store.savePeer(peer);
+  }
+
+  /// A room message that names someone whose board we know for sure, from
+  /// another board. Boards put their own id on what they send.
+  bool _fromOtherBoard(Frame f, int sender, {required bool viaPhones}) {
+    final p = store.peer(sender);
+    if (p == null || p.signKey == null) return false;
+    if (viaPhones) return f.src != phoneIdOf(sender);
+    return p.nodeId != noBoardId && p.nodeId != f.src;
+  }
+
+  /// An SOS whose signer we don't know yet, by sender: their ANNOUNCE may
+  /// still come.
+  final Map<int, (Conversation, Frame, InnerPlaintext, int, DateTime)>
+  _unproven = {};
+
+  @override
+  Future<void> _proveSos(int userId) async {
+    final u = _unproven.remove(userId);
+    if (u == null) return;
+    final (conv, f, inner, rssi, at) = u;
+    if (!identical(store.conversation(conv.id), conv)) return;
+    await _onSos(conv, f, inner, rssi, at);
+  }
+
+  Future<void> _onSos(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    int rssi,
+    DateTime at,
+  ) async {
+    // A public SOS only counts in #mesh, where everyone can read it; a
+    // private one only in a group.
+    if ((inner.sos != null) != (conv.id == ChatService.meshRoomId)) return;
+    final proof = await _proofOf(conv, inner);
+    if (proof == SosProof.unknown) {
+      _unproven
+        ..remove(inner.sender)
+        ..[inner.sender] = (conv, f, inner, rssi, at);
+      if (_unproven.length > 32) _unproven.remove(_unproven.keys.first);
+    }
+    final m = inner.sos != null
+        ? _incomingLocation(f, inner, rssi, at)
+        : _incomingGroupSos(f, inner, rssi, at);
+    m.location!.proof = proof;
+    store.applyIncomingLocation(conv.id, m);
+  }
+
+  Future<SosProof> _proofOf(Conversation conv, InnerPlaintext inner) async {
+    final signed = inner.signed;
+    final roomKey = keys.room(conv.title);
+    if (signed == null || roomKey == null) return SosProof.none;
+    final signKey = store.peer(inner.sender)?.signKey;
+    if (signKey == null) return SosProof.unknown;
+    final part = InnerPlaintext.signedPart(
+      MeshCrypto.sha256(roomKey),
+      signed.plain,
+    );
+    return await MeshCrypto.verify(signKey, part, signed.signature)
+        ? SosProof.confirmed
+        : SosProof.none;
   }
 
   /// This room message is already here, or you deleted it.
@@ -284,10 +390,18 @@ mixin _Receiving on _ChatServiceCore {
     Frame f,
     InnerPlaintext inner,
     int rssi,
-    DateTime at,
-  ) {
+    DateTime at, {
+    bool otherBoard = false,
+  }) {
     final mesh = conv.id == ChatService.meshRoomId;
-    final m = _incoming(f, inner, rssi, at, mesh: mesh);
+    final m = _incoming(
+      f,
+      inner,
+      rssi,
+      at,
+      mesh: mesh,
+      otherBoard: otherBoard,
+    );
     store.addMessage(conv.id, m);
     if (m.timer != DisappearTimer.off) _watchExpiry();
   }
@@ -299,6 +413,7 @@ mixin _Receiving on _ChatServiceCore {
     int rssi,
     DateTime at, {
     bool mesh = false,
+    bool otherBoard = false,
   }) {
     final effect = MessageEffect.of(inner.effect);
     final peer = store.peer(inner.sender);
@@ -319,6 +434,7 @@ mixin _Receiving on _ChatServiceCore {
       // #mesh is public: no full-screen effects or timers from strangers.
       effect: mesh && effect.fullScreen ? MessageEffect.none : effect,
       timer: mesh ? DisappearTimer.off : DisappearTimer.of(inner.timer),
+      otherBoard: otherBoard,
     );
   }
 }

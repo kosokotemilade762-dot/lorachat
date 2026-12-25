@@ -213,8 +213,9 @@ mixin _PollsAndPins on _ChatServiceCore {
     Frame f,
     InnerPlaintext inner,
     int rssi,
-    DateTime at,
-  ) {
+    DateTime at, {
+    bool otherBoard = false,
+  }) {
     final ext = inner.ext!;
     final isRoom = conv.kind == ConversationKind.room;
     if (conv.id == ChatService.meshRoomId) {
@@ -266,6 +267,7 @@ mixin _PollsAndPins on _ChatServiceCore {
             sentAt: base.sentAt,
             poll: PollState(question: ext.question, choices: ext.choices),
             timer: conv.timer,
+            otherBoard: otherBoard,
           ),
         );
         if (conv.timer != DisappearTimer.off) _watchExpiry();
@@ -276,35 +278,6 @@ mixin _PollsAndPins on _ChatServiceCore {
         }
       case VoteBody() || PollCloseBody() when isRoom:
         _onPollUpdate(conv.id, inner.sender, inner.sentAt, ext);
-      case GroupSosBody() when isRoom:
-        final loc = SharedLocation(
-          kind: LocationKind.sos,
-          updatedAt: at,
-          point: ext.sos.hasPosition
-              ? GeoPoint.fromE7(ext.sos.latE7!, ext.sos.lonE7!)
-              : null,
-          accuracyM: ext.sos.accuracy,
-          rssi: rssi,
-          ended: !ext.sos.active,
-          note: SosType.tag(SosType.of(ext.type), ext.note),
-          sosId: ext.sosId,
-        );
-        final base = _incoming(f, inner, rssi, at);
-        store.applyIncomingLocation(
-          conv.id,
-          ChatMessage(
-            msgId: f.msgId,
-            text: SharedLocation.previewText(LocationKind.sos),
-            outgoing: false,
-            at: at,
-            senderUserId: inner.sender,
-            senderName: base.senderName,
-            status: DeliveryStatus.delivered,
-            rssi: rssi,
-            sentAt: base.sentAt,
-            location: loc,
-          ),
-        );
       case SosSeenBody() when isRoom:
         if (ext.toUser == store.me.userId) {
           store.addSosSeen(conv.id, ext.sosId, inner.sender);

@@ -91,6 +91,39 @@ def announce(pubkey: bytes, nickname: str) -> bytes:
     return pubkey + nick
 
 
+def ed25519_seed(x_priv: bytes) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    return HKDF(hashes.SHA256(), 32, salt=b"lorachat-sign-v1", info=b"").derive(x_priv)
+
+
+def ed25519_pub(seed: bytes) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    return Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes(
+        Encoding.Raw, PublicFormat.Raw)
+
+
+def ed25519_sign(seed: bytes, message: bytes) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    return Ed25519PrivateKey.from_private_bytes(seed).sign(message)
+
+
+def signed_announce(x_pub: bytes, seed: bytes, at: int, node: int, nickname: str) -> bytes:
+    """PROTOCOL.md §3.1, signed form."""
+    nick, ed = nickname.encode("utf-8"), ed25519_pub(seed)
+    assert 1 <= len(nick) <= 16
+    tail = at.to_bytes(4, "big") + node.to_bytes(2, "big")
+    sig = ed25519_sign(seed, b"lorachat-announce-v1" + x_pub + ed + tail + nick)
+    return x_pub + ed + tail + sig + nick
+
+
+def signed_inner(seed: bytes, room_key_: bytes, plain: bytes) -> bytes:
+    """PROTOCOL.md §3.6.4: an inner plaintext with its signature put in."""
+    sig = ed25519_sign(seed, b"lorachat-sos-v1" + hashlib.sha256(room_key_).digest() + plain)
+    return plain[:8] + bytes([0xFE]) + sig + plain[8:]
+
+
 def room_msg(room_tag: int, nonce: bytes, ct: bytes) -> bytes:
     assert len(nonce) == 12 and len(ct) >= 16
     return room_tag.to_bytes(2, "big") + nonce + ct
@@ -503,6 +536,14 @@ def payload_vectors():
         {"name": "img inner height 0", "frame_type": "IMG_INNER",
          "hex": inner_with(h=(31, b"\x00")).hex()},
         {"name": "announce no nickname", "frame_type": "ANNOUNCE", "hex": PUBKEY_A.hex()},
+        {"name": "announce signed, no nickname", "frame_type": "ANNOUNCE",
+         "hex": (PUBKEY_A + det_bytes("signed-announce", 102)).hex()},
+        {"name": "announce signed, nickname 17 bytes", "frame_type": "ANNOUNCE",
+         "hex": (PUBKEY_A + det_bytes("signed-announce", 102) + b"a" * 17).hex()},
+        {"name": "inner signed, no body", "frame_type": "INNER",
+         "hex": (inner(uid_a, 1762560000, "") + b"\xfe" + det_bytes("sig", 64)).hex()},
+        {"name": "inner signed twice", "frame_type": "INNER",
+         "hex": (inner(uid_a, 1762560000, "") + (b"\xfe" + det_bytes("sig", 64)) * 2 + b"hi").hex()},
         {"name": "announce nickname 17 bytes", "frame_type": "ANNOUNCE",
          "hex": (PUBKEY_A + b"a" * 17).hex()},
         {"name": "announce bad utf8", "frame_type": "ANNOUNCE", "hex": (PUBKEY_A + b"\xff\xfe").hex()},
@@ -880,6 +921,27 @@ def image_vectors(k_ab, uid_a, uid_b):
             "chunk_frames": chunks, "requests": reqs}
 
 
+def signature_vectors(x_priv: bytes, x_pub: bytes, uid: int, crew: bytes):
+    """Alice's signing key, a signed ANNOUNCE and both kinds of signed SOS (§5.13)."""
+    seed = ed25519_seed(x_priv)
+    mesh = room_key("#mesh", "")
+    lat, lon = e7(51.5074), e7(-0.1278)
+    ann = signed_announce(x_pub, seed, 1762560000, 0x2E11, "alice")
+    # The longest note that fits, in the largest body: exactly one 200-byte frame.
+    sos = inner_sos(uid, 1762560060, lat, lon, 12, 1, "[Medical] by gate C")
+    group = inner_ext(uid, 1762560120, 8,
+                      group_sos_body(0x01020304, lat, lon, 12, 1, 1, "n" * 67))
+    assert 13 + 2 + 12 + len(signed_inner(seed, crew, group)) + 16 == 200
+    return {
+        "private_hex": x_priv.hex(), "seed_hex": seed.hex(), "sign_key_hex": ed25519_pub(seed).hex(),
+        "announce": {"hex": ann.hex(), "public_key_hex": x_pub.hex(), "at": 1762560000,
+                     "node": 0x2E11, "nickname": "alice"},
+        "sos": [{"name": n, "room_key_hex": k.hex(), "plain_hex": p.hex(),
+                 "inner_hex": signed_inner(seed, k, p).hex()}
+                for n, k, p in [("public", mesh, sos), ("group", crew, group)]],
+    }
+
+
 def crypto_vectors():
     rooms = []
     for raw_name, password in [("#mesh", ""), ("Crew", "backstage"),
@@ -935,6 +997,7 @@ def crypto_vectors():
                                         room_ack(room_tag(crew), 0x2E11, 0x0A0B0C0D,
                                                  room_ack_mac(crew, 0x2E11, 0x0A0B0C0D))).hex()},
         "image": image_vectors(k_ab, uid_a, uid_b),
+        "signatures": signature_vectors(alice_priv, alice_pub, uid_a, crew),
     }
 
 

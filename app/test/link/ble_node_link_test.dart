@@ -416,11 +416,39 @@ void main() {
       expect(link.state, LinkState.connected);
       fake.elapse(const Duration(seconds: 15));
       expect(t.writes.whereType<BleGetInfo>(), hasLength(2));
+      // New to us, so it waits: the phone may be asking to pair.
+      fake.elapse(const Duration(seconds: 45));
+      expect(t.connects, 1);
       t.noInfo = false;
-      fake.elapse(const Duration(seconds: 10));
+      fake.elapse(const Duration(seconds: 20));
       expect(link.state, LinkState.connected);
       expect(link.nodeInfo, isNotNull);
       expect(t.connects, 2);
+      // One that did answer before is given up on sooner.
+      t.noInfo = true;
+      t.conn!.add(BleConnState.disconnected);
+      fake.elapse(const Duration(seconds: 30));
+      expect(t.connects, 4);
+    });
+  });
+
+  test('a board that only takes other phones: says so, and keeps trying', () {
+    fakeAsync((fake) {
+      fresh();
+      t.noInfo = true;
+      scanAndConnect(fake);
+      expect(link.state, LinkState.connected);
+      t.conn!.add(BleConnState.disconnected);
+      fake.elapse(const Duration(seconds: 2));
+      expect(link.problem, isNull, reason: 'once can be a bad signal');
+      t.conn!.add(BleConnState.disconnected);
+      fake.flushMicrotasks();
+      expect(link.problem, BleProblem.notPaired);
+      expect(link.state, LinkState.reconnecting);
+      t.noInfo = false; // the button was held, and the phone paired
+      fake.elapse(const Duration(seconds: 5));
+      expect(link.nodeInfo, isNotNull);
+      expect(link.problem, isNull);
     });
   });
 

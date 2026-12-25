@@ -57,6 +57,67 @@ void main() {
     }
   });
 
+  group('signatures (§5.13)', () {
+    final s = c.obj('signatures');
+    final seed = unhex(s.at('seed_hex'));
+    final signKey = unhex(s.at('sign_key_hex'));
+
+    test('the signing key comes from the private key', () async {
+      expect(
+        hex(await MeshCrypto.signSeed(unhex(s.at('private_hex')))),
+        s['seed_hex'],
+      );
+      expect(hex(await MeshCrypto.signKeyOf(seed)), s['sign_key_hex']);
+    });
+
+    test('signed announce', () async {
+      final v = s.obj('announce');
+      final a = AnnouncePayload.decode(unhex(v.at('hex')));
+      final p = a.proof!;
+      expect(
+        [hex(a.publicKey), a.nickname, p.at, p.node, hex(p.signKey)],
+        [v['public_key_hex'], v['nickname'], v['at'], v['node'], hex(signKey)],
+      );
+      final part = AnnouncePayload.signedPart(
+        publicKey: a.publicKey,
+        signKey: p.signKey,
+        at: p.at,
+        node: p.node,
+        nickname: a.nickname,
+      );
+      expect(await MeshCrypto.sign(seed, part), p.signature);
+      expect(await MeshCrypto.verify(signKey, part, p.signature), isTrue);
+      part[part.length - 1] ^= 1; // another nickname
+      expect(await MeshCrypto.verify(signKey, part, p.signature), isFalse);
+      expect(hex(a.encode()), v['hex']);
+    });
+
+    for (final v in s.objs('sos')) {
+      test('signed ${v['name']} SOS', () async {
+        final plain = unhex(v.at('plain_hex'));
+        final hash = MeshCrypto.sha256(unhex(v.at('room_key_hex')));
+        final i = InnerPlaintext.decode(unhex(v.at('inner_hex')));
+        expect(i.signed!.plain, plain);
+        final part = InnerPlaintext.signedPart(hash, plain);
+        expect(await MeshCrypto.sign(seed, part), i.signed!.signature);
+        expect(
+          await MeshCrypto.verify(signKey, part, i.signed!.signature),
+          isTrue,
+        );
+        // The same SOS shown in another room.
+        final other = InnerPlaintext.signedPart(MeshCrypto.sha256(hash), plain);
+        expect(
+          await MeshCrypto.verify(signKey, other, i.signed!.signature),
+          isFalse,
+        );
+        expect(
+          hex(InnerPlaintext.withSignature(i.encode(), i.signed!.signature)),
+          v['inner_hex'],
+        );
+      });
+    }
+  });
+
   test('DM shared secret and key are the same from both sides', () async {
     final a = ids['alice']!, b = ids['bob']!;
     final shared = await MeshCrypto.x25519Shared(

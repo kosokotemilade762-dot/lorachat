@@ -17,8 +17,36 @@ mixin _StoredLocations on _ChatStoreCore {
     return null;
   }
 
-  /// Further back than this, their clock was changed: take it as new.
-  static const _maxBehind = Duration(minutes: 10);
+  /// Whether something sent at [sent] (their clock) and heard at [heard] is
+  /// news, and remembers it. An older one than the last is late, or was
+  /// recorded and sent again. Unless the last one came from the future: then
+  /// their clock was wrong and may have been put right, so an end counts, and
+  /// so does an update from about now.
+  bool _isNews(
+    String key,
+    DateTime? sent,
+    DateTime heard, {
+    required bool end,
+  }) {
+    final last = _sentMarks[key];
+    if (sent == null) return last == null;
+    final at = sent.millisecondsSinceEpoch ~/ 1000;
+    if (at == last) return true;
+    if (last != null && at < last) {
+      final now = heard.millisecondsSinceEpoch ~/ 1000;
+      if (last <= now) return false;
+      if (end) return true;
+      if (at > now + 5) return false;
+    }
+    _sentMarks.remove(key); // the newest go last
+    _sentMarks[key] = at;
+    if (_sentMarks.length > _ChatStoreCore._maxSentMarks) {
+      _sentMarks.remove(_sentMarks.keys.first);
+    }
+    final v = _sentMarks.entries.map((e) => '${e.key}=${e.value}').join('\n');
+    _persist(() => repo.setSetting(_ChatStoreCore._kSentMarks, v));
+    return true;
+  }
 
   /// An incoming location or SOS (PROTOCOL.md §3.6.2). Pins add a bubble.
   /// Live updates and SOS repeats update the sender's running bubble in place;
@@ -30,27 +58,49 @@ mixin _StoredLocations on _ChatStoreCore {
       addMessage(conversationId, m);
       return;
     }
+    final sure = loc.proof == SosProof.confirmed;
     final running = _latestLocation(conversationId, m.senderUserId, loc.kind);
-    // LoRa can be slower than Bluetooth: an older update must not move the pin
-    // back, or start an SOS again that is over.
-    final behind = switch ((running?.location?.sentAt, m.sentAt)) {
-      (final last?, final sent?) => last.difference(sent),
-      _ => Duration.zero,
-    };
+    if (loc.kind == LocationKind.sos &&
+        running != null &&
+        !running.location!.ended &&
+        running.location!.proof == SosProof.confirmed &&
+        !sure) {
+      return; // can't change an SOS we know is really theirs
+    }
+    // Confirmed ones count apart, so a forged date can't shut out real ones.
+    final key =
+        '$conversationId|${m.senderUserId}|${loc.kind.name}${sure ? '+' : ''}';
+    if (!_isNews(key, m.sentAt, m.at, end: loc.ended)) return;
+    if (loc.kind == LocationKind.sos &&
+        running != null &&
+        !running.location!.ended) {
+      final r = running.location!;
+      if (loc.ended && !sure && r.proof == SosProof.unknown) {
+        // Their SOS was signed, so "I'm safe" has to be provably theirs.
+        r.safeClaimed = true;
+        _persist(() => repo.upsertMessage(conversationId, running));
+        notifyListeners();
+        return;
+      }
+      if (sure &&
+          !loc.ended &&
+          r.proof != SosProof.confirmed &&
+          isSosAcknowledged(running.msgId)) {
+        // You put away one that could have been anybody's. This is really
+        // them, so it alarms again.
+        r.ended = true;
+        _persist(() => repo.upsertMessage(conversationId, running));
+      }
+    }
     final id = loc.sosId;
-    final late = behind > Duration.zero && behind < _maxBehind;
-    // Their clock may have been set back instead. So a cancel always counts
-    // (a wrong one is put right by the next repeat), and so does a new
-    // private SOS once the last one is over.
-    final before = running?.location;
-    final otherSos = id != null && before?.sosId != id;
-    if (late && !loc.ended && !(otherSos && before!.ended)) return;
-    loc.sentAt = late && !otherSos ? before!.sentAt : m.sentAt;
     if (id != null && loc.ended && running?.location!.sosId != id) {
       return; // a late cancel of an older SOS: the running one stays on
     }
     if (id != null && running?.location!.sosId == id) {
-      if (running!.location!.ended) return; // a late copy of one that's over
+      // A late copy of one that's over.
+      if (running!.location!.ended && running.location!.proof == loc.proof) {
+        return;
+      }
     } else if (id != null && running != null && !running.location!.ended) {
       // Its cancel never arrived; this is a new private SOS.
       running.location!.ended = true;
@@ -72,7 +122,8 @@ mixin _StoredLocations on _ChatStoreCore {
               ? loc.untilStopped
               : r.untilStopped
           ..updatedAt = loc.updatedAt
-          ..sentAt = loc.sentAt
+          ..proof = loc.proof
+          ..safeClaimed = false
           ..note = loc.kind == LocationKind.sos ? loc.note : r.note
           ..sosId = loc.sosId ?? r.sosId
           ..rssi = loc.rssi ?? r.rssi;

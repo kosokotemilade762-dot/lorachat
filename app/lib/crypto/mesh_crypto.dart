@@ -87,6 +87,50 @@ abstract final class MeshCrypto {
 
   static int userId(List<int> publicKey) => userIdFromPublicKey(publicKey);
 
+  // ---- signatures (§5.13) ----
+
+  static final _ed25519 = DartEd25519();
+
+  /// The Ed25519 seed that belongs to an X25519 private key, so there is
+  /// still only one secret to keep.
+  static Future<Uint8List> signSeed(List<int> privateKey) async {
+    final k = await _hkdf.deriveKey(
+      secretKey: SecretKey(privateKey),
+      nonce: utf8.encode('lorachat-sign-v1'),
+    );
+    return Uint8List.fromList(await k.extractBytes());
+  }
+
+  static Future<Uint8List> signKeyOf(List<int> seed) async {
+    final pair = await _ed25519.newKeyPairFromSeed(seed);
+    return Uint8List.fromList((await pair.extractPublicKey()).bytes);
+  }
+
+  static Future<Uint8List> sign(List<int> seed, List<int> message) async {
+    final pair = await _ed25519.newKeyPairFromSeed(seed);
+    return Uint8List.fromList(
+      (await _ed25519.sign(message, keyPair: pair)).bytes,
+    );
+  }
+
+  static Future<bool> verify(
+    List<int> signKey,
+    List<int> message,
+    List<int> signature,
+  ) async {
+    try {
+      return await _ed25519.verify(
+        message,
+        signature: Signature(
+          signature,
+          publicKey: SimplePublicKey(signKey, type: KeyPairType.ed25519),
+        ),
+      );
+    } catch (_) {
+      return false; // not a valid key or signature
+    }
+  }
+
   // ---- DMs (§5.3) ----
 
   static Future<Uint8List> x25519Shared(

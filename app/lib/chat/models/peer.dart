@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'extra_json.dart';
@@ -31,6 +32,8 @@ class Peer {
     this.scannedMe = false,
     this.sentVersion = 0,
     this.sentAt,
+    this.signKey,
+    this.provenAt = 0,
   });
   final int userId;
 
@@ -66,6 +69,14 @@ class Peer {
   /// Your profile version they have, and when you sent it.
   int sentVersion;
   DateTime? sentAt;
+
+  /// Their key for signatures (PROTOCOL.md §5.13), once a signed ANNOUNCE or
+  /// their QR code told us. From then on only signed news changes their name.
+  Uint8List? signKey;
+
+  /// When they last proved which board they use, by their clock (unix
+  /// seconds). Anything older is a recording.
+  int provenAt;
 
   /// What the app calls them everywhere: your name for them, else theirs.
   String get displayName => alias ?? nickname;
@@ -103,6 +114,8 @@ class Peer {
     scannedMe: scannedMe,
     sentVersion: sentVersion,
     sentAt: sentAt,
+    signKey: signKey,
+    provenAt: provenAt,
   );
 
   /// Everything newer than the first schema, as JSON (null = nothing set).
@@ -118,6 +131,8 @@ class Peer {
     if (scannedMe) 'sm': true,
     if (sentVersion != 0) 'sv': sentVersion,
     if (sentAt != null) 'sa': sentAt!.millisecondsSinceEpoch,
+    if (signKey != null) 'sk': base64Encode(signKey!),
+    if (provenAt != 0) 'pt': provenAt,
   });
 
   void applyExtra(String? s) {
@@ -134,5 +149,8 @@ class Peer {
     sentVersion = j['sv'] as int? ?? 0;
     final sa = j['sa'] as int?;
     sentAt = sa == null ? null : DateTime.fromMillisecondsSinceEpoch(sa);
+    final sk = j['sk'] as String?;
+    signKey = sk == null ? null : base64Decode(sk);
+    provenAt = j['pt'] as int? ?? 0;
   }
 }

@@ -97,14 +97,36 @@ The encoder refuses `len` > 187, `ttl` > 7, `type` > 15, and `flags` > 15.
 
 ### 3.1 ANNOUNCE (plaintext, public)
 
+**Short form**, 33–48 bytes:
+
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 32 | X25519 public key |
 | 32 | 1–16 | nickname, UTF-8, which fills the rest of the payload |
 
-Invalid if:
-- the payload is shorter than 33 or longer than 48 bytes;
-- the nickname isn't valid UTF-8.
+**Signed form** (DECISIONS #109), 135–150 bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 32 | X25519 public key |
+| 32 | 32 | Ed25519 public key (`sign_key`, §5.13) |
+| 64 | 4 | `at`: Unix seconds, by the sender's clock |
+| 68 | 2 | `node`: the board the sender uses, `0xFFFF` = none |
+| 70 | 64 | signature (§5.13) |
+| 134 | 1–16 | nickname |
+
+Invalid if the length fits neither form, or the nickname isn't valid UTF-8.
+
+What a receiver does with one:
+- **Signed, heard over LoRa:** ignored if `node` isn't the frame's `src` (somebody sent it on).
+- **Signed:** ignored if the signature is wrong, if `sign_key` isn't the one already known for that
+  person, or if `at` is older than the last one accepted (unless that one is in the future: their
+  clock was wrong). Otherwise it sets their name, `sign_key` and board.
+- **Short:** introduces somebody new. It never changes the name or board of a person whose
+  `sign_key` is known, or of a contact.
+- If the X25519 key differs from the one known for that `user_id`, both forms are ignored.
+
+A board's peer cache keeps a signed announce when a short one from the same person follows.
 
 ### 3.2 ROOM_MSG
 
@@ -180,7 +202,8 @@ but a typed body. Byte 8 is the body kind:
 | `0xFB` | `SOS` | see §3.6.2 | "I need help", with position if known. Only sent in #mesh (Phase 6c). |
 | `0xFC` | `URGENT` | text (1–140 B UTF-8) | A message the receiver's phone alerts loudly and repeats until it's opened (fix 10, DECISIONS #79). |
 | `0xFD` | `EXTENDED` | `sub` (1) + body, see §3.6.3 | Effects, disappearing timers, pins, polls, group SOS, profiles (DECISIONS #91). |
-| `0xFE`–`0xFF` | reserved | — | Invalid (ignored). |
+| `0xFE` | `SIGNED` | signature (64) + another body, its kind byte included | See §3.6.4. |
+| `0xFF` | reserved | — | Invalid (ignored). |
 
 - `ref_msg_id` is the `msg_id` of the frame that carried the referenced message. msg_ids are
   random 32-bit values, so a reference is looked up within one conversation only.
@@ -259,10 +282,16 @@ range.
   position. `CANCELLED` is sent twice, 15 seconds apart.
 - Receivers show one SOS per sender: a repeat updates it in place. An SOS always alerts, even
   when #mesh notifications are off (DECISIONS #57).
-- Anyone can send an SOS under any nickname, as with any #mesh message (§7.5 of PLAN.md).
+- Anyone can send an SOS under any nickname, as with any #mesh message (§7.5 of PLAN.md). So apps
+  sign theirs (§3.6.4) and receivers say whether it is **confirmed**.
+
+**Old copies** (DECISIONS #110): for each person and chat a receiver remembers the newest `sent_at` of
+their live share and SOS, also after a restart, and ignores anything older. If that newest one is in
+the future, their clock was wrong: then an end counts, and so does an update from about now. A
+position sent more than 2 minutes before it was heard is shown with the time it was sent.
 
 Size check: LOCATION in a DM payload is 4 + 12 + 20 + 16 = 52 bytes (65-byte frame). The
-largest SOS is 2 + 12 + 119 + 16 = 149 bytes (162-byte frame). Both fit in 187.
+largest unsigned SOS is 2 + 12 + 119 + 16 = 149 bytes (162-byte frame). Both fit in 187.
 
 Older apps treat `0xFA`/`0xFB` as reserved (invalid) and ignore them, as §3.6.1 intended.
 
@@ -327,6 +356,35 @@ number that changes with the picture; a receiver without that picture asks again
 sends the new `PROFILE` to people who have the code when they're next heard, at most once an hour
 each. A receiver ignores a `PROFILE` or `mime` 2 offer from someone whose code it never scanned.
 `avatar` = character, color, face, accessory, one byte each (values past the app's list wrap).
+
+#### 3.6.4 Signed bodies (DECISIONS #109)
+
+Used for the public `SOS` and for `GROUP_SOS`, both `ACTIVE` and `CANCELLED`:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 8 | sender `user_id` + `sent_at` |
+| 8 | 1 | `0xFE` |
+| 9 | 64 | signature (§5.13) |
+| 73 | ≥ 1 | the body as it would be without a signature, kind byte first |
+
+Invalid if there is no body, or it is `SIGNED` itself. The app limits the note to **67 bytes**, type
+tag included: a `GROUP_SOS` is then 2 + 12 + 8 + 65 + 17 + 67 + 16 = 187 bytes, a full frame.
+Receivers still accept unsigned ones with notes up to 100 bytes.
+
+A receiver sorts each SOS into:
+- **confirmed**: signed with the `sign_key` we know for that person;
+- **unknown**: signed, but we don't know their key. The sender announces (signed) right after the
+  first SOS and after "I'm safe"; when that arrives, the newest unknown one is checked again;
+- **not confirmed**: no signature, or a wrong one.
+
+All three alarm: a real one must never be missed. The app says when it isn't confirmed. Then:
+- while a confirmed SOS is on, only a confirmed update or "I'm safe" changes it;
+- an "I'm safe" that isn't confirmed doesn't end an unknown one; the app says that it came;
+- a confirmed SOS alarms again if the user had already put away one that wasn't confirmed.
+
+Ordinary room messages are **not** signed. In the simulator, with 50 people, 65 more bytes on each took
+delivery from 91% to 82%. See §5.14 for what is checked instead.
 
 ### 3.9 ROOM_ACK (DECISIONS #76)
 
@@ -493,6 +551,13 @@ The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case h
 
 - The advertising packet carries the 128-bit service UUID; the name goes in the scan response.
   Phones scan for the service UUID, not the name.
+- **Only paired phones** (DECISIONS #107). The node asks every phone to encrypt the link (bonding, LE
+  Secure Connections, no code) and until then holds back what it writes and sends it nothing.
+  - The first phone to pair owns the board. After that a new phone can pair only within **2 minutes**
+    after the BOOT button was held for **3 s** (or `pair` on the USB console), one phone each time.
+  - A phone that isn't let in is disconnected: after 8 s, or 60 s if it might still pair.
+  - At most 3 phones; a fourth replaces the oldest. `forget` on the USB console removes all of them,
+    `lock off` lets any phone in.
 - One phone at a time. The node stops advertising while a phone is connected and starts
   again when it disconnects.
 - After connecting, the phone requests MTU 247 and subscribes to `TX`, then sends
@@ -672,7 +737,11 @@ The app sends its ANNOUNCE (§3.1):
 - 1–7 s after it hears a live ANNOUNCE from someone it didn't know, so a phone that joins later
   also learns about everyone already there;
 - when the app comes back to the foreground;
-- every 10 min ± 2 min (uniform random jitter; slower in a crowd, §6.4).
+- every 10 min ± 2 min (uniform random jitter; slower in a crowd, §6.4);
+- right after an SOS starts, and with "I'm safe".
+
+All of these are in the signed form, except two out of three of the regular ones: the signed form is
+three times as long. Phone links (§7) always get the signed form.
 
 The "someone new" and "foreground" announces are skipped if the app announced in the last 60 s
 (DECISIONS #88).
@@ -686,12 +755,15 @@ lorachat:v1:<base64url(X25519 public key), 43 characters, no '=' padding>
 ```
 
 That's 55 characters in total. A scanner accepts the code only if it has this prefix and decodes
-to exactly 32 bytes. Apps now show **version 2**, which adds a random 8-byte **profile code**
-(§3.6.3), and still accept version 1 (it verifies, but gives no profile):
+to exactly 32 bytes. Version 2 adds a random 8-byte **profile code** (§3.6.3), and **version 3**, which
+apps show now, also the Ed25519 `sign_key` (§5.13). Scanners still accept versions 1 and 2:
 
 ```
 lorachat:v2:<base64url(X25519 public key), 43 characters>:<base64url(profile code), 11 characters>
+lorachat:v3:<X25519 key, 43>:<sign_key, 43>:<profile code, 11>
 ```
+
+A `sign_key` from a scan replaces the one an ANNOUNCE gave: it came from the person's own screen.
 
 "Reset my QR code" makes a new profile code, so old photos of the QR stop working for profiles.
  Leading and trailing whitespace is ignored. The scanned key is accepted
@@ -764,10 +836,33 @@ lorachat:room1:<name without '#'>:<base64url(room_key), 43 characters, no '=' pa
 A scanner accepts the code only if it has the `lorachat:room1:` prefix, the name is valid, the
 key decodes to exactly 32 bytes, and `p` is `0` or `1`; whitespace around it is ignored. The
 room tag is computed from the key as usual. Joining a room you already have with a different
-key replaces it (same as typing a different password).
+key replaces it and deletes its messages (same as typing a different password), so the app asks first.
 
 Example: room `#crew`, key bytes 0x00…0x1F, with a password:
 `lorachat:room1:crew:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8:1`
+
+### 5.13 Signatures (DECISIONS #109)
+
+**Ed25519** (RFC 8032). The seed is derived, so there is still one secret per person:
+
+`seed` = HKDF-SHA256(IKM = X25519 private key, salt = `"lorachat-sign-v1"`, info = empty, 32 bytes)
+
+| What | Signed bytes |
+|---|---|
+| ANNOUNCE | `"lorachat-announce-v1"` ‖ X25519 key ‖ `sign_key` ‖ `at` (4) ‖ `node` (2) ‖ nickname |
+| SOS | `"lorachat-sos-v1"` ‖ SHA-256(room key) ‖ the inner plaintext without the signature (sender, `sent_at`, body) |
+
+Nothing ties a `sign_key` to an X25519 key in public. The first signed ANNOUNCE for a key is believed
+and its `sign_key` kept; a QR scan corrects it. Vectors: `vectors.json` → `crypto.signatures`.
+
+### 5.14 Whose board (DECISIONS #109)
+
+Boards put their own id in `src`. Two checks use that, and cost no bytes:
+- A room message that names someone whose `sign_key` we know, from another board than theirs, is shown
+  with a warning. A reaction, vote, pin, timer or location like that is ignored. This stops a changed
+  app, not a changed radio: a group member who builds one can still write as another member.
+- A DM is tried with the key of every contact, not only of those on the sending board. If it opens and
+  is newer than their last proof, that board is theirs now.
 
 ### 5.9 Image keys and request MACs
 
@@ -853,7 +948,10 @@ Every board applies these; none needs a wire change.
 | Duplicate filter | (src, msg_id, payload CRC-16), **256** entries, each kept **10 min** after it was last heard; when full, the least recently heard goes |
 | Relay delay | 200 ms + a slot (one frame's airtime + hand-off + 40 ms); weaker signal = earlier slot, 8 slots |
 | Relay cancel | after hearing **2** copies while waiting; **1** in crowd mode (≥ 24 peers announced in the last 30 min). Images: 1 |
-| Relay rate per source | token bucket: burst **8**, then **1 per 5 s**; DM_ACK exempt; images have their own budget (§6.2) |
+| Relay rate per source | token bucket: burst **8**, then **1 per 5 s**; images have their own budget (§6.2) |
+| Relay rate, sources new to this board | one bucket for all of them: burst **16**, then **1 per 4 s**. `src` can be made up |
+| Relay rate, all together | burst **30**, then **1 per 1 s** |
+| DM_ACK | not limited if it is for a DM this board heard (at most 4 per copy); otherwise like any frame |
 | Send order | ACK > DM > ROOM_MSG > ANNOUNCE / other > images |
 | Queue full (16) | the oldest relay of the lowest priority is dropped; an incoming relay less important than everything queued is dropped instead; the board's own frames are never dropped (`QUEUE_FULL` instead) |
 | Alone | no relaying unless some node other than the frame's source was heard in the last 30 min (two boards alone never relay) |
@@ -964,6 +1062,4 @@ first piece.
   `src` and `dst`. A receiver drops the second copy by sender and `msg_id`. Pictures only use LoRa.
 - An ACK goes back on the network its frame came from. A DM_ACK from either ends the retries. A
   ROOM_ACK from a phone does not: LoRa still has to reach the others.
-- Positions are not kept in order between networks. A receiver ignores a live or SOS update whose
-  `sent_at` is up to 10 minutes older than the last one it applied from that person. An "I'm safe"
-  always counts, and so does a new private SOS (another `sos_id`) once the last one is over.
+- Positions are not kept in order between networks; the rule for old copies (§3.6.2) covers it.

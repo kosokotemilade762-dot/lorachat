@@ -96,6 +96,16 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   /// again brings it back).
   final Map<int, String> _preCodes = {};
   void addPreCode(int userId, String code) => _preCodes[userId] = code;
+
+  /// Signing keys from those codes, the same way.
+  final Map<int, Uint8List> _preSignKeys = {};
+
+  /// The newest `sent_at` (unix seconds) of each person's live share and SOS
+  /// per chat: an older one is late, or a recording (PROTOCOL.md §3.6.2).
+  final Map<String, int> _sentMarks = {};
+  static const _kSentMarks = 'sent_marks';
+  static const _maxSentMarks = 400;
+
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;
   Future<void> _writes = Future.value();
@@ -130,11 +140,20 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     for (final k in (data.settings[_kPreVerified] ?? '').split(',')) {
       if (k.isEmpty) continue;
       try {
-        final pub = Uint8List.fromList(base64Url.decode(k));
-        if (pub.length == 32) _preVerified[userIdFromPublicKey(pub)] = pub;
+        final [key, ...sign] = k.split('.');
+        final pub = Uint8List.fromList(base64Url.decode(key));
+        if (pub.length != 32) continue;
+        final id = userIdFromPublicKey(pub);
+        _preVerified[id] = pub;
+        if (sign.isNotEmpty) _preSignKeys[id] = base64Url.decode(sign.first);
       } on FormatException {
         continue;
       }
+    }
+    for (final e in (data.settings[_kSentMarks] ?? '').split('\n')) {
+      final i = e.lastIndexOf('=');
+      final at = i < 0 ? null : int.tryParse(e.substring(i + 1));
+      if (at != null) _sentMarks[e.substring(0, i)] = at;
     }
     for (final c in data.conversations) {
       for (final m in c.messages) {
@@ -279,12 +298,17 @@ abstract class _ChatStoreCore extends ChangeNotifier {
 
   void upsertPeer(Peer p) {
     final existing = _peers[p.userId];
+    if (existing != null && !listEquals(existing.publicKey, p.publicKey)) {
+      return; // somebody else whose key gives the same short id
+    }
     final Peer saved;
     if (existing == null) {
       p.profileCode ??= _preCodes.remove(p.userId);
       final pre = _preVerified.remove(p.userId);
+      final sign = _preSignKeys.remove(p.userId);
       if (pre != null) {
         if (listEquals(pre, p.publicKey)) {
+          p.signKey = sign ?? p.signKey;
           p.verified = true;
           p.keyChangedFrom = null; // verified in person: no warning
         }
@@ -292,6 +316,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
       }
       _peers[p.userId] = p;
       saved = p;
+      _dropStrangers(p.userId);
       if (p.keyChangedFrom != null) {
         _events.add(ChatEvent(ChatEventKind.keyChanged, 'dm:${p.userId}'));
       }
@@ -300,7 +325,9 @@ abstract class _ChatStoreCore extends ChangeNotifier {
         ..nickname = p.nickname
         ..nodeId = p.nodeId
         ..lastSeen = p.lastSeen
-        ..rssi = p.rssi ?? existing.rssi;
+        ..rssi = p.rssi ?? existing.rssi
+        ..signKey = p.signKey ?? existing.signKey
+        ..provenAt = p.provenAt > 0 ? p.provenAt : existing.provenAt;
       saved = existing;
       final dm = _conversations['dm:${p.userId}'];
       if (dm != null && dm.title != existing.displayName) {
@@ -319,6 +346,34 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     final dm = _conversations['dm:${p.userId}'];
     return dm != null && dm.messages.isNotEmpty;
   }
+
+  /// People you have nothing to do with, so far.
+  static const maxStrangers = 200;
+
+  /// Announces cost nothing to make up, so strangers can't fill the phone:
+  /// the ones not heard for longest go (never [keep], who just came).
+  void _dropStrangers(int keep) {
+    final strangers = _peers.values
+        .where(
+          (p) =>
+              p.userId != keep &&
+              !p.blocked &&
+              !p.scannedMe &&
+              p.alias == null &&
+              p.profileCode == null &&
+              !isContact(p),
+        )
+        .toList();
+    if (strangers.length < maxStrangers) return;
+    strangers.sort((a, b) => a.lastSeen.compareTo(b.lastSeen));
+    for (final p in strangers.take(strangers.length - maxStrangers + 1)) {
+      _peers.remove(p.userId);
+      _persist(() => repo.deletePeer(p.userId));
+    }
+  }
+
+  /// The signing key from a QR code scanned before we heard them.
+  Uint8List? preSignKey(int userId) => _preSignKeys[userId];
 
   /// The contact that a newly heard key might be replacing (PLAN.md §7.4):
   /// same nickname (ignoring case) or same board, but a different key.
@@ -347,10 +402,10 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   }
 
   /// Remembers a scanned key whose owner we haven't heard yet (see [upsertPeer]).
-  void addPreVerified(Uint8List publicKey) {
-    _preVerified[userIdFromPublicKey(publicKey)] = Uint8List.fromList(
-      publicKey,
-    );
+  void addPreVerified(Uint8List publicKey, {Uint8List? signKey}) {
+    final id = userIdFromPublicKey(publicKey);
+    _preVerified[id] = Uint8List.fromList(publicKey);
+    if (signKey != null) _preSignKeys[id] = signKey;
     _savePreVerified();
     notifyListeners();
   }
@@ -359,7 +414,12 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   bool isPreVerified(int userId) => _preVerified.containsKey(userId);
 
   void _savePreVerified() {
-    final v = _preVerified.values.map((k) => base64Url.encode(k)).join(',');
+    final v = _preVerified.entries
+        .map((e) {
+          final sign = _preSignKeys[e.key];
+          return [e.value, ?sign].map(base64Url.encode).join('.');
+        })
+        .join(',');
     _persist(() => repo.setSetting(_kPreVerified, v));
   }
 

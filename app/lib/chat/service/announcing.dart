@@ -4,11 +4,14 @@ part of '../chat_service.dart';
 mixin _Announcing on _ChatServiceCore {
   DateTime? _lastAnnounceAt;
 
+  /// Regular announces sent so far.
+  int _regular = 0;
+
   /// Broadcasts our nickname + public key (PROTOCOL.md §3.1, §5.6), to boards
   /// and to phones nearby. Returns false when there's no board connected (or
   /// no nickname yet).
   @override
-  Future<bool> announceNow() async {
+  Future<bool> announceNow({bool signed = true}) async {
     final outs = [
       ?link.on(phones: false),
       ?link.on(phones: true),
@@ -16,26 +19,50 @@ mixin _Announcing on _ChatServiceCore {
     if (outs.isEmpty || store.me.nickname.isEmpty) return false;
     _lastAnnounceAt = link.now();
     for (final out in outs) {
-      await _announceOn(out);
+      await _announceOn(out, signed: signed);
     }
     return true;
   }
 
   @override
-  Future<void> _announceOn(NodeLink out) async {
+  Future<void> _announceOn(NodeLink out, {bool signed = true}) async {
     if (store.me.nickname.isEmpty) return;
+    final msgId = randomId();
+    // Between phones the bigger one costs nothing.
+    final proof = signed || out.isPhones ? await _announceProof() : null;
     final payload = AnnouncePayload(
       publicKey: keys.identity.publicKey,
       nickname: store.me.nickname,
+      proof: proof,
     ).encode();
     await out.send(
       BleSend(
         type: FrameType.announce,
         dst: broadcastId,
         ttl: ttl,
-        msgId: _rng.nextInt(0xFFFFFFFF) + 1,
+        msgId: msgId,
         payload: payload,
       ),
+    );
+  }
+
+  Future<AnnounceProof> _announceProof() async {
+    final me = keys.identity;
+    final signKey = await me.signKey();
+    final at = link.now().millisecondsSinceEpoch ~/ 1000;
+    final node = _route(phones: false)?.nodeId ?? noNode;
+    final part = AnnouncePayload.signedPart(
+      publicKey: me.publicKey,
+      signKey: signKey,
+      at: at,
+      node: node,
+      nickname: store.me.nickname,
+    );
+    return AnnounceProof(
+      signKey: signKey,
+      at: at,
+      node: node,
+      signature: await me.sign(part),
     );
   }
 
@@ -82,7 +109,9 @@ mixin _Announcing on _ChatServiceCore {
               : _rng.nextInt(2 * jitterMs + 1) - jitterMs,
         );
     _announceTimer = Timer(wait, () {
-      announceNow();
+      // Signed ones are three times as long, so most of the regular ones
+      // aren't: a crowd would lose messages over it (DECISIONS #109).
+      announceNow(signed: ++_regular % ChatService.signedAnnounceEvery == 0);
       _scheduleAnnounce();
     });
   }
@@ -98,6 +127,87 @@ mixin _Announcing on _ChatServiceCore {
     final a = AnnouncePayload.decode(f.payload);
     final uid = userIdFromPublicKey(a.publicKey);
     if (uid == store.me.userId) return;
+    final known = store.peer(uid);
+    if (known != null && !ChatService._equal(known.publicKey, a.publicKey)) {
+      return; // somebody else whose key gives the same short id
+    }
+    final proof = a.proof;
+    if (proof != null) {
+      if (!viaPhones && proof.node != f.src) return; // sent on by a stranger
+      _proving = Future.wait([
+        ?_proving,
+        _checkAnnounce(a, proof, uid, rssi, ageS, live, viaPhones),
+      ]);
+      return;
+    }
+    // A short one proves nothing: anyone can send it. It can introduce
+    // someone, but not change what we know about a contact.
+    final trusted =
+        known != null && (known.signKey != null || store.isContact(known));
+    final board = known?.nodeId ?? noBoardId;
+    if (trusted && !viaPhones && board != noBoardId && f.src != board) return;
+    _meet(
+      a,
+      uid,
+      nickname: trusted ? known.nickname : a.nickname,
+      nodeId: viaPhones ? board : f.src,
+      rssi: rssi,
+      ageS: ageS,
+      live: live,
+      viaPhones: viaPhones,
+    );
+  }
+
+  Future<void> _checkAnnounce(
+    AnnouncePayload a,
+    AnnounceProof p,
+    int uid,
+    int rssi,
+    int ageS,
+    bool live,
+    bool viaPhones,
+  ) async {
+    final part = AnnouncePayload.signedPart(
+      publicKey: a.publicKey,
+      signKey: p.signKey,
+      at: p.at,
+      node: p.node,
+      nickname: a.nickname,
+    );
+    if (!await MeshCrypto.verify(p.signKey, part, p.signature)) return;
+    final known = store.peer(uid);
+    final signKey = known?.signKey ?? store.preSignKey(uid);
+    if (signKey != null && !ChatService._equal(signKey, p.signKey)) return;
+    // Recorded earlier and sent again. (A last time in the future was a wrong
+    // clock.)
+    final last = known?.provenAt ?? 0;
+    if (p.at < last && last <= _nowS()) return;
+    _meet(
+      a,
+      uid,
+      nickname: a.nickname,
+      nodeId: p.node != noNode ? p.node : known?.nodeId ?? noBoardId,
+      proof: p,
+      rssi: rssi,
+      ageS: ageS,
+      live: live,
+      viaPhones: viaPhones,
+    );
+    await _proveSos(uid);
+  }
+
+  /// What an ANNOUNCE says is good: remember it.
+  void _meet(
+    AnnouncePayload a,
+    int uid, {
+    required String nickname,
+    required int nodeId,
+    AnnounceProof? proof,
+    required int rssi,
+    required int ageS,
+    required bool live,
+    required bool viaPhones,
+  }) {
     // Someone new is on the air: they may have connected after our last
     // announce, so tell them about us (otherwise only one side could verify
     // the other). Phones introduce themselves when they link up, and what one
@@ -108,19 +218,20 @@ mixin _Announcing on _ChatServiceCore {
     // PLAN.md §7.4: a new key using a contact's nickname or board gets a warning.
     final replaced = store.keyChangeCandidate(
       userId: uid,
-      nickname: a.nickname,
-      nodeId: viaPhones ? null : f.src, // a phone's address is no board
+      nickname: nickname,
+      nodeId: nodeId == noBoardId ? null : nodeId,
     );
     store.upsertPeer(
       Peer(
         userId: uid,
-        nickname: a.nickname,
-        // Heard over Bluetooth: their board, if any, stays as we knew it.
-        nodeId: viaPhones ? store.peer(uid)?.nodeId ?? noBoardId : f.src,
+        nickname: nickname,
+        nodeId: nodeId,
         publicKey: a.publicKey,
         lastSeen: link.now().subtract(Duration(seconds: ageS)),
         rssi: rssi,
         keyChangedFrom: replaced?.userId,
+        signKey: proof?.signKey,
+        provenAt: proof?.at ?? 0,
       ),
     );
     if (ageS == 0) {

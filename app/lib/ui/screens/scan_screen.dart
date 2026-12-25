@@ -15,6 +15,7 @@ import '../../theme/app_sizes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/qr_camera_view.dart';
+import '../widgets/replace_room.dart';
 import '../widgets/screen_header.dart';
 import '../routes.dart';
 import 'my_code_screen.dart';
@@ -37,6 +38,7 @@ class _ScanScreenState extends State<ScanScreen> {
   String? _problem;
   String? _lastCode;
   DateTime? _lastCodeAt;
+  bool _asking = false;
 
   void _handle(String code) {
     // The camera reports the same code ~10x/s. Ignore repeats for a few
@@ -116,6 +118,15 @@ class _ScanScreenState extends State<ScanScreen> {
   /// A room invite (PROTOCOL.md §5.12): join and open the room.
   Future<void> _joinInvite(ChatService service, RoomInvite invite) async {
     final nav = Navigator.of(context);
+    final old = service.replacedBy(invite.name, invite.key);
+    if (old != null) {
+      // One answer per code: the camera keeps reporting it meanwhile.
+      if (_asking) return;
+      _asking = true;
+      final yes = await askReplaceRoom(context, service, old);
+      _asking = false;
+      if (!yes || !mounted) return;
+    }
     final id = await service.joinInvite(invite);
     if (!mounted) return;
     AppHaptics.delivered();

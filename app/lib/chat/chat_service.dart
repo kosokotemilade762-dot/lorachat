@@ -201,6 +201,10 @@ class ChatService extends _ChatServiceCore
 
   static const directWindow = Duration(minutes: 10);
 
+  /// One in this many regular announces is signed. The ones on connecting, for
+  /// a new name, to someone new and with an SOS always are.
+  static const signedAnnounceEvery = 3;
+
   /// A failed DM is sent again when its recipient announces within this time.
   static const resendFailedWithin = Duration(hours: 1);
 
@@ -351,6 +355,8 @@ abstract class _ChatServiceCore {
 
   /// Failed DMs already re-sent once when their recipient announced.
   final Set<int> _autoResent = {};
+  /// Signed announces being checked right now.
+  Future<void>? _proving;
   final Set<String> _seenDmCopies =
       {}; // "src:msgId:nonce" of DMs already ACKed
   LinkState _lastState = LinkState.idle;
@@ -1060,8 +1066,11 @@ abstract class _ChatServiceCore {
   // ---------------------------------------------------------------- verify
 
   /// Our own verification QR code text.
-  String get myVerifyCode =>
-      VerifyCode.encode(keys.identity.publicKey, profileCode: profileCode);
+  String get myVerifyCode => VerifyCode.encode(
+    keys.identity.publicKey,
+    signKey: keys.identity.loadedSignKey,
+    profileCode: profileCode,
+  );
 
   /// Your random profile code (ProfileService sets it), shown in your QR.
   Uint8List? profileCode;
@@ -1080,12 +1089,21 @@ abstract class _ChatServiceCore {
     }
     final peer = store.peer(uid);
     if (peer == null) {
-      store.addPreVerified(pub);
+      store.addPreVerified(pub, signKey: scanned.signKey);
       if (profile != null) store.addPreCode(uid, base64Url.encode(profile));
       return VerifyOutcome.savedForLater;
     }
     if (!ChatService._equal(peer.publicKey, pub)) return VerifyOutcome.mismatch;
     if (profile != null) peer.profileCode = base64Url.encode(profile);
+    final signKey = scanned.signKey;
+    if (signKey != null &&
+        !ChatService._equal(peer.signKey ?? const [], signKey)) {
+      // From their own screen, so this one counts; what we had was someone
+      // else's, and so was what it told us.
+      peer
+        ..signKey = signKey
+        ..provenAt = 0;
+    }
     store.setVerified(uid, true);
     onPeerHeard?.call(peer); // asks for their profile
     return VerifyOutcome.verified;
@@ -1120,7 +1138,7 @@ abstract class _ChatServiceCore {
 
   // ------------------------------------------- what the core uses of its parts
 
-  Future<bool> announceNow();
+  Future<bool> announceNow({bool signed});
   void _scheduleAnnounce();
   Future<String?> sendImage(String conversationId, Thumbnail thumb);
   void _onIncomingImage(IncomingImage img);
@@ -1142,8 +1160,9 @@ abstract class _ChatServiceCore {
     Frame f,
     InnerPlaintext inner,
     int rssi,
-    DateTime at,
-  );
+    DateTime at, {
+    bool otherBoard,
+  });
   void _watchExpiry();
   void _tellSosSeen(ChatEvent e);
   void _sendSeenLater();
@@ -1163,6 +1182,8 @@ abstract class _ChatServiceCore {
     required bool viaPhones,
   });
   Future<void> _announceOn(NodeLink out);
+  Future<void> _proveSos(int userId);
+  List<Peer> _maybeFrom(Frame f, {required bool viaPhones});
   void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones});
   Future<void> _onRoomAck(Frame f, {required bool viaPhones});
   Future<void> _onImgOffer(Frame f, int rssi, DateTime at);
@@ -1170,6 +1191,12 @@ abstract class _ChatServiceCore {
   Future<void> _sendAck(Peer peer, Frame dmFrame, {required bool viaPhones});
   ChatMessage _incoming(Frame f, InnerPlaintext inner, int rssi, DateTime at);
   ChatMessage _incomingLocation(
+    Frame f,
+    InnerPlaintext inner,
+    int rssi,
+    DateTime at,
+  );
+  ChatMessage _incomingGroupSos(
     Frame f,
     InnerPlaintext inner,
     int rssi,

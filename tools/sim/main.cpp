@@ -14,7 +14,8 @@
 //   missing ones, gives up after 2 minutes;
 // - the air rate (and so every airtime) comes from the firmware's RadioProfile;
 // - phones ANNOUNCE on start and then every 10 min, slower when many peers are
-//   heard (the app's adaptive interval, DECISIONS #72);
+//   heard (the app's adaptive interval, DECISIONS #72); the first one and every
+//   third regular one are signed, so three times as long (DECISIONS #109);
 // - --groups G splits the phones into G groups: room messages and DMs stay in
 //   a group, the app drops other groups' messages, boards relay everything.
 // Crowd checks (fix 2/5/6/7): --max-tx-per-msg, --max-busy, --max-relays,
@@ -785,13 +786,16 @@ struct SimPhone : PhoneLink {
     if (ackersHeard.size() > 2048) ackersHeard.clear();
   }
 
+  int announcesSent = 0;
   void announceIfDue() {
     if (!world->opt.announce || world->now < nextAnnounceAt) return;
     std::uniform_real_distribution<double> jitter(0.8, 1.2);
     nextAnnounceAt = world->now +
                      static_cast<uint32_t>(announceIntervalMs(peersHeard.size()) * jitter(annRand));
     world->announces++;
-    std::vector<uint8_t> payload(32 + 8);  // public key + nickname
+    // Public key + nickname; signed: another key, time, board and signature.
+    const bool isSigned = announcesSent++ % 3 == 0;
+    std::vector<uint8_t> payload(32 + 8 + (isSigned ? 32 + 4 + 2 + 64 : 0));
     for (auto& b : payload) b = static_cast<uint8_t>(annRand());
     send(static_cast<uint8_t>(FrameType::Announce), kBroadcastId, world->nodes[index]->randomMsgId(),
          payload);

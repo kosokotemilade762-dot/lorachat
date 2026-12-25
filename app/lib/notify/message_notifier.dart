@@ -280,6 +280,7 @@ class MessageNotifier with WidgetsBindingObserver {
           body:
               '${note.isEmpty ? '' : '${p.location.sosLine}. '}'
               '${p.location.sosId == null ? '' : 'Private SOS to ${store.conversation(p.conversationId)?.title}. '}'
+              '${p.location.doubtAbout(p.name) == null ? '' : 'Not confirmed. '}'
               'Tap to find them, or "I see it" to stop the alarm.',
           loud: true,
           sosMsgId: p.message.msgId,

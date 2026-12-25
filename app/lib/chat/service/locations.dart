@@ -158,6 +158,7 @@ mixin _Locations on _ChatServiceCore {
     SendResult? onResult,
   }) async {
     final room = groupId ?? ChatService.meshRoomId;
+    note = _fitNote(note); // the signature takes the rest of the packet
     if (store.conversation(room) == null) return (null, 'Room not found');
     final now = link.now();
     var id = bubbleId;
@@ -199,7 +200,7 @@ mixin _Locations on _ChatServiceCore {
     );
     final sentAt = now.millisecondsSinceEpoch ~/ 1000;
     final (type, plain) = SosType.parse(note);
-    final inner = groupId == null
+    final plainText = groupId == null
         ? InnerPlaintext.sos(
             sender: store.me.userId,
             sentAt: sentAt,
@@ -216,12 +217,13 @@ mixin _Locations on _ChatServiceCore {
               note: plain,
             ),
           ).encode();
+    final inner = await _signSos(conv!, plainText);
     if (phonesOnly) {
       final near = _route(phones: true);
       if (near == null) return (id, 'No phones nearby');
       final ok = await _sendOnce(
         near,
-        conv!,
+        conv,
         null,
         randomId(),
         inner,
@@ -230,13 +232,15 @@ mixin _Locations on _ChatServiceCore {
       onResult?.call(ok ? SendStep.sent : SendStep.failed, phones: true);
       return (id, null);
     }
+    // Right after it, so whoever doesn't know us yet can check it is ours.
+    if (bubbleId == null || !active) scheduleMicrotask(announceNow);
     if (bubbleId == null) {
       _latestFrame[id] = id;
       return (
         id,
         await _queue(
           id,
-          conv!,
+          conv,
           null,
           route!,
           inner,
@@ -251,7 +255,7 @@ mixin _Locations on _ChatServiceCore {
         id,
         await _queueUpdate(
           id,
-          conv!,
+          conv,
           null,
           route!,
           inner,
@@ -260,6 +264,30 @@ mixin _Locations on _ChatServiceCore {
         ),
       );
     }
+  }
+
+  /// When the board heard it, or when it was sent if that is much earlier: a
+  /// recording mustn't look like where they are now.
+  static DateTime _positionTime(InnerPlaintext inner, DateTime at) {
+    final sent = ChatService._sentAt(inner.sentAt);
+    return sent != null && at.difference(sent) > ChatMessage.delayedAfter
+        ? sent
+        : at;
+  }
+
+  Future<Uint8List> _signSos(Conversation room, Uint8List plain) async {
+    final roomKey = keys.room(room.title);
+    if (roomKey == null) return plain; // left meanwhile: sending fails anyway
+    final part = InnerPlaintext.signedPart(MeshCrypto.sha256(roomKey), plain);
+    return InnerPlaintext.withSignature(plain, await keys.identity.sign(part));
+  }
+
+  static String _fitNote(String note) {
+    var n = note;
+    while (utf8.encode(n).length > maxSignedSosNoteBytes) {
+      n = String.fromCharCodes(n.runes.take(n.runes.length - 1));
+    }
+    return n;
   }
 
   /// Sends a new frame for an existing bubble. A DM update makes the
@@ -365,8 +393,7 @@ mixin _Locations on _ChatServiceCore {
     int rssi,
     DateTime at,
   ) {
-    final now =
-        at; // when the board heard it (earlier if it waited in the inbox)
+    final now = _positionTime(inner, at);
     final SharedLocation loc;
     final l = inner.location;
     if (l != null) {
@@ -414,6 +441,41 @@ mixin _Locations on _ChatServiceCore {
       rssi: rssi,
       location: loc,
       sentAt: base.sentAt,
+    );
+  }
+
+  /// A private SOS (PROTOCOL.md §3.6.3).
+  @override
+  ChatMessage _incomingGroupSos(
+    Frame f,
+    InnerPlaintext inner,
+    int rssi,
+    DateTime at,
+  ) {
+    final ext = inner.ext! as GroupSosBody;
+    final base = _incoming(f, inner, rssi, at);
+    return ChatMessage(
+      msgId: f.msgId,
+      text: SharedLocation.previewText(LocationKind.sos),
+      outgoing: false,
+      at: at,
+      senderUserId: inner.sender,
+      senderName: base.senderName,
+      status: DeliveryStatus.delivered,
+      rssi: rssi,
+      sentAt: base.sentAt,
+      location: SharedLocation(
+        kind: LocationKind.sos,
+        updatedAt: _positionTime(inner, at),
+        point: ext.sos.hasPosition
+            ? GeoPoint.fromE7(ext.sos.latE7!, ext.sos.lonE7!)
+            : null,
+        accuracyM: ext.sos.accuracy,
+        rssi: rssi,
+        ended: !ext.sos.active,
+        note: SosType.tag(SosType.of(ext.type), ext.note),
+        sosId: ext.sosId,
+      ),
     );
   }
 }

@@ -146,7 +146,7 @@ mixin _Images on _ChatServiceCore {
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
     if (!_seenDmCopies.add(copy)) return;
     if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
-    for (final peer in store.peers.where((x) => x.nodeId == f.src)) {
+    for (final peer in _maybeFrom(f, viaPhones: false)) {
       final plain = await cipher.open(
         'dm:${peer.userId}',
         p.ciphertext,

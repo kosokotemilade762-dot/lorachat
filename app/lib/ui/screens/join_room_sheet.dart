@@ -7,6 +7,7 @@ import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/glass.dart';
+import '../widgets/replace_room.dart';
 import '../routes.dart';
 import 'scan_screen.dart';
 import 'thread_screen.dart';
@@ -55,6 +56,12 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
     final nav = Navigator.of(context);
     String? id, error;
     try {
+      final old = await service.replacedByTyped(_name.text, _password.text);
+      if (!mounted) return;
+      if (old != null && !await askReplaceRoom(context, service, old)) {
+        if (mounted) setState(() => _working = false);
+        return;
+      }
       (id, error) = await service.joinRoom(_name.text, _password.text);
     } catch (_) {
       error = "Couldn't save the room's key on this phone. Try again.";

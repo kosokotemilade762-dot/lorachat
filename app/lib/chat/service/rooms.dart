@@ -40,6 +40,23 @@ mixin _Rooms on _ChatServiceCore {
     return _joinWithKey(invite.name, invite.key, invite.protectedRoom);
   }
 
+  /// Why joining [name] with [key] needs a yes first, or null: you're in a
+  /// room with that name and another key, and it would replace that one and
+  /// delete its messages (DECISIONS #110).
+  Conversation? replacedBy(String name, Uint8List key) {
+    final c = store.conversation(ChatService.roomId(name));
+    final old = keys.room(name);
+    if (c == null || old == null || ChatService._equal(old, key)) return null;
+    return c.joined || c.messages.isNotEmpty ? c : null;
+  }
+
+  /// The same for a name and password typed in.
+  Future<Conversation?> replacedByTyped(String input, String password) async {
+    final name = MeshCrypto.normalizeRoomName(input);
+    if (name == null || name == MeshCrypto.meshRoomName) return null;
+    return replacedBy(name, await MeshCrypto.roomKey(name, password));
+  }
+
   /// An invite QR code for a room you're in, or null (#mesh, or no key).
   RoomInvite? inviteFor(String conversationId) {
     final c = store.conversation(conversationId);
@@ -58,10 +75,13 @@ mixin _Rooms on _ChatServiceCore {
     Uint8List key,
     bool protected,
   ) async {
-    await keys.addRoom(name, key);
     final id = ChatService.roomId(name);
     final existing = store.conversation(id);
-    if (existing != null && existing.roomTag != MeshCrypto.roomTag(key)) {
+    final old = keys.room(name);
+    final other = old != null && !ChatService._equal(old, key);
+    await keys.addRoom(name, key);
+    if (existing != null &&
+        (other || existing.roomTag != MeshCrypto.roomTag(key))) {
       // Same name, different password: a different room. Start it fresh.
       store.removeConversation(id);
     }

@@ -18,6 +18,7 @@ import 'package:lorachat/link/node_link.dart';
 import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
+import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 /// FakeNodeLink that also records every SEND the app gives the board.
@@ -54,7 +55,13 @@ class RecordingLink extends FakeNodeLink {
 /// Slow async setup (Argon2, X25519) happens outside fake time; the board,
 /// timers and chat logic run inside it.
 class Harness {
-  Harness(FakeAsync fake, this.world, this.identity, {DemoTimings? timings}) {
+  Harness(
+    FakeAsync fake,
+    this.world,
+    this.identity, {
+    DemoTimings? timings,
+    ChatRepository? repo,
+  }) {
     final clock = fake.getClock(DateTime(2026, 11, 8, 20));
     link = RecordingLink(
       world: world,
@@ -66,6 +73,7 @@ class Harness {
     keys = KeyRing(identity, secrets);
     store = ChatStore(
       me: LocalUser(userId: identity.userId, nickname: 'You'),
+      repo: repo,
     );
     service = ChatService(
       link: link,
