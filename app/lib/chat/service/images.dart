@@ -139,7 +139,7 @@ mixin _Images on _ChatServiceCore {
 
   /// IMG_OFFER: decrypted like a DM, ACKed like a DM (PROTOCOL.md §3.8.2).
   @override
-  Future<void> _onImgOffer(Frame f, int rssi, DateTime at) async {
+  Future<void> _onImgOffer(Frame f, int? rssi, DateTime at) async {
     const viaPhones = false; // pictures only come over LoRa
     final p = ImgOfferPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;

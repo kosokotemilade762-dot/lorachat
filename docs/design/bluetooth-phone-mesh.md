@@ -1,8 +1,8 @@
 # Bluetooth phone mesh
 
-Status: approved (slices 1 to 3) · Approved by: Timmy · Date: 2026-12-24
+Status: approved (slices 1 to 4) · Approved by: Timmy · Date: 2026-12-24
 ("using the agent workflow you will add this to lorachat"; "Run slice 2 and 3 do everything until
-completed then I will test"). Rules marked *default* were filled in by
+completed then I will test"; "continue and do slice 4"). Rules marked *default* were filled in by
 the agent and are Timmy's to change.
 
 ## Part 1. The plain-language page
@@ -24,7 +24,7 @@ the agent and are Timmy's to change.
 |---|---|---|
 | `lib/protocol/phone_message.dart` | Messages and pieces between phones (PROTOCOL.md §7) | import Flutter |
 | `lib/link/phone_transport*.dart` | Bluetooth in both roles, with `universal_ble` | know about messages |
-| `lib/link/phone_mesh_link.dart` | Who is linked; looks like a board to the chat code | know about chats |
+| `lib/link/phone_mesh_link.dart` | Who is linked, and passing frames on; looks like a board to the chat code | know about chats, send to a board |
 | `lib/link/switchable_node_link.dart` | Board, demo or phones; back to the board by itself | |
 | `lib/link/phone_offer.dart` | When to ask (S2) | switch by itself |
 | `lib/chat/` | Which network a message goes out on, and answers back the way it came | pass on others' frames |
@@ -55,9 +55,10 @@ pieces → the other phone's `PhoneMeshLink` → `ChatService` → DM_ACK the sa
 | U5 | My own message while my board works and a phone is near | *default:* LoRa as always, plus a copy to the phone (DECISIONS #105) |
 | U6 | "While someone is actively finding you" | *default:* while someone who gets the location is in Bluetooth range: every 12 s. The app can't know that a friend has Find open without a new message type |
 | U7 | "I'm safe" when a phone that got the SOS has left | *default:* wait up to 30 minutes for it |
+| U8 | More than 5 phones in one spot | Open: 5 that are all linked to each other leave no link for a sixth |
 
-**Slices.** "Pass test" numbers are the ones on Timmy's idea page. S1 to S3 are one PR: Timmy
-asked for all three before his test. From S4 on, one PR each, after he has tested the one before.
+**Slices.** "Pass test" numbers are the ones on Timmy's idea page. S1 to S4 are one PR: Timmy
+asked for them before his test. From S5 on, one PR each, after he has tested the one before.
 
 - [ ] **S1 (built, not phone-tested): direct chat, apps open, both boards off.** Switch on the Board tab. Idea page tests 1
   (50 DMs each way) and 7 (board back, for the phone whose board returns). In
@@ -66,7 +67,8 @@ asked for all three before his test. From S4 on, one PR each, after he has teste
   Asks after ~30 s without the board, once per disconnect. Pass tests 2, 3, 7.
 - [ ] **S3 (built, not phone-tested): location and SOS.** An SOS skips the question. "I'm safe"
   reaches phones nearby even if the board came back meanwhile. Pass tests 9, 10, 11.
-- [ ] **S4: relaying and relay canceling.** TTL up to 7. Pass test 4 (3 phones).
+- [ ] **S4 (built, not phone-tested): relaying and relay canceling.** TTL up to 7. Pass test 4 (3 phones).
+  DECISIONS #107.
 - [ ] **S5: history sync** for rooms, last 6 h. Pass test 5.
 - [ ] **S6: couriers** for DMs, 3 phones, 24 h, text only. Pass test 6.
 - [ ] **S7: "getting warmer".** Pass test 12. Android's "never for location" promise on Bluetooth

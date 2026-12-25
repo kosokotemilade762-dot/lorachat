@@ -311,6 +311,7 @@ void main() {
   test("I'm safe is tried again for a phone that missed it", () {
     fakeAsync((fake) {
       final [ada, kofi, mia] = people(fake, 3);
+      ada.radio.air.tooFar.add({'Kofi', 'Mia'}); // Mia can't pass it on
       kofi.link.setUsePhones(true);
       mia.link.setUsePhones(true);
       final (loc, _) = location(ada);

@@ -38,7 +38,8 @@ mixin _RoomConfirmations on _ChatServiceCore {
   void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones}) {
     final key = _ackKey(f.src, f.msgId);
     if (_roomAckTimers.containsKey(key)) return;
-    if (f.ttl < ttl) return; // relayed: our ACK couldn't reach the sender
+    // Relayed: our ACK couldn't reach the sender.
+    if (!_isDirect(f, viaPhones: viaPhones)) return;
     if (_rng.nextDouble() * _directNeighbours(viaPhones: viaPhones) >=
         ChatService.roomAckTarget) {
       return;

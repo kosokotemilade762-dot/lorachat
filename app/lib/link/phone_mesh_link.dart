@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../protocol/ble_message.dart';
+import '../protocol/crc16.dart';
 import '../protocol/frame.dart';
 import '../protocol/phone_message.dart';
 import 'ble_node_link.dart';
@@ -25,6 +26,25 @@ class _Phone {
 
   /// The last write, so messages never mix their pieces.
   Future<void> tail = Future.value();
+
+  double _relays = PhoneMeshLink.relayBurst.toDouble();
+  DateTime? _relaysAt;
+
+  /// Whether one more frame from this link may be passed on now.
+  bool mayRelay(DateTime now) {
+    final last = _relaysAt;
+    _relaysAt = now;
+    if (last != null) {
+      final s = now.difference(last).inMilliseconds / 1000;
+      _relays = min(
+        PhoneMeshLink.relayBurst.toDouble(),
+        _relays + s * PhoneMeshLink.relaysPerSecond,
+      );
+    }
+    if (_relays < 1) return false;
+    _relays--;
+    return true;
+  }
 }
 
 /// Other phones, directly over Bluetooth (PROTOCOL.md §7): instead of a board
@@ -32,8 +52,8 @@ class _Phone {
 ///
 /// To the chat code it looks like a board that is `connected` while at least
 /// one phone is linked and `scanning` otherwise. Every phone advertises and
-/// scans at once. Frames only go to directly linked phones; relaying is a
-/// later slice (docs/design/bluetooth-phone-mesh.md).
+/// scans at once. Phones pass frames on to each other ([_relayOn]), never to a
+/// board (PROTOCOL.md §7.6).
 class PhoneMeshLink extends NodeLink {
   PhoneMeshLink({
     required this.bluetooth,
@@ -55,6 +75,27 @@ class PhoneMeshLink extends NodeLink {
   static const retryAfter = Duration(seconds: 5);
   static const byeTimeout = Duration(seconds: 2);
   static const writeTimeout = Duration(seconds: 10);
+
+  /// Hops a frame from here may take; the most the header can carry.
+  static const phoneTtl = maxTtl;
+
+  /// The random wait before passing a frame on. Copies that come in meanwhile
+  /// show who has it already.
+  static const minRelayDelayMs = 50, maxRelayDelayMs = 250;
+
+  /// One link can't make this phone pass on more than this: a burst, then a
+  /// steady rate.
+  static const relayBurst = 40, relaysPerSecond = 4;
+
+  static const _maxSeen = 512;
+  static const _maxWaiting = 64;
+
+  /// Somebody further away is in reach this long after their last frame. They
+  /// announce themselves about every 10 minutes.
+  static const reachFor = Duration(minutes: 15);
+
+  /// Not more often than this do we answer someone new further away.
+  static const answerGap = Duration(seconds: 10);
 
   /// Two phones that see each other at the same moment would both connect.
   static const maxConnectDelayMs = 1500;
@@ -88,6 +129,26 @@ class PhoneMeshLink extends NodeLink {
 
   @override
   Set<int> get near => {for (final p in _phones.values) ?p.userId};
+
+  /// Linked, or heard through other phones a short while ago.
+  @override
+  bool reaches(int userId) =>
+      near.contains(userId) || _inReach(phoneIdOf(userId));
+
+  bool _inReach(int phone) {
+    final f = _far[phone];
+    return f != null && now().difference(f.at) < reachFor;
+  }
+
+  /// Phones heard through others: phone id -> when, and over which link.
+  final Map<int, ({DateTime at, _Phone via})> _far = {};
+  Timer? _answerTimer;
+  DateTime? _answeredAt;
+
+  /// Frames sent or heard lately, and who is known to have each: a copy of one
+  /// is neither shown nor passed on again. The same rule as the boards' (§6.4).
+  final Map<String, Set<_Phone>> _seen = {};
+  final Map<String, Timer> _waiting = {}; // about to be passed on
 
   @override
   bool get isDemo => false;
@@ -185,6 +246,15 @@ class PhoneMeshLink extends NodeLink {
     }
     _phones.clear();
     _retryAt.clear();
+    for (final t in _waiting.values) {
+      t.cancel();
+    }
+    _waiting.clear();
+    _seen.clear();
+    _far.clear();
+    _answerTimer?.cancel();
+    _answerTimer = null;
+    _answeredAt = null;
   }
 
   /// Turns Bluetooth mode off, telling linked phones so they let go too.
@@ -335,10 +405,90 @@ class PhoneMeshLink extends NodeLink {
     } on FrameFormatException {
       return;
     }
+    final key = _keyOf(f);
+    final has = _seen[key];
+    if (has != null) {
+      has.add(p); // no need to send it there any more
+      return;
+    }
+    _remember(key).add(p);
+    final direct = p.userId != null && phoneIdOf(p.userId!) == f.src;
+    if (!direct) _heardFar(p, f);
+    if (f.dst != phoneId && f.ttl > 0) _relayLater(p, f, key);
     if (f.dst != broadcastId && f.dst != phoneId) return;
-    // 0 = not measured: some links come from a phone we never scanned.
-    final rssi = (_rssi[p.deviceId] ?? 0).clamp(-128, 0);
+    // 0 = not measured: it came through others, or the link comes from a phone
+    // we never scanned.
+    final rssi = direct ? (_rssi[p.deviceId] ?? 0).clamp(-128, 0) : 0;
     onBytesFromNode(BleRecv(rssi: rssi, frame: raw).encode());
+  }
+
+  // ------------------------------------------------------------ passing on
+
+  static String _keyOf(Frame f) => '${f.src}:${f.msgId}:${crc16(f.payload)}';
+
+  Set<_Phone> _remember(String key) {
+    if (_seen.length >= _maxSeen) _seen.remove(_seen.keys.first);
+    return _seen[key] = {};
+  }
+
+  /// Someone further away. If they are new, they don't know about us either:
+  /// say who we are, a little later so that not everyone does at once.
+  void _heardFar(_Phone p, Frame f) {
+    final known =
+        _inReach(f.src) || near.any((user) => phoneIdOf(user) == f.src);
+    _far[f.src] = (at: now(), via: p);
+    if (known || f.type != FrameType.announce || _announce == null) return;
+    if (_answerTimer?.isActive ?? false) return;
+    final last = _answeredAt;
+    final gap = last == null
+        ? Duration.zero
+        : answerGap - now().difference(last);
+    final wait = Duration(milliseconds: 500 + _rng.nextInt(2000));
+    _answerTimer = Timer(gap > wait ? gap : wait, () {
+      _answeredAt = now();
+      final frame = _frame(_announce!, msgId: _newId());
+      for (final to in _targets(broadcastId)) {
+        unawaited(_write(to, frame));
+      }
+    });
+  }
+
+  void _relayLater(_Phone from, Frame f, String key) {
+    // Pictures are board-only for now.
+    if (f.type == FrameType.imgOffer ||
+        f.type == FrameType.imgChunk ||
+        f.type == FrameType.imgReq) {
+      return;
+    }
+    if (_waiting.length >= _maxWaiting || !from.mayRelay(now())) return;
+    final wait =
+        minRelayDelayMs + _rng.nextInt(maxRelayDelayMs - minRelayDelayMs);
+    _waiting[key] = Timer(Duration(milliseconds: wait), () {
+      _waiting.remove(key);
+      _relayOn(f, key);
+    });
+  }
+
+  /// Passes [f] on to linked phones that aren't known to have it. Hearing it
+  /// from one phone doesn't cancel the others: unlike on LoRa, they may not
+  /// have heard that copy.
+  void _relayOn(Frame f, String key) {
+    final has = _seen[key] ?? const <_Phone>{};
+    final frame = PhoneFrame(
+      Frame(
+        type: f.type,
+        flags: f.flags,
+        ttl: f.ttl - 1,
+        src: f.src,
+        dst: f.dst,
+        msgId: f.msgId,
+        payload: f.payload,
+      ).encode(),
+    );
+    for (final p in _targets(f.dst)) {
+      if (has.contains(p) || phoneIdOf(p.userId!) == f.src) continue;
+      unawaited(_write(p, frame));
+    }
   }
 
   Future<void> _close(_Phone p, {bool bye = true}) async {
@@ -354,6 +504,7 @@ class PhoneMeshLink extends NodeLink {
     final p = _phones.remove(linkId);
     if (p == null) return;
     p.helloTimer?.cancel();
+    _far.removeWhere((_, f) => f.via == p);
     if (state == LinkState.connected && nearby == 0) {
       setState(LinkState.scanning);
     } else {
@@ -363,23 +514,29 @@ class PhoneMeshLink extends NodeLink {
 
   // -------------------------------------------------------------- sending
 
-  PhoneFrame _frame(BleSend s, {int? msgId}) => PhoneFrame(
-    Frame(
+  /// Our own frame. The app's TTL setting is for LoRa; only "one hop" (0)
+  /// means the same here.
+  PhoneFrame _frame(BleSend s, {int? msgId}) {
+    final f = Frame(
       type: s.type,
-      ttl: s.ttl,
+      ttl: s.ttl == 0 ? 0 : phoneTtl,
       src: phoneId,
       dst: s.dst,
       msgId: msgId ?? s.msgId,
       payload: s.payload,
-    ).encode(),
-  );
+    );
+    _remember(_keyOf(f)); // so that a copy coming back is ignored
+    return PhoneFrame(f.encode());
+  }
 
-  /// Everyone, or just the recipient. A second link to the same person only
-  /// lasts a moment, and their phone ignores copies.
-  Iterable<_Phone> _targets(int dst) => _phones.values.where((p) {
-    final user = p.userId;
-    return user != null && (dst == broadcastId || phoneIdOf(user) == dst);
-  });
+  /// Just the recipient if they are linked, otherwise everyone: somebody may
+  /// know the way. A second link to the same person only lasts a moment, and
+  /// their phone ignores copies.
+  List<_Phone> _targets(int dst) {
+    final all = _phones.values.where((p) => p.userId != null).toList();
+    final them = all.where((p) => phoneIdOf(p.userId!) == dst).toList();
+    return them.isEmpty ? all : them;
+  }
 
   Future<bool> _write(_Phone p, PhoneMessage m) {
     final done = p.tail.then((_) async {
@@ -418,9 +575,10 @@ class PhoneMeshLink extends NodeLink {
     if (message is! BleSend) return true; // questions only a board can answer
     if (message.type == FrameType.announce) _announce = message;
     final took = <int>{};
+    final frame = _frame(message);
     await Future.wait([
       for (final p in _targets(message.dst))
-        _write(p, _frame(message)).then((ok) {
+        _write(p, frame).then((ok) {
           if (ok) took.add(p.userId!);
         }),
     ]);

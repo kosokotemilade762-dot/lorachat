@@ -212,7 +212,7 @@ mixin _PollsAndPins on _ChatServiceCore {
     Conversation conv,
     Frame f,
     InnerPlaintext inner,
-    int rssi,
+    int? rssi,
     DateTime at,
   ) {
     final ext = inner.ext!;

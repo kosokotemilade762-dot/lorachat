@@ -12,9 +12,9 @@ each based on the one before. Large files are split and nothing should look or a
 Pull request 18 contains all of it, so one phone test of its build covers both. Not tested on a
 phone or board.
 
-**Bluetooth mode, slices 1 to 3** (phones talk with no board; ask first; location and SOS): built
+**Bluetooth mode, slices 1 to 4** (phones talk with no board; ask first; location and SOS; hops): built
 2026-12-24 and 25 on top of pull request 18, waiting for the owner's test with an Android phone, an
-iPhone and a board (`docs/PHASE_BLUETOOTH.md`). DECISIONS #104-#106. Slices 4 to 7 are in `docs/design/bluetooth-phone-mesh.md`.
+iPhone and a board (`docs/PHASE_BLUETOOTH.md`). DECISIONS #104-#107. Slices 5 to 7 are in `docs/design/bluetooth-phone-mesh.md`.
 
 ## History
 

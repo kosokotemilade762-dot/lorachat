@@ -144,7 +144,8 @@ class HowItWorksScreen extends StatelessWidget {
         'Is your board off or empty? After about 30 seconds LoRaChat asks if '
             'you want Bluetooth mode. Your phone then messages LoRaChat '
             'phones near you directly, in the same chats.',
-        'It works at short range, and LoRaChat has to stay open. Friends with '
+        'Each hop is short, but messages can go on through other LoRaChat '
+            'phones in between. LoRaChat has to stay open. Friends with '
             'a working board can still get your messages when they are near.',
         'When your board is back, LoRaChat goes back to it by itself.',
         'An SOS never waits for that question: it goes to phones near you '

@@ -1,9 +1,10 @@
-# Bluetooth mode, slices 1 to 3: phone test
+# Bluetooth mode, slices 1 to 4: phone test
 
 **Tested with simulated phones only. Nothing here has run over real Bluetooth yet.**
-Design: `docs/design/bluetooth-phone-mesh.md`. DECISIONS #104 to #106.
+Design: `docs/design/bluetooth-phone-mesh.md`. DECISIONS #104 to #107.
 
-You need one Android phone (**A**), one iPhone (**B**), both with this build, and at least one board.
+You need one Android phone (**A**), one iPhone (**B**), both with this build, and at least one board. For
+tests 16 to 19 also a third phone.
 Get the app from the pull request's Checks: "Android app" → `lorachat-apk`; "iOS app (unsigned)" →
 `LoRaChat-ipa`. No firmware change. Keep both apps open and on screen unless a step says otherwise.
 
@@ -47,9 +48,22 @@ With a third phone in #mesh that A didn't share with: it must not show A on its 
 | 14 | Send an SOS again, then switch A's board on | A says it goes over LoRa and Bluetooth. B still shows one SOS. |
 | 15 | Tap "I'm safe" on A | It ends on B, and on any phone that got it over LoRa. |
 
+## Through another phone (3 phones)
+
+Any third phone (**C**) with this build. All three in Bluetooth mode, boards off, apps open. The walls
+of a building help: A and C must **not** reach each other directly.
+
+| # | Do this | Pass looks like |
+|---|---|---|
+| 16 | Put B in the middle. Walk A and C apart until A and C each say "1 phone nearby" and B says "2 phones nearby" | The counts stay like that for a minute. |
+| 17 | Send 10 DMs from A to C and 10 back, and one #mesh message from A | All DMs show delivered, once each. The #mesh message is on B and C. B doesn't see the DMs. |
+| 18 | A shares live with C and moves; then A sends an SOS, then "I'm safe" | C's pin moves every 10 to 15 s and B shows no pin before the SOS. The alarm comes on B and C, and ends on both. |
+| 19 | Close the app on B, and send a DM from A to C | It does not arrive, and shows "failed" after a few minutes. Open B again: it is delivered by itself. |
+
 Please write down: phone models, the distance in test 3, how long linking took in tests 1 and 12, and
 the battery used in an hour with the board connected.
 
 Known limits: a phone that never had a board and isn't in Bluetooth mode doesn't hear an SOS. Both
-apps must be open or only just in the background. Not built yet: passing messages through other
-phones, room history, pictures over Bluetooth.
+apps must be open or only just in the background. With more than 5
+phones in one spot, one may be left out. Not built yet: room history, carrying a DM to someone who
+is out of reach, pictures over Bluetooth.

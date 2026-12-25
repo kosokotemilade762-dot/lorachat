@@ -37,6 +37,12 @@ import 'ble_node_link_test.dart' show FakeTransport;
 class FakeAir {
   final phones = <FakePhone>[];
   final links = <(FakePhone, FakePhone)>{}; // who connected, to whom
+  final tooFar = <Set<String>>[]; // pairs of names out of range
+
+  bool hears(FakePhone a, FakePhone b) =>
+      a.up &&
+      b.up &&
+      !tooFar.any((p) => p.contains(a.name) && p.contains(b.name));
 }
 
 class FakePhone implements PhoneTransport {
@@ -64,7 +70,7 @@ class FakePhone implements PhoneTransport {
   Future<void> start() async {
     _scan = Timer.periodic(const Duration(milliseconds: 500), (_) {
       for (final p in air.phones) {
-        if (p != this && p.up && inRange) _events.add(PhoneFound(p.name, -60));
+        if (p != this && air.hears(this, p)) _events.add(PhoneFound(p.name, -60));
       }
     });
   }
@@ -82,7 +88,7 @@ class FakePhone implements PhoneTransport {
   Future<void> connect(String deviceId) async {
     await Future<void>.delayed(const Duration(milliseconds: 200));
     final p = air.phones.firstWhere((p) => p.name == deviceId);
-    if (!p.up || !up) throw StateError('out of range');
+    if (!air.hears(this, p)) throw StateError('out of range');
     air.links.add((this, p));
     p._events.add(PhoneOpened('in:$name', name, outgoing: false));
     _events.add(PhoneOpened('out:$deviceId', deviceId, outgoing: true));
@@ -281,7 +287,8 @@ void main() {
       fake.elapse(const Duration(seconds: 1));
       expect(ada.phones.nearby, 1);
       ada.chat.sendText(chat, 'where are you?');
-      fake.elapse(const Duration(seconds: 1));
+      // The third phone might know the way, so it is tried a few times.
+      fake.elapse(const Duration(minutes: 4));
       expect(ada.withApp(kofi).single.status, DeliveryStatus.failed);
 
       kofi.radio.inRange = true;

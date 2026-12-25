@@ -514,6 +514,10 @@ abstract class _ChatServiceCore {
         : _Route(out, nodeId);
   }
 
+  /// Straight from the sender: no board or phone in between spent any TTL.
+  bool _isDirect(Frame f, {required bool viaPhones}) =>
+      f.ttl >= (viaPhones ? maxTtl : ttl);
+
   /// The way to [peer] (null: a room): the link in use. Someone whose board
   /// was never heard is reached phone to phone if they are near.
   _Route? _routeTo(Peer? peer) {
@@ -943,7 +947,7 @@ abstract class _ChatServiceCore {
       case final BleRecv r:
         await _onFrame(
           r.frame,
-          r.rssi,
+          viaPhones && r.rssi == 0 ? null : r.rssi, // 0: not measured
           ageS: 0,
           isPeerReplay: false,
           viaPhones: viaPhones,
@@ -1150,7 +1154,7 @@ abstract class _ChatServiceCore {
     Conversation conv,
     Frame f,
     InnerPlaintext inner,
-    int rssi,
+    int? rssi,
     DateTime at,
   );
   void _watchExpiry();
@@ -1159,14 +1163,14 @@ abstract class _ChatServiceCore {
   void _scheduleRepeat(int msgId, _Pending p);
   Future<void> _onFrame(
     Uint8List raw,
-    int rssi, {
+    int? rssi, {
     required int ageS,
     required bool isPeerReplay,
     required bool viaPhones,
   });
   void _onAnnounce(
     Frame f,
-    int rssi,
+    int? rssi,
     int ageS, {
     required bool live,
     required bool viaPhones,
@@ -1174,14 +1178,14 @@ abstract class _ChatServiceCore {
   Future<void> _announceOn(NodeLink out);
   void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones});
   Future<void> _onRoomAck(Frame f, {required bool viaPhones});
-  Future<void> _onImgOffer(Frame f, int rssi, DateTime at);
+  Future<void> _onImgOffer(Frame f, int? rssi, DateTime at);
   bool _haveDm(Conversation conv, int userId, int msgId);
   Future<void> _sendAck(Peer peer, Frame dmFrame, {required bool viaPhones});
-  ChatMessage _incoming(Frame f, InnerPlaintext inner, int rssi, DateTime at);
+  ChatMessage _incoming(Frame f, InnerPlaintext inner, int? rssi, DateTime at);
   ChatMessage _incomingLocation(
     Frame f,
     InnerPlaintext inner,
-    int rssi,
+    int? rssi,
     DateTime at,
   );
 }

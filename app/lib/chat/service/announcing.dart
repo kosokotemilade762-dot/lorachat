@@ -90,7 +90,7 @@ mixin _Announcing on _ChatServiceCore {
   @override
   void _onAnnounce(
     Frame f,
-    int rssi,
+    int? rssi,
     int ageS, {
     required bool live,
     required bool viaPhones,

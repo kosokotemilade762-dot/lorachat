@@ -7,7 +7,7 @@ mixin _Receiving on _ChatServiceCore {
   @override
   Future<void> _onFrame(
     Uint8List raw,
-    int rssi, {
+    int? rssi, {
     required int ageS,
     required bool isPeerReplay,
     required bool viaPhones,
@@ -20,7 +20,7 @@ mixin _Receiving on _ChatServiceCore {
     }
     final stored = !isPeerReplay && ageS > 0;
     final at = link.now().subtract(Duration(seconds: ageS));
-    if (!isPeerReplay && !stored && f.ttl >= ttl) {
+    if (!isPeerReplay && !stored && _isDirect(f, viaPhones: viaPhones)) {
       _directHeard[(viaPhones, f.src)] = at;
     }
     // DMs and image offers skip this check: a retry reuses the msg_id, and
@@ -88,7 +88,7 @@ mixin _Receiving on _ChatServiceCore {
 
   Future<void> _onRoomMsg(
     Frame f,
-    int rssi,
+    int? rssi,
     DateTime at, {
     bool stored = false,
     required bool viaPhones,
@@ -160,7 +160,7 @@ mixin _Receiving on _ChatServiceCore {
 
   Future<void> _onDm(
     Frame f,
-    int rssi,
+    int? rssi,
     DateTime at, {
     required bool viaPhones,
   }) async {
@@ -283,7 +283,7 @@ mixin _Receiving on _ChatServiceCore {
     Conversation conv,
     Frame f,
     InnerPlaintext inner,
-    int rssi,
+    int? rssi,
     DateTime at,
   ) {
     final mesh = conv.id == ChatService.meshRoomId;
@@ -296,7 +296,7 @@ mixin _Receiving on _ChatServiceCore {
   ChatMessage _incoming(
     Frame f,
     InnerPlaintext inner,
-    int rssi,
+    int? rssi,
     DateTime at, {
     bool mesh = false,
   }) {

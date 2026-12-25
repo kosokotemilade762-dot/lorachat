@@ -20,7 +20,8 @@ class PhoneOfferCard extends StatefulWidget {
   static List<(IconData, String)> get points => [
     (
       AppIcons.bluetooth,
-      'Works at short range: the other phone has to be near you.',
+      'Works at short range. Messages can hop through other LoRaChat phones '
+          'to go farther.',
     ),
     (
       AppIcons.lock,

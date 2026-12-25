@@ -366,7 +366,7 @@ mixin _Locations on _ChatServiceCore {
   ChatMessage _incomingLocation(
     Frame f,
     InnerPlaintext inner,
-    int rssi,
+    int? rssi,
     DateTime at,
   ) {
     final now =

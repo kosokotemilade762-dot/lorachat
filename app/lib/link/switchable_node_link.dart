@@ -166,6 +166,8 @@ class SwitchableNodeLink extends NodeLink {
   @override
   Set<int> get near => active.near;
   @override
+  bool reaches(int userId) => active.reaches(userId);
+  @override
   Set<int> tookIt(int msgId) => active.tookIt(msgId);
   @override
   bool get boardGone => active.boardGone;

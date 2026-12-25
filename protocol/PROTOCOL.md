@@ -941,8 +941,8 @@ can share a phone ID: `to_user` and the tag check decide, as they do for two peo
   that turns the link off sends `BYE` on every link.
 - If both phones connected to each other, they keep the link made by the one with the **higher
   `user_id`**; its owner closes the other.
-- A frame to broadcast goes to every linked phone, one to a phone ID only to that phone. Nothing is
-  relayed yet, so `ttl` is ignored.
+- A frame to broadcast goes to every linked phone. One to a phone ID goes only to that phone if it is
+  linked, otherwise to every linked phone (7.6).
 - `HELLO` proves nothing: a stranger can claim someone's `user_id` and get, or block, frames meant
   for them. They still can't read or forge any, and no ACK comes back, so the sender sees "failed".
 
@@ -968,3 +968,23 @@ first piece.
   `sent_at` is up to 10 minutes older than the last one it applied from that person. An "I'm safe"
   counts unless it was sent before the running SOS began, and so does a new private SOS (another
   `sos_id`) once the last one is over.
+
+### 7.6 Passing on (DECISIONS #107)
+
+Every phone with the link on passes frames on, also one with a working board. Never to a board.
+
+- **TTL:** a phone sends its own frames with TTL **7**, whatever the app's LoRa setting is, or 0 where
+  §5 asks for 0 (ROOM_ACK). So "straight from the sender" (§5.11) means TTL 7 here.
+- A phone that gets a frame with TTL above 0, not addressed to itself, waits a random **50–250 ms**.
+  Then it sends the frame, with TTL one less and a new CRC, to its linked phones (or only to the one it
+  is addressed to), but not to one that is known to have it: where a copy came from, and the frame's
+  sender. If nobody is left, nothing is sent. A copy heard from one phone doesn't cancel the others:
+  on LoRa they would have heard it too, over a link they have not.
+- **Duplicates:** (`src`, `msg_id`, payload CRC-16), the last **512**, own frames included. A second
+  copy is neither shown nor passed on.
+- **Limits:** per link a burst of **40**, then **4 per second**; at most 64 waiting. What is over the
+  limit is still read by this phone.
+- `IMG_*` frames are not passed on.
+- **Reach:** someone not linked counts as in reach for **15 min** after their last frame, as long as the
+  link it came over is up. On an ANNOUNCE from someone not in reach before, a phone sends its own after
+  0.5–2.5 s, at most every **10 s**.
