@@ -86,6 +86,12 @@ class SosState {
   /// someone may be waiting for "I'm safe".
   bool handedOver = false;
 
+  /// It went out over LoRa, so "I'm safe" must too: phones nearby don't count.
+  bool viaLora = false;
+
+  /// "I'm safe" sent to phones nearby while LoRa still waits for it.
+  int _phonesTold = 0;
+
   /// Why the last attempt didn't go out (e.g. no board), or null.
   String? lastError;
 }
@@ -464,7 +470,8 @@ class LocationService extends ChangeNotifier {
         sosId: l.sosId,
       )
       ..bubbleId = m.msgId
-      ..handedOver = true;
+      ..handedOver = true
+      ..viaLora = true; // Bluetooth mode is never on after a restart
   }
 
   /// Changes the note; it goes out with the next repeat (and now).
@@ -534,7 +541,10 @@ class LocationService extends ChangeNotifier {
       );
       // Also when it was cancelled meanwhile: "I'm safe" needs the bubble.
       s.bubbleId = id ?? s.bubbleId;
-      if (error == null) s.handedOver = true;
+      if (error == null) {
+        s.handedOver = true;
+        if (!service.link.isPhones) s.viaLora = true;
+      }
       if (sosIn(s.groupId) != s) return;
       if (error != null) {
         s.lastError = error;
@@ -545,6 +555,7 @@ class LocationService extends ChangeNotifier {
 
   /// The board's own answer: only this counts as sent.
   void _onSosResult(SosState s, bool sent) {
+    if (sent && !service.link.isPhones) s.viaLora = true;
     if (_disposed || sosIn(s.groupId) != s) return;
     if (sent) {
       s
@@ -591,8 +602,16 @@ class LocationService extends ChangeNotifier {
   /// How long the board may take to say it sent something.
   static const _onAirWait = Duration(seconds: 90);
 
+  static const _loraWaits =
+      "people who got it over LoRa hear you're safe when your board is back";
+
   Future<void> _sendCancel(SosState s, int left) async {
+    if (service.link.isPhones && s.viaLora && s._phonesTold >= 2) {
+      _cancelLater(s, left); // phones know; wait for the board
+      return;
+    }
     final onAir = Completer<bool>();
+    var toPhones = false;
     final (_, error) = await service.sendSos(
       active: false,
       fix: fix,
@@ -601,6 +620,7 @@ class LocationService extends ChangeNotifier {
       groupId: s.groupId,
       sosId: s.sosId,
       onResult: (sent) {
+        toPhones = service.link.isPhones;
         if (!onAir.isCompleted) onAir.complete(sent);
       },
     );
@@ -620,6 +640,13 @@ class LocationService extends ChangeNotifier {
     unawaited(
       onAir.future.timeout(_onAirWait, onTimeout: () => false).then((sent) {
         if (_disposed || sosIn(s.groupId) != null) return;
+        if (sent && toPhones && s.viaLora) {
+          s._phonesTold++;
+          _safeWaiting[key] = _loraWaits;
+          _cancelLater(s, left);
+          notifyListeners();
+          return;
+        }
         if (sent) {
           _safeWaiting.remove(key);
         } else {

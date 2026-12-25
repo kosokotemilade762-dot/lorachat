@@ -54,6 +54,7 @@ class _Pending {
     this.imageOffer = false,
     this.roomAck = false,
     this.demo = false,
+    this.phones = false,
     this.onResult,
   });
   final String conversationId;
@@ -61,6 +62,10 @@ class _Pending {
   /// Sent through the demo board: a retry must never cross over to the real
   /// radio, or the other way round.
   final bool demo;
+
+  /// First sent in Bluetooth mode. Room messages stay on the network they
+  /// were sent on: the other one has other people. A DM may switch.
+  final bool phones;
 
   /// Told once whether the first try really went out over the radio.
   void Function(bool sent)? onResult;
@@ -198,6 +203,7 @@ class ChatService extends _ChatServiceCore
   static const pollEvery = Duration(minutes: 5);
 
   static const notHanded = 'Your board did not take the message';
+  static const notHandedToPhone = 'No phone nearby took the message';
 
   /// The board answers every message with TX_DONE. If none comes (a lost
   /// notification, a restarted board), stop waiting: its queue is never this
@@ -238,7 +244,11 @@ abstract class _ChatServiceCore {
     images =
         ImageTransfers(
             cipher: cipher,
-            send: link.send,
+            // Pictures stay on LoRa: a transfer that was running must not go
+            // on through phones.
+            send: (m) async {
+              if (!link.isPhones) await link.send(m);
+            },
             myUserId: () => store.me.userId,
             now: link.now,
             random: _rng,
@@ -490,13 +500,16 @@ abstract class _ChatServiceCore {
       imageOffer: imageOffer && peer != null,
       roomAck: roomAck && peer == null,
       demo: link.isDemo,
+      phones: link.isPhones,
       onResult: onResult,
     );
     _pending[msgId] = pending;
     if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
     return await _transmit(msgId, pending, conv, nodeId)
         ? null
-        : ChatService.notHanded;
+        : (link.isPhones
+              ? ChatService.notHandedToPhone
+              : ChatService.notHanded);
   }
 
   /// Encrypts [p] with a fresh nonce and hands it to the board. Used for the
@@ -595,6 +608,7 @@ abstract class _ChatServiceCore {
           conv == null ||
           link.state != LinkState.connected ||
           link.isDemo != p.demo ||
+          link.isPhones != p.phones ||
           nodeId == null) {
         _pending.remove(msgId);
         return;
@@ -954,7 +968,7 @@ abstract class _ChatServiceCore {
     required bool isPeerReplay,
   });
   void _onAnnounce(Frame f, int rssi, int ageS, {required bool live});
-  void _scheduleRoomAck(Conversation conv, Frame f);
+  void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones});
   Future<void> _onRoomAck(Frame f);
   Future<void> _onImgOffer(Frame f, int rssi, DateTime at);
   bool _haveDm(Conversation conv, int userId, int msgId);

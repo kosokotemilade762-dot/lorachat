@@ -19,6 +19,9 @@ app from the pull request's Checks: "Android app" → `lorachat-apk`; "iOS app (
 | 8 | On a phone that was paired with a board, switch the board on | It goes back to the board by itself and the chat is still there. The other phone drops to "Looking…" (slice 2 fixes that). |
 | 9 | With 2 Android phones, or 2 iPhones, repeat 1 to 3 | Same. |
 
+Don't use a real SOS for this test. If the board comes back while an SOS from Bluetooth mode is on, the
+phones nearby don't get your "I'm safe" (slice 3 fixes that), so tell them yourself.
+
 Please write down: phone models, distance in test 5, and how long linking took in test 1.
 
 Not in this slice: asking before switching, relaying, SOS without turning the mode on, pictures, and

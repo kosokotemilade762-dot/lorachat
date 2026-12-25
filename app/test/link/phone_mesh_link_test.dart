@@ -19,13 +19,17 @@ import 'package:lorachat/link/node_link.dart';
 import 'package:lorachat/link/phone_mesh_link.dart';
 import 'package:lorachat/link/phone_transport.dart';
 import 'package:lorachat/link/switchable_node_link.dart';
+import 'package:lorachat/location/location_service.dart';
+import 'package:lorachat/location/position_source.dart';
 import 'package:lorachat/media/image_shrink.dart';
 import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
+import 'package:lorachat/protocol/image_payloads.dart';
 import 'package:lorachat/protocol/phone_message.dart';
 import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/ui/format.dart';
 
+import '../chat/location_test.dart' show FakePositions;
 import 'ble_node_link_test.dart' show FakeTransport;
 
 /// Phones in range of each other. Writes land in order after a short delay;
@@ -45,7 +49,8 @@ class FakePhone implements PhoneTransport {
   final _events = StreamController<PhoneEvent>.broadcast();
   Timer? _scan;
   bool inRange = true;
-  bool stuckWrites = false;
+  Completer<void>? stuck;
+  bool failWrites = false;
   bool get up => _scan != null && inRange;
 
   @override
@@ -107,7 +112,8 @@ class FakePhone implements PhoneTransport {
 
   @override
   Future<void> write(String linkId, Uint8List data) async {
-    if (stuckWrites) return Completer<void>().future;
+    if (stuck != null) await stuck!.future;
+    if (failWrites) throw StateError('write failed');
     await Future<void>.delayed(const Duration(milliseconds: 10));
     if (data.length > chunk) throw StateError('piece too long');
     final l = air.links.where(
@@ -444,10 +450,194 @@ void main() {
     });
   });
 
+  /// What Ada's board was asked to send, by frame type.
+  Iterable<BleSend> overLora(App a, int type) =>
+      a.board.writes.whereType<BleSend>().where((m) => m.type == type);
+
+  test("I'm safe still goes out over LoRa when the SOS did", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(seconds: 2));
+      final loc = LocationService(
+        service: ada.chat,
+        store: ada.store,
+        positions: FakePositions(),
+        headings: NoHeadingSource(),
+        now: ada.link.now,
+      );
+      loc.startSos();
+      fake.elapse(const Duration(seconds: 2));
+      expect(overLora(ada, FrameType.roomMsg), hasLength(1));
+
+      ada.board.drop();
+      ada.board.failConnect = true;
+      fake.elapse(const Duration(milliseconds: 100));
+      ada.link.setUsePhones(true);
+      fake.elapse(const Duration(seconds: 70)); // the SOS repeats
+      loc.cancelSos();
+      fake.elapse(const Duration(minutes: 2));
+      final sos = kofi.store
+          .conversation(ChatService.meshRoomId)!
+          .messages
+          .last
+          .location!;
+      expect(sos.ended, isTrue, reason: 'phones nearby are told too');
+      expect(loc.safeWaiting(null), isTrue, reason: 'LoRa was not told');
+      expect(loc.safeProblem(null), contains('LoRa'));
+
+      ada.board.failConnect = false;
+      fake.elapse(const Duration(minutes: 2));
+      expect(ada.link.usingPhones, isFalse);
+      expect(loc.safeWaiting(null), isFalse);
+      expect(overLora(ada, FrameType.roomMsg), hasLength(3));
+      loc.dispose();
+    });
+  });
+
+  test('a room message is not repeated on the other network', () {
+    fakeAsync((fake) {
+      final [ada, _] = linked(fake);
+      ada.chat.sendText(ChatService.meshRoomId, 'only to phones nearby');
+      fake.elapse(const Duration(milliseconds: 100));
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(minutes: 2));
+      expect(ada.link.usingPhones, isFalse);
+      expect(overLora(ada, FrameType.roomMsg), isEmpty);
+    });
+  });
+
+  test('a room receipt never crosses to the other network', () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      ada.board.noInfo = true;
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(seconds: 2));
+      ada.link.messages.listen((m) {
+        if (m is BleRecv) ada.link.setUsePhones(false);
+      });
+      kofi.chat.sendText(ChatService.meshRoomId, 'hi all');
+      fake.elapse(const Duration(seconds: 5));
+      final room = ada.store.conversation(ChatService.meshRoomId)!;
+      expect(room.messages.single.text, 'hi all');
+      expect(overLora(ada, FrameType.roomAck), isEmpty);
+    });
+  });
+
+  test("a phone can't touch a picture offered over LoRa", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      ada.link.real.connect(myBoard);
+      fake.elapse(const Duration(seconds: 2));
+      ada.store.peer(kofi.userId)!.nodeId = 0x2E11;
+      ada.chat.sendImage(
+        ada.dm(kofi),
+        Thumbnail(bytes: Uint8List(600), width: 1, height: 1),
+      );
+      fake.elapse(const Duration(seconds: 1));
+      final msg = ada.withApp(kofi).single;
+      final offer = ImageOfferInner.decode(msg.image!.offer);
+      bool kept() => ada.chat.images.outgoing(kofi.userId, msg.msgId) != null;
+      expect(kept(), isTrue);
+
+      ada.board.drop();
+      ada.board.failConnect = true;
+      fake.elapse(const Duration(milliseconds: 100));
+      ada.link.setUsePhones(true);
+      fake.elapse(settle);
+      final done = Uint8List(imageBitmapLength(msg.image!.chunks));
+      kofi.chat.cipher.imageReqMac('dm:${ada.userId}', offer.imgId, done).then((
+        mac,
+      ) {
+        kofi.link.send(
+          BleSend(
+            type: FrameType.imgReq,
+            dst: ada.phones.phoneId,
+            ttl: 3,
+            msgId: 99,
+            payload: ImgReqPayload(
+              toUser: ada.userId,
+              imgId: offer.imgId,
+              bitmap: done,
+              mac: mac!,
+            ).encode(),
+          ),
+        );
+      });
+      fake.elapse(const Duration(seconds: 2));
+      expect(kept(), isTrue);
+
+      // Nor does the picture code get to write to phones.
+      final types = <int>[];
+      kofi.phones.messages.listen((m) {
+        if (m is BleRecv) types.add(Frame.decode(m.frame).type);
+      });
+      ada.chat.images.send(
+        BleSend(
+          type: FrameType.imgChunk,
+          dst: kofi.phones.phoneId,
+          ttl: 3,
+          msgId: 100,
+          payload: Uint8List(30),
+        ),
+      );
+      fake.elapse(const Duration(seconds: 2));
+      expect(types, isNot(contains(FrameType.imgChunk)));
+    });
+  });
+
+  test('a message no phone took counts as not sent', () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      ada.radio.failWrites = true;
+      bool? sent;
+      ada.link
+          .submit(
+            BleSend(
+              type: FrameType.dm,
+              dst: kofi.phones.phoneId,
+              ttl: 3,
+              msgId: 5,
+              payload: Uint8List(30),
+            ),
+          )
+          .then((v) => sent = v);
+      ada.chat.sendText(ada.dm(kofi), 'hi');
+      fake.elapse(const Duration(seconds: 1));
+      expect(sent, isFalse);
+      expect(ada.withApp(kofi).single.status, DeliveryStatus.failed);
+    });
+  });
+
+  test("a stuck write from before can't break the next connection", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = linked(fake);
+      final adaConnected = ada.radio.air.links.single.$1 == ada.radio;
+      final stuck = ada.radio.stuck = Completer();
+      // The goodbye has to wait behind this one.
+      ada.chat.sendText(ada.dm(kofi), 'stuck');
+      fake.flushMicrotasks();
+      ada.link.setUsePhones(false);
+      fake.elapse(const Duration(seconds: 5));
+      ada.radio.stuck = null;
+      ada.link.setUsePhones(true);
+      fake.flushMicrotasks();
+      // The same way round, so the new link has the old one's name.
+      adaConnected ? ada.radio.connect('Kofi') : kofi.radio.connect('Ada');
+      fake.elapse(settle);
+      expect(kofi.phones.nearby, 1);
+      ada.chat.sendText(ada.dm(kofi), 'hi');
+      stuck.complete();
+      fake.elapse(const Duration(seconds: 1));
+      expect(kofi.phones.nearby, 1);
+      expect(ada.withApp(kofi).last.status, DeliveryStatus.delivered);
+    });
+  });
+
   test('turning it off works even if the goodbye gets stuck', () {
     fakeAsync((fake) {
       final [ada, _] = linked(fake);
-      ada.radio.stuckWrites = true;
+      ada.radio.stuck = Completer();
       ada.link.setUsePhones(false);
       fake.elapse(const Duration(seconds: 5));
       expect(ada.radio.up, isFalse);

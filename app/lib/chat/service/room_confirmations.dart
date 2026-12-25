@@ -18,6 +18,7 @@ mixin _RoomConfirmations on _ChatServiceCore {
       if (_repeatFrame[p.bubbleId] != msgId) return;
       _repeatFrame.remove(p.bubbleId);
       if (link.state != LinkState.connected) return;
+      if (link.isPhones != p.phones) return;
       link.send(send);
     });
   }
@@ -35,14 +36,13 @@ mixin _RoomConfirmations on _ChatServiceCore {
   /// it after a random 1–3 s unless two others did first; in a crowd only
   /// some phones try (PROTOCOL.md §5.11).
   @override
-  void _scheduleRoomAck(Conversation conv, Frame f) {
+  void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones}) {
     final key = _ackKey(f.src, f.msgId);
     if (_roomAckTimers.containsKey(key)) return;
     if (f.ttl < ttl) return; // relayed: our ACK couldn't reach the sender
     if (_rng.nextDouble() * _directNeighbours() >= ChatService.roomAckTarget) {
       return;
     }
-    final viaPhones = link.isPhones;
     final spanMs =
         ChatService.roomAckMaxDelay.inMilliseconds -
         ChatService.roomAckMinDelay.inMilliseconds;

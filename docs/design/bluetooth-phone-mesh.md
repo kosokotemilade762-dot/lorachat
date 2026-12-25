@@ -56,7 +56,8 @@ pieces → the other phone's `PhoneMeshLink` → `ChatService` → DM_ACK the sa
   `docs/PHASE_BLUETOOTH.md` those are tests 3 and 8.
 - [ ] **S2: ask-first card, "How it works", live count banner, and listening while your board works.**
   Asks after ~30 s without the board, once per disconnect. Pass tests 2, 3, 7.
-- [ ] **S3: location and SOS.** An SOS skips the question. Pass tests 9, 10, 11.
+- [ ] **S3: location and SOS.** An SOS skips the question. "I'm safe"
+  reaches phones nearby even if the board came back meanwhile. Pass tests 9, 10, 11.
 - [ ] **S4: relaying and relay canceling.** TTL up to 7. Pass test 4 (3 phones).
 - [ ] **S5: history sync** for rooms, last 6 h. Pass test 5.
 - [ ] **S6: couriers** for DMs, 3 phones, 24 h, text only. Pass test 6.

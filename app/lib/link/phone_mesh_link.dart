@@ -58,6 +58,10 @@ class PhoneMeshLink extends NodeLink {
   static const maxConnectDelayMs = 1500;
 
   final Map<String, _Phone> _phones = {}; // by link id
+
+  /// The newest connection per link id, also while it says goodbye. A write
+  /// that was stuck on an older one must not go on through it.
+  final Map<String, _Phone> _newest = {};
   final Map<String, Timer> _connecting = {}; // by device id
   final Map<String, DateTime> _retryAt = {};
   final Map<String, int> _userOf = {}; // device id -> user id
@@ -154,6 +158,7 @@ class PhoneMeshLink extends NodeLink {
   void _failed(BleProblem p) {
     _run++;
     _drop();
+    _newest.clear();
     unawaited(_radioOff());
     _problem = p;
     setState(LinkState.lost);
@@ -198,6 +203,7 @@ class PhoneMeshLink extends NodeLink {
       // A stuck write must not keep this phone findable.
       await Future.wait([for (final p in phones) _write(p, const PhoneBye())])
           .timeout(byeTimeout, onTimeout: () => const []);
+      _newest.clear();
       await transport.stop();
     });
   }
@@ -258,6 +264,7 @@ class PhoneMeshLink extends NodeLink {
   void _onOpened(PhoneOpened o) {
     _remove(o.linkId); // the same phone again: the old link is dead
     final p = _Phone(o.linkId, o.deviceId, outgoing: o.outgoing);
+    _newest[o.linkId] = p;
     _connecting.remove(o.deviceId)?.cancel();
     if (_phones.length >= maxLinks) {
       unawaited(_close(p));
@@ -339,8 +346,10 @@ class PhoneMeshLink extends NodeLink {
     _retryAt[p.deviceId] = now().add(retryAfter);
     _remove(p.linkId);
     if (bye && !p.outgoing) await _write(p, const PhoneBye());
-    await transport.close(p.linkId);
+    if (_isNewest(p)) await transport.close(p.linkId);
   }
+
+  bool _isNewest(_Phone p) => identical(_newest[p.linkId], p);
 
   void _remove(String linkId) {
     final p = _phones.remove(linkId);
@@ -378,6 +387,7 @@ class PhoneMeshLink extends NodeLink {
       try {
         final size = await transport.maxChunk(p.linkId);
         for (final chunk in p.splitter.split(m.encode(), size)) {
+          if (!_isNewest(p)) return false;
           await transport.write(p.linkId, chunk);
         }
         return true;
@@ -392,7 +402,7 @@ class PhoneMeshLink extends NodeLink {
   @override
   Future<void> writeBytes(Uint8List bytes) => submit(BleMessage.decode(bytes));
 
-  /// Answers like a board: TX_DONE says whether any phone got it.
+  /// Answers like a board. False if no phone got it.
   @override
   Future<bool> submit(BleMessage message) async {
     if (message is! BleSend) return true; // questions only a board can answer
@@ -400,12 +410,9 @@ class PhoneMeshLink extends NodeLink {
     final sent = await Future.wait([
       for (final p in _targets(message.dst)) _write(p, _frame(message)),
     ]);
-    if (_disposed) return false;
+    if (_disposed || !sent.contains(true)) return false;
     onBytesFromNode(
-      BleTxDone(
-        msgId: message.msgId,
-        status: sent.contains(true) ? TxStatus.sent : TxStatus.radioError,
-      ).encode(),
+      BleTxDone(msgId: message.msgId, status: TxStatus.sent).encode(),
     );
     return true;
   }

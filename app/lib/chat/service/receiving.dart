@@ -46,13 +46,17 @@ mixin _Receiving on _ChatServiceCore {
         case FrameType.roomAck:
           if (!isPeerReplay && !stored) await _onRoomAck(f);
         case FrameType.imgOffer:
-          if (!isPeerReplay) await _onImgOffer(f, rssi, at);
+          if (!isPeerReplay && !link.isPhones) await _onImgOffer(f, rssi, at);
         case FrameType.imgChunk:
-          if (!isPeerReplay && f.dst == link.nodeInfo?.nodeId) {
+          if (!isPeerReplay &&
+              !link.isPhones &&
+              f.dst == link.nodeInfo?.nodeId) {
             await images.onChunk(f);
           }
         case FrameType.imgReq:
-          if (!isPeerReplay && f.dst == link.nodeInfo?.nodeId) {
+          if (!isPeerReplay &&
+              !link.isPhones &&
+              f.dst == link.nodeInfo?.nodeId) {
             await images.onRequest(f);
           }
         default:
@@ -69,6 +73,7 @@ mixin _Receiving on _ChatServiceCore {
     DateTime at, {
     bool stored = false,
   }) async {
+    final viaPhones = link.isPhones;
     final p = RoomMsgPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
       if (conv.kind != ConversationKind.room || conv.roomTag != p.roomTag) {
@@ -90,7 +95,8 @@ mixin _Receiving on _ChatServiceCore {
             inner.location == null &&
             inner.ext == null &&
             !stored) {
-          _scheduleRoomAck(conv, f); // so they can't tell, and don't retry
+          // So they can't tell, and don't retry.
+          _scheduleRoomAck(conv, f, viaPhones: viaPhones);
         }
         return;
       }
@@ -126,7 +132,8 @@ mixin _Receiving on _ChatServiceCore {
         // deleted stays deleted.
         final already = _haveRoom(conv, inner.sender, f.msgId);
         if (!already) _addIncoming(conv, f, inner, rssi, at);
-        if (!stored) _scheduleRoomAck(conv, f); // stale by now: no ACK
+        // Stored: stale by now, no ACK.
+        if (!stored) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
       }
       return;
     }
