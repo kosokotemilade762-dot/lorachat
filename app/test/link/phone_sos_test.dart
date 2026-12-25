@@ -377,6 +377,85 @@ void main() {
     });
   });
 
+  test("closing the app right after I'm safe doesn't lose it", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = people(fake, 2);
+      kofi.link.setUsePhones(true);
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(settle);
+      loc.cancelSos();
+      // Nothing was sent yet.
+      final (_, bubble) = ada.store.owedAllClears.single;
+      expect(bubble.location!.ended, isTrue);
+      loc.dispose();
+    });
+  });
+
+  test('both links drop while one phone is slow: the other one got it', () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake, 3);
+      for (final a in [ada, kofi, mia]) {
+        a.link.setUsePhones(true);
+      }
+      fake.elapse(settle);
+      ada.radio
+        ..slow.add('Mia')
+        ..stuck = Completer();
+      kofi.radio.deaf.add('Mia');
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(const Duration(seconds: 5));
+      expect(kofi.store.activeSos, hasLength(1));
+      ada.radio.walkAway();
+      fake.elapse(const Duration(seconds: 1));
+      ada.radio.stuck!.completeError(StateError('gone'));
+      ada.radio.stuck = null;
+      fake.flushMicrotasks();
+      expect(loc.sos!.sentPhones, isTrue);
+      loc.cancelSos();
+      fake.elapse(const Duration(minutes: 1));
+      expect(loc.safeWaiting(null), isTrue);
+      ada.radio.inRange = true;
+      fake.elapse(const Duration(minutes: 1));
+      expect(kofi.store.activeSos, isEmpty);
+      loc.dispose();
+    });
+  });
+
+  test("a late answer about an older I'm safe leaves the newer one alone", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = people(fake, 2);
+      final crew = ChatService.roomId(DemoWorld.crewRoom);
+      for (final a in [ada, kofi]) {
+        a.chat.joinRoom(DemoWorld.crewRoom, DemoWorld.crewPassword);
+        fake.elapse(const Duration(seconds: 5));
+      }
+      ada.link.real.connect(_board);
+      fake.elapse(settle);
+      final (loc, _) = location(ada);
+      loc.startSos(groupId: crew);
+      fake.elapse(const Duration(seconds: 5));
+      ada.board.noTxDone = true;
+      loc.cancelSos(groupId: crew); // answered a minute later
+      fake.elapse(const Duration(seconds: 1));
+      ada.board.noTxDone = false;
+      kofi.link.setUsePhones(true);
+      loc.startSos(groupId: crew);
+      fake.elapse(settle);
+      expect(kofi.store.activeSos, hasLength(1));
+      kofi.radio.walkAway();
+      fake.elapse(const Duration(seconds: 1));
+      loc.cancelSos(groupId: crew);
+      fake.elapse(const Duration(minutes: 2));
+      expect(loc.safeWaiting(crew), isTrue);
+      kofi.radio.inRange = true;
+      fake.elapse(const Duration(minutes: 1));
+      expect(kofi.store.activeSos, isEmpty);
+      loc.dispose();
+    });
+  });
+
   test('a stuck Bluetooth write does not hold up the SOS over LoRa', () {
     fakeAsync((fake) {
       final [ada, kofi] = people(fake, 2);
@@ -413,17 +492,17 @@ void main() {
     fakeAsync((fake) {
       final [ada, _] = people(fake, 2);
       final t = ada.link.now();
-      void hear(int sentS, {bool ended = false, double north = 0}) =>
+      void hear(int? sentS, {bool ended = false, double north = 0}) =>
           ada.store.applyIncomingLocation(
             _mesh,
             ChatMessage(
-              msgId: 100 + sentS,
+              msgId: 100 + (sentS ?? 99),
               text: 'SOS',
               outgoing: false,
               at: t,
               senderUserId: 7,
               senderName: 'Mia',
-              sentAt: t.add(Duration(seconds: sentS)),
+              sentAt: sentS == null ? null : t.add(Duration(seconds: sentS)),
               location: SharedLocation(
                 kind: LocationKind.sos,
                 updatedAt: t,
@@ -447,6 +526,8 @@ void main() {
       expect(ada.store.activeSos, hasLength(1), reason: 'a new one');
       hear(50, ended: true); // of the one before, slow over LoRa
       expect(ada.store.activeSos, hasLength(1));
+      hear(null, ended: true); // their phone doesn't know the time
+      expect(ada.store.activeSos, isEmpty);
     });
   });
 }

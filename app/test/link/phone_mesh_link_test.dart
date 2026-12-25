@@ -56,6 +56,7 @@ class FakePhone implements PhoneTransport {
   Timer? _scan;
   bool inRange = true;
   Completer<void>? stuck;
+  final slow = <String>{}; // whose writes get stuck, if not everyone's
   bool failWrites = false;
   final deaf = <String>{}; // phones whose writes fail
   bool get up => _scan != null && inRange;
@@ -119,7 +120,8 @@ class FakePhone implements PhoneTransport {
 
   @override
   Future<void> write(String linkId, Uint8List data) async {
-    if (stuck != null) await stuck!.future;
+    final stucks = slow.isEmpty || slow.any((d) => linkId.endsWith(':$d'));
+    if (stuck != null && stucks) await stuck!.future;
     if (failWrites || deaf.any((d) => linkId.endsWith(':$d'))) throw StateError('write failed');
     await Future<void>.delayed(const Duration(milliseconds: 10));
     if (data.length > chunk) throw StateError('piece too long');

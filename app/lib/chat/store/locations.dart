@@ -46,7 +46,8 @@ mixin _StoredLocations on _ChatStoreCore {
     final otherSos = id != null && before?.sosId != id;
     final began = running?.sentAt;
     final endsThis =
-        loc.ended && (began == null || !m.sentAt!.isBefore(began));
+        loc.ended &&
+        (began == null || m.sentAt == null || !m.sentAt!.isBefore(began));
     if (late && !endsThis && !(otherSos && before!.ended)) return;
     loc.sentAt = late && !otherSos ? before!.sentAt : m.sentAt;
     if (id != null && loc.ended && running?.location!.sosId != id) {

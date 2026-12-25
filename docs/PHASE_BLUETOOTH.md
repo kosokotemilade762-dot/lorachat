@@ -8,7 +8,7 @@ tests 16 to 19 also a third phone.
 Get the app from the pull request's Checks: "Android app" → `lorachat-apk`; "iOS app (unsigned)" →
 `LoRaChat-ipa`. No firmware change. Keep both apps open and on screen unless a step says otherwise.
 
-**SOS tests (12 to 15): only with the two of you, away from other LoRaChat users.** Any LoRaChat phone
+**SOS tests (12 to 15, and 18): only with your own test phones, away from other LoRaChat users.** Any LoRaChat phone
 or board in range gets a real alarm.
 
 ## No boards
@@ -58,12 +58,13 @@ of a building help: A and C must **not** reach each other directly.
 | 16 | Put B in the middle. Walk A and C apart until A and C each say "1 phone nearby" and B says "2 phones nearby" | The counts stay like that for a minute. |
 | 17 | Send 10 DMs from A to C and 10 back, and one #mesh message from A | All DMs show delivered, once each. The #mesh message is on B and C. B doesn't see the DMs. |
 | 18 | A shares live with C and moves; then A sends an SOS, then "I'm safe" | C's pin moves every 10 to 15 s and B shows no pin before the SOS. The alarm comes on B and C, and ends on both. |
-| 19 | Close the app on B, and send a DM from A to C | It does not arrive, and shows "failed" after a few minutes. Open B again: it is delivered by itself. |
+| 19 | Close the app on B. Then open it again and send a DM from A to C | With B closed, A and C are looking for phones and can't send. Within a minute of opening B, the DM is delivered. |
 
 Please write down: phone models, the distance in test 3, how long linking took in tests 1 and 12, and
 the battery used in an hour with the board connected.
 
 Known limits: a phone that never had a board and isn't in Bluetooth mode doesn't hear an SOS. Both
-apps must be open or only just in the background. With more than 5
-phones in one spot, one may be left out. Not built yet: room history, carrying a DM to someone who
-is out of reach, pictures over Bluetooth.
+apps must be open or only just in the background. With more than 5 phones in one
+spot, one may be left out. A phone
+further away than one hop gets "I'm safe" only if the phones between are there at that moment. Not built yet: room history, carrying a DM to someone who is out of reach,
+pictures over Bluetooth.

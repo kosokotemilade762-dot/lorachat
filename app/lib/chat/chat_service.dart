@@ -92,7 +92,11 @@ class _Pending {
   /// Told how the first try went.
   SendResult? onResult;
 
+  /// Given up, although the first try may still get somewhere.
+  bool lost = false;
+
   void report(bool sent, {Set<int> took = const {}}) {
+    lost = !sent;
     onResult?.call(
       sent ? SendStep.sent : SendStep.failed,
       phones: viaPhones ? took : null,
@@ -633,7 +637,12 @@ abstract class _ChatServiceCore {
       if (_pending[msgId] != p) return true;
       p.txTimer?.cancel();
       p.txTimer = Timer(ChatService.txDoneTimeout, () => _lostTry(msgId, p));
+      final told = p.onResult;
       if (!await route.link.submit(send)) throw StateError('write failed');
+      if (route.phones && p.lost) {
+        // The link went down meanwhile, but somebody did get it.
+        told?.call(SendStep.sent, phones: route.link.tookIt(msgId));
+      }
       p.onResult?.call(SendStep.handed, phones: route.phones ? const {} : null);
       // The board has it ("handed to board"); the store never moves a
       // message backwards, so a retry of one already on air stays on air.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import '../demo/fake_node_link.dart';
 import '../protocol/ble_message.dart';
@@ -30,7 +31,7 @@ class SwitchableNodeLink extends NodeLink {
         if (active == real) {
           _hear(m);
         } else if (_usePhones && real.state == LinkState.connected) {
-          _early.add(m);
+          _early.add((m, now()));
           if (_early.length > _maxEarly) _early.removeAt(0);
         }
       }),
@@ -64,13 +65,33 @@ class SwitchableNodeLink extends NodeLink {
 
   /// What the board said before it took over from Bluetooth mode. It hands
   /// over its inbox right away and only once (PROTOCOL.md §4.2).
-  final List<BleMessage> _early = [];
+  final List<(BleMessage, DateTime)> _early = [];
   static const _maxEarly = 64;
   late final List<StreamSubscription<BleMessage>> _subs;
   final _heard = StreamController<LinkMessage>.broadcast();
 
   void _hear(BleMessage m, {bool viaPhones = false}) =>
       _heard.add((message: m, viaPhones: viaPhones));
+
+  /// [e] waited here since it came in, so what it holds is older now.
+  void _hearLate((BleMessage, DateTime) e) {
+    final (m, at) = e;
+    final held = max(0, now().difference(at).inSeconds);
+    int age(int s) => min(s + held, 0xFFFF);
+    _hear(switch (m) {
+      BleStored(:final rssi, :final ageS, :final frame) => BleStored(
+        rssi: rssi,
+        ageS: age(ageS),
+        frame: frame,
+      ),
+      BlePeer(:final rssi, :final ageS, :final frame) => BlePeer(
+        rssi: rssi,
+        ageS: age(ageS),
+        frame: frame,
+      ),
+      _ => m,
+    });
+  }
 
   bool get usingDemo => _useDemo;
   bool get usingPhones => _usePhones;
@@ -82,7 +103,7 @@ class SwitchableNodeLink extends NodeLink {
     change();
     _between = false;
     notifyListeners();
-    if (active == real) _early.forEach(_hear);
+    if (active == real) _early.forEach(_hearLate);
     _early.clear();
   }
 

@@ -17,6 +17,7 @@ import 'package:lorachat/location/location_service.dart';
 import 'package:lorachat/location/position_source.dart';
 import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
+import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/protocol/phone_message.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
@@ -64,6 +65,7 @@ class HandPhone {
     int type = FrameType.roomMsg,
     int dst = broadcastId,
     int flags = 0,
+    int? toUser,
   }) => say(
     PhoneFrame(
       Frame(
@@ -73,7 +75,13 @@ class HandPhone {
         src: _far,
         dst: dst,
         msgId: msgId,
-        payload: Uint8List.fromList([1, 2, 3]),
+        payload: toUser == null
+            ? Uint8List.fromList([1, 2, 3])
+            : DmPayload(
+                toUser: toUser,
+                nonce: Uint8List(nonceLength),
+                ciphertext: Uint8List(20),
+              ).encode(),
       ).encode(),
     ),
   );
@@ -251,6 +259,17 @@ void main() {
     });
   });
 
+  test('two ways to someone: losing one keeps them in reach', () {
+    fakeAsync((fake) {
+      final [a, b, c, _] = layout(fake, 4, {(0, 1), (0, 3), (1, 2), (2, 3)});
+      c.chat.sendText(_mesh, 'hi');
+      fake.elapse(const Duration(seconds: 2));
+      b.radio.walkAway();
+      fake.elapse(const Duration(seconds: 1));
+      expect(a.phones.reaches(c.userId), isTrue);
+    });
+  });
+
   group('one phone in the middle', () {
     /// Hand-played phones around a [PhoneMeshLink].
     (PhoneMeshLink, List<HandPhone>, List<BleRecv>) hub(FakeAsync fake, int n) {
@@ -346,6 +365,45 @@ void main() {
       });
     });
 
+    test('two people with one phone id: the user id decides', () {
+      fakeAsync((fake) {
+        final (mesh, [x, y, z], _) = hub(fake, 3);
+        void dm(int msgId, int user) => x.frame(
+          msgId: msgId,
+          type: FrameType.dm,
+          dst: phoneIdOf(user),
+          toUser: user,
+        );
+        dm(1, mesh.userId ^ 1); // somebody further away, not the hub
+        fake.elapse(soon);
+        expect([y.got.length, z.got.length], [1, 1]);
+        dm(2, y.userId + 1); // not y either
+        fake.elapse(soon);
+        expect([y.got.length, z.got.length], [2, 2]);
+        dm(3, y.userId);
+        fake.elapse(soon);
+        expect([y.got.length, z.got.length], [3, 2]);
+      });
+    });
+
+    test('a copy that comes while the link is busy still cancels', () {
+      fakeAsync((fake) {
+        final (_, [x, y], _) = hub(fake, 2);
+        final radio = x.air.phones.firstWhere((p) => p.name == 'Hub');
+        radio.stuck = Completer();
+        x.frame();
+        fake.elapse(const Duration(seconds: 1));
+        x.frame(msgId: 2);
+        fake.elapse(const Duration(seconds: 1));
+        y.frame(msgId: 2, ttl: 5);
+        fake.elapse(const Duration(seconds: 1));
+        radio.stuck!.complete();
+        radio.stuck = null;
+        fake.elapse(soon);
+        expect(y.got.map((f) => f.msgId), [1]);
+      });
+    });
+
     test('one phone cannot flood the others', () {
       fakeAsync((fake) {
         final (_, [x, y], _) = hub(fake, 2);
@@ -358,7 +416,7 @@ void main() {
           y.got.length,
           inInclusiveRange(
             PhoneMeshLink.relayBurst,
-            PhoneMeshLink.relayBurst + 8 * PhoneMeshLink.relaysPerSecond,
+            PhoneMeshLink.relayBurst + 4 * PhoneMeshLink.relaysPerSecond + 1,
           ),
         );
         fake.elapse(const Duration(seconds: 10));

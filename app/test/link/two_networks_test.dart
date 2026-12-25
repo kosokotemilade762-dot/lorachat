@@ -1,6 +1,7 @@
 // A phone with a working board also listens on Bluetooth, so a friend whose
 // board is dead can reach it (DECISIONS #105).
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -266,6 +267,40 @@ void main() {
         ada.board.noInfo = false;
         fake.elapse(settle);
         expect(ada.link.usingPhones, isFalse);
+        offer.dispose();
+      });
+    });
+
+    test('what the board kept is not dated later than it was heard', () {
+      fakeAsync((fake) {
+        final (ada, _, offer) = dropped(fake);
+        ada.link.setUsePhones(true);
+        final ages = <int>[];
+        ada.link.heard.listen((h) {
+          if (h.message case final BleStored s) ages.add(s.ageS);
+        });
+        ada.board
+          ..noInfo = true
+          ..failConnect = false;
+        while (ada.link.real.state != LinkState.connected) {
+          fake.elapse(const Duration(seconds: 1));
+        }
+        ada.board.toPhone(
+          BleStored(rssi: -80, ageS: 60, frame: Uint8List(frameOverhead)),
+        );
+        fake.elapse(const Duration(seconds: 3));
+        ada.board.toPhone(
+          const BleNodeInfo(
+            nodeId: 0x1A2B,
+            protoVer: 1,
+            defaultTtl: 3,
+            queueDepth: 0,
+            batteryMv: 0,
+            fwVersion: '0.4.0',
+          ),
+        );
+        fake.elapse(const Duration(seconds: 1));
+        expect(ages, [63]);
         offer.dispose();
       });
     });

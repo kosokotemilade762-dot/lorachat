@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/crc16.dart';
 import '../protocol/frame.dart';
+import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
 import 'ble_node_link.dart';
 import 'ble_transport.dart';
@@ -35,7 +36,8 @@ class _Phone {
     final last = _relaysAt;
     _relaysAt = now;
     if (last != null) {
-      final s = now.difference(last).inMilliseconds / 1000;
+      // Not below 0: the clock may be set back.
+      final s = max(0, now.difference(last).inMilliseconds) / 1000;
       _relays = min(
         PhoneMeshLink.relayBurst.toDouble(),
         _relays + s * PhoneMeshLink.relaysPerSecond,
@@ -135,13 +137,11 @@ class PhoneMeshLink extends NodeLink {
   bool reaches(int userId) =>
       near.contains(userId) || _inReach(phoneIdOf(userId));
 
-  bool _inReach(int phone) {
-    final f = _far[phone];
-    return f != null && now().difference(f.at) < reachFor;
-  }
+  bool _inReach(int phone) =>
+      _far[phone]?.values.any((at) => now().difference(at) < reachFor) ?? false;
 
-  /// Phones heard through others: phone id -> when, and over which link.
-  final Map<int, ({DateTime at, _Phone via})> _far = {};
+  /// Phones heard through others: phone id -> over which links, and when.
+  final Map<int, Map<_Phone, DateTime>> _far = {};
   Timer? _answerTimer;
   DateTime? _answeredAt;
 
@@ -379,7 +379,9 @@ class PhoneMeshLink extends NodeLink {
     }
     if (state == LinkState.connected) {
       final a = _announce;
-      if (a != null) unawaited(_write(p, _frame(a, msgId: _newId())));
+      if (a != null) {
+        unawaited(_write(p, PhoneFrame(_frame(a, msgId: _newId()).encode())));
+      }
       notifyListeners();
       return;
     }
@@ -407,14 +409,15 @@ class PhoneMeshLink extends NodeLink {
     }
     final key = _keyOf(f);
     final has = _seen[key];
+    final direct = p.userId != null && phoneIdOf(p.userId!) == f.src;
     if (has != null) {
       has.add(p); // no need to send it there any more
+      if (!direct && f.src != phoneId) (_far[f.src] ??= {})[p] = now();
       return;
     }
     _remember(key).add(p);
-    final direct = p.userId != null && phoneIdOf(p.userId!) == f.src;
     if (!direct) _heardFar(p, f);
-    if (f.dst != phoneId && f.ttl > 0) _relayLater(p, f, key);
+    if (!_isFor(userId, f) && f.ttl > 0) _relayLater(p, f, key);
     if (f.dst != broadcastId && f.dst != phoneId) return;
     // 0 = not measured: it came through others, or the link comes from a phone
     // we never scanned.
@@ -436,7 +439,7 @@ class PhoneMeshLink extends NodeLink {
   void _heardFar(_Phone p, Frame f) {
     final known =
         _inReach(f.src) || near.any((user) => phoneIdOf(user) == f.src);
-    _far[f.src] = (at: now(), via: p);
+    (_far[f.src] ??= {})[p] = now();
     if (known || f.type != FrameType.announce || _announce == null) return;
     if (_answerTimer?.isActive ?? false) return;
     final last = _answeredAt;
@@ -447,8 +450,8 @@ class PhoneMeshLink extends NodeLink {
     _answerTimer = Timer(gap > wait ? gap : wait, () {
       _answeredAt = now();
       final frame = _frame(_announce!, msgId: _newId());
-      for (final to in _targets(broadcastId)) {
-        unawaited(_write(to, frame));
+      for (final to in _targets(frame)) {
+        unawaited(_write(to, PhoneFrame(frame.encode())));
       }
     });
   }
@@ -485,9 +488,9 @@ class PhoneMeshLink extends NodeLink {
         payload: f.payload,
       ).encode(),
     );
-    for (final p in _targets(f.dst)) {
-      if (has.contains(p) || phoneIdOf(p.userId!) == f.src) continue;
-      unawaited(_write(p, frame));
+    for (final p in _targets(f)) {
+      // Asked when it is really sent: it may have to wait for other writes.
+      unawaited(_write(p, frame, skip: () => has.contains(p)));
     }
   }
 
@@ -504,7 +507,7 @@ class PhoneMeshLink extends NodeLink {
     final p = _phones.remove(linkId);
     if (p == null) return;
     p.helloTimer?.cancel();
-    _far.removeWhere((_, f) => f.via == p);
+    _far.removeWhere((_, via) => (via..remove(p)).isEmpty);
     if (state == LinkState.connected && nearby == 0) {
       setState(LinkState.scanning);
     } else {
@@ -516,7 +519,7 @@ class PhoneMeshLink extends NodeLink {
 
   /// Our own frame. The app's TTL setting is for LoRa; only "one hop" (0)
   /// means the same here.
-  PhoneFrame _frame(BleSend s, {int? msgId}) {
+  Frame _frame(BleSend s, {int? msgId}) {
     final f = Frame(
       type: s.type,
       ttl: s.ttl == 0 ? 0 : phoneTtl,
@@ -526,20 +529,38 @@ class PhoneMeshLink extends NodeLink {
       payload: s.payload,
     );
     _remember(_keyOf(f)); // so that a copy coming back is ignored
-    return PhoneFrame(f.encode());
+    return f;
   }
 
   /// Just the recipient if they are linked, otherwise everyone: somebody may
   /// know the way. A second link to the same person only lasts a moment, and
   /// their phone ignores copies.
-  List<_Phone> _targets(int dst) {
+  List<_Phone> _targets(Frame f) {
     final all = _phones.values.where((p) => p.userId != null).toList();
-    final them = all.where((p) => phoneIdOf(p.userId!) == dst).toList();
+    final them = all.where((p) => _isFor(p.userId!, f)).toList();
     return them.isEmpty ? all : them;
   }
 
-  Future<bool> _write(_Phone p, PhoneMessage m) {
+  /// Whether [f] is addressed to [user]. Two people can share a phone id, so
+  /// the user id decides where the payload has one.
+  static bool _isFor(int user, Frame f) {
+    if (f.dst == broadcastId) return false;
+    try {
+      switch (f.type) {
+        case FrameType.dm:
+          return DmPayload.decode(f.payload).toUser == user;
+        case FrameType.dmAck:
+          return DmAckPayload.decode(f.payload).toUser == user;
+      }
+    } on PayloadFormatException {
+      // Fall back to the address.
+    }
+    return f.dst == phoneIdOf(user);
+  }
+
+  Future<bool> _write(_Phone p, PhoneMessage m, {bool Function()? skip}) {
     final done = p.tail.then((_) async {
+      if (skip?.call() ?? false) return false;
       try {
         final size = await transport.maxChunk(p.linkId);
         for (final chunk in p.splitter.split(m.encode(), size)) {
@@ -576,9 +597,10 @@ class PhoneMeshLink extends NodeLink {
     if (message.type == FrameType.announce) _announce = message;
     final took = <int>{};
     final frame = _frame(message);
+    final raw = PhoneFrame(frame.encode());
     await Future.wait([
-      for (final p in _targets(message.dst))
-        _write(p, frame).then((ok) {
+      for (final p in _targets(frame))
+        _write(p, raw).then((ok) {
           if (ok) took.add(p.userId!);
         }),
     ]);
