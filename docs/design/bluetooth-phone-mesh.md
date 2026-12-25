@@ -61,7 +61,7 @@ asked for all three before his test. From S4 on, one PR each, after he has teste
 
 - [ ] **S1 (built, not phone-tested): direct chat, apps open, both boards off.** Switch on the Board tab. Idea page tests 1
   (50 DMs each way) and 7 (board back, for the phone whose board returns). In
-  `docs/PHASE_BLUETOOTH.md` those are tests 3 and 8.
+  `docs/PHASE_BLUETOOTH.md` those are tests 2 and 5.
 - [ ] **S2 (built, not phone-tested): ask-first card, "How it works", live count banner, and listening while your board works.**
   Asks after ~30 s without the board, once per disconnect. Pass tests 2, 3, 7.
 - [ ] **S3 (built, not phone-tested): location and SOS.** An SOS skips the question. "I'm safe"

@@ -417,7 +417,7 @@ abstract class _ChatServiceCore {
       timer: conv.timer.index,
     ).encode();
     if (hold) {
-      _held[msgId] = (conversationId: conv.id, inner: inner);
+      _held[msgId] = (conv: conv, inner: inner);
       return null;
     }
     await _queue(msgId, conv, peer, route!, inner, roomAck: peer == null);
@@ -426,11 +426,16 @@ abstract class _ChatServiceCore {
 
   /// Texts written while the board was gone, by msg_id. They go out as soon
   /// as there is a way: the board again, or Bluetooth mode.
-  final Map<int, ({String conversationId, Uint8List inner})> _held = {};
+  final Map<int, ({Conversation conv, Uint8List inner})> _held = {};
 
   void _sendHeld() {
     for (final MapEntry(key: msgId, value: h) in _held.entries.toList()) {
-      final (conv, peer, route, error) = _ready(h.conversationId);
+      // Left meanwhile; a room joined again by that name may not be the same.
+      if (!identical(store.conversation(h.conv.id), h.conv)) {
+        _held.remove(msgId);
+        continue;
+      }
+      final (conv, peer, route, error) = _ready(h.conv.id);
       if (error != null) continue;
       // In Bluetooth mode it waits until that person is near.
       if (peer != null && route!.phones && !route.link.reaches(peer.userId)) {

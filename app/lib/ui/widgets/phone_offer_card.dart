@@ -39,6 +39,17 @@ class _PhoneOfferCardState extends State<PhoneOfferCard>
   /// MediaQuery, so ask the phone.
   bool get _keyboard => View.of(context).viewInsets.bottom > 0;
 
+  /// The height above the keyboard.
+  double get _free {
+    final view = View.of(context);
+    return (view.physicalSize.height - view.viewInsets.bottom) /
+        view.devicePixelRatio;
+  }
+
+  /// With less than this above the keyboard there's no room for both the
+  /// question and the chat. It's back once the keyboard is closed.
+  static const _minHeight = 360.0;
+
   @override
   void initState() {
     super.initState();
@@ -60,18 +71,17 @@ class _PhoneOfferCardState extends State<PhoneOfferCard>
     final sos = context.select<LocationService?, bool>(
       (l) => l?.sosRunning ?? false,
     );
-    return AnimatedSize(
-      duration: AppMotion.adaptive(context),
-      curve: AppMotion.standard,
-      alignment: Alignment.topCenter,
-      child: offer == null || !offer.asking || sos
-          ? const SizedBox(width: double.infinity)
-          : ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.6,
-              ),
-              child: SingleChildScrollView(child: _card(context, offer)),
-            ),
+    if (_keyboard && _free < _minHeight) return const SizedBox.shrink();
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: _free * 0.6),
+      child: AnimatedSize(
+        duration: AppMotion.adaptive(context),
+        curve: AppMotion.standard,
+        alignment: Alignment.topCenter,
+        child: offer == null || !offer.asking || sos
+            ? const SizedBox(width: double.infinity)
+            : SingleChildScrollView(child: _card(context, offer)),
+      ),
     );
   }
 

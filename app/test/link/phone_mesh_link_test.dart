@@ -707,4 +707,39 @@ void main() {
     expect(first.map(join.add), everyElement(isNull));
     expect(split.split(frame, 20).map(join.add).toList().last, frame);
   });
+
+  test('a phone that links while the last session ends is not kept', () {
+    fakeAsync((fake) {
+      final air = FakeAir();
+      final radio = FakePhone(air, 'me');
+      final mesh = PhoneMeshLink(
+        bluetooth: FakeTransport(),
+        transport: radio,
+        userId: 1,
+      );
+      final hello = PhoneSplitter().split(const PhoneHello(9).encode(), 182);
+      void link(String id) {
+        radio._events
+          ..add(PhoneOpened('in:$id', id, outgoing: false))
+          ..add(PhoneData('in:$id', hello.single));
+        fake.flushMicrotasks();
+      }
+
+      mesh.startScan();
+      fake.elapse(const Duration(seconds: 1));
+      radio.stuck = Completer(); // so saying goodbye takes a while
+      link('first');
+      expect(mesh.near, {9});
+      mesh.disconnect();
+      mesh.startScan();
+      fake.flushMicrotasks();
+      link('late');
+      fake.elapse(const Duration(seconds: 5));
+      expect(mesh.near, isEmpty);
+      link('new');
+      expect(mesh.near, {9});
+      mesh.dispose();
+      fake.elapse(const Duration(seconds: 20));
+    });
+  });
 }

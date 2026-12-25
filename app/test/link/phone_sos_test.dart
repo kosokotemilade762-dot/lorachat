@@ -1,4 +1,5 @@
 // Location and SOS to phones nearby (DECISIONS #106).
+import 'dart:async';
 import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
@@ -279,7 +280,72 @@ void main() {
       sosThenAlone();
       fake.elapse(const Duration(minutes: 31));
       expect(loc.safeWaiting(null), isFalse);
+      expect(loc.safeMissed(null), isTrue, reason: 'it says so');
       expect(ada.radio.up, isFalse);
+      loc.dispose();
+    });
+  });
+
+  test("I'm safe waits for the person who got the SOS, not just anyone", () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake, 3);
+      kofi.link.setUsePhones(true);
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(settle);
+      kofi.radio.walkAway();
+      fake.elapse(const Duration(seconds: 1));
+      loc.cancelSos();
+      mia.link.setUsePhones(true);
+      fake.elapse(const Duration(minutes: 2));
+      expect(ada.phones.nearby, 1);
+      expect(loc.safeWaiting(null), isTrue);
+      kofi.radio.inRange = true;
+      fake.elapse(const Duration(minutes: 1));
+      expect(kofi.store.activeSos, isEmpty);
+      expect([loc.safeWaiting(null), loc.safeMissed(null)], [false, false]);
+      loc.dispose();
+    });
+  });
+
+  test("after a restart, I'm safe still reaches a phone that comes back", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = people(fake, 2);
+      kofi.link.setUsePhones(true);
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(settle);
+      kofi.radio.walkAway();
+      fake.elapse(const Duration(seconds: 1));
+      loc.cancelSos();
+      fake.elapse(settle);
+      loc.dispose();
+
+      ada.link.real.connect(_board);
+      final (again, _) = location(ada);
+      again.resumeSos();
+      fake.elapse(const Duration(minutes: 2));
+      expect(kofi.store.activeSos, hasLength(1));
+      kofi.radio.inRange = true;
+      fake.elapse(const Duration(minutes: 1));
+      expect(kofi.store.activeSos, isEmpty);
+      again.dispose();
+    });
+  });
+
+  test('a stuck Bluetooth write does not hold up the SOS over LoRa', () {
+    fakeAsync((fake) {
+      final [ada, kofi] = people(fake, 2);
+      kofi.link.setUsePhones(true);
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(settle);
+      ada.radio.stuck = Completer();
+      fake.elapse(const Duration(seconds: 15));
+      ada.link.real.connect(_board);
+      fake.elapse(settle);
+      expect(lora(ada, FrameType.roomMsg), isNotEmpty);
+      expect(loc.sos!.sentLora, isTrue);
       loc.dispose();
     });
   });
@@ -329,8 +395,9 @@ void main() {
         ada.store.activeSos.single.location.point,
         Geo.offset(here, northM: 20),
       );
-      hear(30, ended: true);
-      hear(25);
+      hear(5, ended: true); // their clock was set back
+      expect(ada.store.activeSos, isEmpty);
+      hear(15);
       expect(ada.store.activeSos, isEmpty, reason: 'no second alarm');
       hear(60);
       expect(ada.store.activeSos, hasLength(1), reason: 'a new one');

@@ -43,7 +43,7 @@ class PhoneOffer extends ChangeNotifier {
     final board = link.real.state;
     if (link.usingDemo ||
         board == LinkState.idle ||
-        (board == LinkState.connected && link.real.nodeInfo != null)) {
+        (board == LinkState.connected && link.real.identified)) {
       _asked = _declined = false; // a new disconnect asks again
     } else if (link.usingPhones) {
       _declined = true; // turned off again later: they know about it

@@ -123,7 +123,7 @@ class MessageNotifier with WidgetsBindingObserver {
     if (_foreground && open != null) store.markRead(open, _now());
     // Open: the full-screen alert takes over. Closed: the notification does.
     _syncSos();
-    if (_foreground && _offering) sink.cancel(_offerId); // the card asks now
+    _syncOffer();
   }
 
   /// Called by the UI once it can navigate (the app may have been launched
@@ -209,16 +209,23 @@ class MessageNotifier with WidgetsBindingObserver {
   // -------------------------------------------------------- Bluetooth mode
 
   bool _offering = false;
+  bool _offerShown = false;
   static final _offerId = notificationId('app:bluetooth-mode');
 
   /// The board has been gone for a while: with the app open a card asks, and
   /// with the phone locked this does. Tapping it opens the app and its card.
   void offerPhones(bool asking) {
-    if (asking == _offering) return;
     _offering = asking;
-    if (!asking) {
+    _syncOffer();
+  }
+
+  void _syncOffer() {
+    final show = _offering && enabled && !_foreground;
+    if (show == _offerShown) return;
+    _offerShown = show;
+    if (!show) {
       sink.cancel(_offerId);
-    } else if (enabled && !_foreground) {
+    } else {
       sink.show(
         MessageAlert(
           id: _offerId,

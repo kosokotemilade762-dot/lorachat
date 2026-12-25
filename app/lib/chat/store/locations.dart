@@ -37,9 +37,15 @@ mixin _StoredLocations on _ChatStoreCore {
       (final last?, final sent?) => last.difference(sent),
       _ => Duration.zero,
     };
-    if (behind > Duration.zero && behind < _maxBehind) return;
-    loc.sentAt = m.sentAt;
     final id = loc.sosId;
+    final late = behind > Duration.zero && behind < _maxBehind;
+    // Their clock may have been set back instead. So a cancel always counts
+    // (a wrong one is put right by the next repeat), and so does a new
+    // private SOS once the last one is over.
+    final before = running?.location;
+    final otherSos = id != null && before?.sosId != id;
+    if (late && !loc.ended && !(otherSos && before!.ended)) return;
+    loc.sentAt = late && !otherSos ? before!.sentAt : m.sentAt;
     if (id != null && loc.ended && running?.location!.sosId != id) {
       return; // a late cancel of an older SOS: the running one stays on
     }

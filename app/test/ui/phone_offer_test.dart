@@ -193,14 +193,40 @@ void main() {
     await app.stop(tester);
   });
 
+  testWidgets('sideways with the keyboard open: typing goes first', (
+    tester,
+  ) async {
+    final app = OfferApp();
+    await app.start(tester, size: const Size(780, 480));
+    await tester.pumpWidget(buildApp(app.services));
+    await tester.pump();
+    await app.connect(tester);
+    await app.drop(tester);
+    expect(find.text(_asks), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200 * 3);
+    await settle(tester);
+    expect(find.text(_asks), findsNothing);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await settle(tester);
+    expect(find.text(_asks), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await app.stop(tester);
+  });
+
   testWidgets('phone locked: a notification asks, and goes with the answer', (
     tester,
   ) async {
     final app = OfferApp();
     await app.start(tester);
     await app.connect(tester);
-    app.services.notifier.didChangeAppLifecycleState(AppLifecycleState.paused);
+    final notifier = app.services.notifier;
     await app.drop(tester);
+    expect(app.sink.alerts, isEmpty, reason: 'the card asks');
+    notifier.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(app.sink.alerts, hasLength(1), reason: 'locked, not answered');
+    notifier.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    expect(app.sink.alerts, isEmpty);
+    notifier.didChangeAppLifecycleState(AppLifecycleState.paused);
     final alert = app.sink.alerts.values.single;
     expect(alert.title, _asks);
     expect(alert.canReply, isFalse);

@@ -113,7 +113,11 @@ class _SosScreenState extends State<SosScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(AppSizes.pagePadding),
                   child: Text(
-                    !loc.safeWaiting(group)
+                    loc.safeMissed(group)
+                        ? 'Your SOS is off, but a phone that got it over '
+                              'Bluetooth never came near again, so that person '
+                              "may not know you're safe. Tell them if you can."
+                        : !loc.safeWaiting(group)
                         ? "Your SOS is off and \"I'm safe\" was sent."
                         : loc.safeProblem(group) == null
                         ? "Your SOS is off. Sending \"I'm safe\"…"
@@ -188,9 +192,9 @@ class _SosScreenState extends State<SosScreen> {
               : AppColors.textPrimary,
         ),
       ),
-      if (s.sent > 0 && s.viaPhones)
+      if (s.sent > 0 && s.sentPhones)
         Text(
-          s.viaLora
+          s.sentLora
               ? 'Over LoRa, and over Bluetooth to phones nearby'
               : 'Over Bluetooth to phones nearby. LoRaChat keeps trying your '
                     'board too.',

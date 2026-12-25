@@ -98,8 +98,8 @@ mixin _Locations on _ChatServiceCore {
         ..updatedAt = now;
     });
     if (near != null) {
-      await _sendOnce(near, conv!, peer, randomId(), inner, ttl);
-      return (bubbleId, null);
+      final ok = await _sendOnce(near, conv!, peer, randomId(), inner, ttl);
+      return (bubbleId, ok ? null : ChatService.notHandedToPhone);
     }
     await _queueUpdate(bubbleId, conv!, peer, route!, inner, repeat: true);
     return (bubbleId, null);

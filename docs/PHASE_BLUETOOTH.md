@@ -16,7 +16,7 @@ or board in range gets a real alarm.
 |---|---|---|
 | 1 | Both: Board → turn on **Bluetooth mode**, allow the permissions | Within 30 s both bars say "Bluetooth mode · 1 phone nearby", and People shows the other person. |
 | 2 | Send 50 DMs each way, and one message in #mesh | All DMs show delivered. Nothing appears twice. |
-| 3 | Walk away until it says "looking…". Note the distance. Walk back | A DM sent while apart shows "failed", then is delivered by itself once you are back. |
+| 3 | Walk away until the bar no longer says "1 phone nearby". Note the distance. Walk back, then send a DM | While apart you can't write. Within 30 s of coming back they find each other, and the DM is delivered. |
 | 4 | Turn Bluetooth off and on in the phone's settings | The Board tab says it is off, then finds the other phone again. |
 
 ## One board, on phone A (B stays in Bluetooth mode)

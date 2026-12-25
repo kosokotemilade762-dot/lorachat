@@ -134,7 +134,7 @@ class SwitchableNodeLink extends NodeLink {
   void _onRealChanged() {
     if (_usePhones &&
         real.state == LinkState.connected &&
-        real.nodeInfo != null) {
+        real.identified) {
       setUsePhones(false);
     } else {
       notifyListeners();
@@ -164,9 +164,7 @@ class SwitchableNodeLink extends NodeLink {
       ? (_useDemo ? null : this.phones)
       : (_usePhones || _between ? null : active);
   @override
-  int get nearby => active.nearby;
-  @override
-  bool reaches(int userId) => active.reaches(userId);
+  Set<int> get near => active.near;
   @override
   bool get boardGone => active.boardGone;
   @override
@@ -177,6 +175,8 @@ class SwitchableNodeLink extends NodeLink {
   DiscoveredBoard? get board => active.board;
   @override
   BleNodeInfo? get nodeInfo => active.nodeInfo;
+  @override
+  bool get identified => active.identified;
   @override
   int? get lastRssi => active.lastRssi;
   @override

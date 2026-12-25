@@ -48,6 +48,14 @@ abstract class NodeLink extends ChangeNotifier {
   DiscoveredBoard? get board => _board;
   BleNodeInfo? get nodeInfo => _info;
 
+  /// The board said who it is on this connection; [nodeInfo] may still be
+  /// from an earlier one.
+  bool get identified => _identified;
+  bool _identified = false;
+
+  @protected
+  void forgetIdentity() => _identified = false;
+
   /// LoRa RSSI (dBm) of the last packet the board heard, and when.
   int? get lastRssi => _lastRssi;
   DateTime? get lastHeardAt => _lastHeardAt;
@@ -71,15 +79,17 @@ abstract class NodeLink extends ChangeNotifier {
   /// Bluetooth too.
   NodeLink? on({required bool phones}) => isPhones == phones ? this : null;
 
-  /// Phones linked directly right now, and whether [userId]'s is one of them.
-  int get nearby => 0;
-  bool reaches(int userId) => false;
+  /// Whose phones are linked directly right now (user ids).
+  Set<int> get near => const {};
+  int get nearby => near.length;
+  bool reaches(int userId) => near.contains(userId);
 
   /// An SOS, or its "I'm safe", has to reach phones nearby too, whatever mode
   /// the app is in.
   void needPhones(bool needed) {}
 
-  /// The board dropped and the link is trying to get it back.
+  /// The board dropped and the link is trying to get it back, or has it back
+  /// but doesn't hear who it is.
   bool get boardGone => false;
 
   /// Reconnect attempts that failed in a row (0 while connected).
@@ -129,6 +139,7 @@ abstract class NodeLink extends ChangeNotifier {
     switch (msg) {
       case final BleNodeInfo info:
         _info = info;
+        _identified = true;
         notifyListeners();
       case final BleRecv recv:
         _lastRssi = recv.rssi;

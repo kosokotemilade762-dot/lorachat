@@ -54,6 +54,7 @@ class PhoneMeshLink extends NodeLink {
   static const helloTimeout = Duration(seconds: 10);
   static const retryAfter = Duration(seconds: 5);
   static const byeTimeout = Duration(seconds: 2);
+  static const writeTimeout = Duration(seconds: 10);
 
   /// Two phones that see each other at the same moment would both connect.
   static const maxConnectDelayMs = 1500;
@@ -85,12 +86,8 @@ class PhoneMeshLink extends NodeLink {
 
   int get phoneId => phoneIdOf(userId);
 
-  Set<int> get _linkedUsers => {for (final p in _phones.values) ?p.userId};
-
   @override
-  int get nearby => _linkedUsers.length;
-  @override
-  bool reaches(int userId) => _linkedUsers.contains(userId);
+  Set<int> get near => {for (final p in _phones.values) ?p.userId};
 
   @override
   bool get isDemo => false;
@@ -118,9 +115,11 @@ class PhoneMeshLink extends NodeLink {
       final problem = await _blocker();
       if (run != _run) return;
       if (problem != null) return _failed(problem);
-      _events = transport.events.listen(_onEvent);
       await _inOrder(() async {
-        if (run == _run) await transport.start();
+        if (run != _run) return;
+        // Only now: before its turn, events are still from the last session.
+        _events = transport.events.listen(_onEvent);
+        await transport.start();
       });
     } catch (e) {
       debugPrint('Bluetooth mode: $e');
@@ -238,7 +237,7 @@ class PhoneMeshLink extends NodeLink {
     if (_connecting.containsKey(id) ||
         _phones.length + _connecting.length >= maxLinks ||
         _phones.values.any((p) => p.deviceId == id) ||
-        _linkedUsers.contains(_userOf[id]) ||
+        near.contains(_userOf[id]) ||
         (wait != null && now().isBefore(wait))) {
       return;
     }
@@ -388,9 +387,13 @@ class PhoneMeshLink extends NodeLink {
         final size = await transport.maxChunk(p.linkId);
         for (final chunk in p.splitter.split(m.encode(), size)) {
           if (!_isNewest(p)) return false;
-          await transport.write(p.linkId, chunk);
+          await transport.write(p.linkId, chunk).timeout(writeTimeout);
         }
         return true;
+      } on TimeoutException {
+        // An SOS over LoRa may be waiting for this answer.
+        if (_phones[p.linkId] == p) unawaited(_close(p, bye: false));
+        return false;
       } catch (_) {
         return false; // a dead link reports itself as closed
       }

@@ -2,7 +2,7 @@ part of '../chat_service.dart';
 
 /// Reading frames from the mesh into messages.
 mixin _Receiving on _ChatServiceCore {
-  final Set<int> _seen = {}; // src * 2^32 + msgId of frames already handled
+  final Set<int> _seen = {}; // frames already handled: src * 2^32 + msgId, per network
 
   @override
   Future<void> _onFrame(
@@ -32,7 +32,9 @@ mixin _Receiving on _ChatServiceCore {
         f.type != FrameType.roomMsg) {
       final key =
           f.src * 0x100000000 +
-          f.msgId; // not `<< 32`: web ints are 32-bit for shifts
+          f.msgId + // not `<< 32`: web ints are 32-bit for shifts
+          // A frame from a phone must never hide one from LoRa.
+          (viaPhones ? 0x1000000000000 : 0);
       if (!_seen.add(key)) return;
       if (_seen.length > 2048) _seen.remove(_seen.first);
     }

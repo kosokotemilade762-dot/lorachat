@@ -231,6 +231,47 @@ void main() {
       });
     });
 
+    test('a board that is back but never says who it is still counts as gone',
+        () {
+      fakeAsync((fake) {
+        final (ada, _) = adaDeadKofiAlive(fake);
+        ada.link.real.connect(_board);
+        fake.elapse(settle);
+        expect(ada.link.usingPhones, isFalse);
+        final offer = PhoneOffer(ada.link);
+        ada.board
+          ..noInfo = true
+          ..drop();
+        fake.elapse(const Duration(seconds: 45));
+        expect(offer.asking, isTrue);
+        offer.use();
+        fake.elapse(const Duration(seconds: 45));
+        expect(ada.link.usingPhones, isTrue);
+        ada.board.noInfo = false;
+        fake.elapse(settle);
+        expect(ada.link.usingPhones, isFalse);
+        offer.dispose();
+      });
+    });
+
+    test('a held text never goes to a room that replaced its own', () {
+      fakeAsync((fake) {
+        final (_, kofi) = adaDeadKofiAlive(fake);
+        kofi.board
+          ..failConnect = true
+          ..drop();
+        fake.elapse(const Duration(seconds: 2));
+        kofi.chat.sendText(_mesh, 'for the old room');
+        fake.elapse(const Duration(seconds: 1));
+        kofi.store.removeConversation(_mesh);
+        kofi.chat.ensureMeshRoom();
+        kofi.board.failConnect = false;
+        fake.elapse(const Duration(minutes: 1));
+        expect(kofi.link.state, LinkState.connected);
+        expect(lora(kofi, FrameType.roomMsg), isEmpty);
+      });
+    });
+
     test('a short drop asks nothing; held texts go out over LoRa', () {
       fakeAsync((fake) {
         final (ada, kofi, offer) = dropped(fake);
