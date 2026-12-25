@@ -47,8 +47,8 @@ only needed when two boards can't hear each other directly.
 1. **Phone A** saves the message in its encrypted database and shows it at once.
 2. **Phone A** locks it with a key made from A's private key and B's public key. Phone B can make
    the same key. Boards never have it.
-3. **Bluetooth** moves the locked packet to board A, which adds an address, a hop limit and an error
-   check.
+3. **Bluetooth** moves the locked packet to board A. The phone chooses the destination and the hop
+   limit. The board adds its own address as the sender, and an error check.
 4. **Board A** waits for a quiet channel and sends the packet by LoRa.
 5. **Other boards** drop copies they have already seen. For a new packet they lower the hop limit
    (it starts at 3, at most 4), wait a short time and send it on. A board that hears enough other
@@ -56,7 +56,8 @@ only needed when two boards can't hear each other directly.
 6. **Board B** gives the packet to phone B. If no phone is connected, it keeps up to 32 packets for
    up to 1 hour.
 7. **Phone B** opens the message and sends a receipt back. Phone A then shows "delivered". With no
-   receipt, phone A sends the message up to 4 times and then shows "failed".
+   receipt, phone A sends the message up to 4 times and then shows "failed". If it hears phone B
+   within an hour, it starts one new round of tries for a failed text by itself.
 
 Phone A needs phone B's public key first. It arrives in B's announce, a small public packet with a
 name and a key.
