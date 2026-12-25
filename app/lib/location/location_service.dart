@@ -104,6 +104,7 @@ class SosState {
   final Map<int, int> _told = {};
   late DateTime _cancelledAt;
   bool _cancelTried = false;
+  bool _allTold = false;
 
   bool _isTold(int user) => (_told[user] ?? 0) >= 2;
   Iterable<int> get _untold => _gotIt.where((u) => !_isTold(u));
@@ -509,6 +510,10 @@ class LocationService extends ChangeNotifier {
       _retryWhenConnected();
       final s = _restored(room, m);
       if (sosIn(s.groupId) != null) continue;
+      if (s.groupId == null && store.unfinishedOwnSos != null) {
+        _owe(s, false); // it would end the newer one, which has its own
+        continue;
+      }
       _safeWaiting[_roomOf(s)] = null;
       s._cancelledAt = _now();
       _owedToPhones.add(_roomOf(s));
@@ -654,7 +659,9 @@ class LocationService extends ChangeNotifier {
       phones != null ? s._gotIt.addAll(phones) : s.viaLora = true;
       if (phones == null && step == SendStep.sent) s.sentLora = true;
     }
-    if (_disposed || sosIn(s.groupId) != s || step == SendStep.handed) return;
+    if (_disposed) return;
+    if (phones != null && phones.isNotEmpty) _tellLate(s);
+    if (sosIn(s.groupId) != s || step == SendStep.handed) return;
     if (!full && s.sent > 0) return;
     if (step == SendStep.sent) {
       if (!s._counted) s.sent++;
@@ -667,6 +674,19 @@ class LocationService extends ChangeNotifier {
           : 'Your board could not send it';
     }
     notifyListeners();
+  }
+
+  /// A slow phone says it got [s] after everyone else heard "I'm safe".
+  void _tellLate(SosState s) {
+    final key = _roomOf(s);
+    if (!s._allTold || sosIn(s.groupId) != null || _cancelling[key] != null) {
+      return;
+    }
+    s._allTold = false;
+    _cancelling[key] = s;
+    _owedToPhones.add(key);
+    _owe(s, true);
+    unawaited(_sendCancel(s));
   }
 
   /// "I'm safe": cancels the SOS, sent twice [cancelRepeatAfter] apart. If no
@@ -768,6 +788,7 @@ class LocationService extends ChangeNotifier {
       },
     );
     if (_disposed) return;
+    if (s.groupId == null && _replaced(s)) return _owe(s, false);
     // Nobody ever got the SOS, so nobody waits for the all-clear.
     if (!s.handedOver) return _safeDone(s);
     _owe(s, true);
@@ -827,12 +848,14 @@ class LocationService extends ChangeNotifier {
       bubble,
       (l) => l
         ..ended = true
-        ..safeOwed = s.handedOver,
+        // Still being sent: somebody may have it already.
+        ..safeOwed = s.handedOver || s._sending != null,
     );
   }
 
   void _safeDone(SosState s) {
     _owe(s, false);
+    s._allTold = true;
     if (_replaced(s)) return;
     _cancelling.remove(_roomOf(s));
     _owedToPhones.remove(_roomOf(s));

@@ -409,7 +409,11 @@ class PhoneMeshLink extends NodeLink {
     }
     final key = _keyOf(f);
     final has = _seen[key];
-    final direct = p.userId != null && phoneIdOf(p.userId!) == f.src;
+    // With the TTL it was sent with: two people can share a phone id.
+    final direct =
+        p.userId != null &&
+        phoneIdOf(p.userId!) == f.src &&
+        (f.ttl == phoneTtl || f.type == FrameType.roomAck);
     if (has != null) {
       has.add(p); // no need to send it there any more
       if (!direct && f.src != phoneId) (_far[f.src] ??= {})[p] = now();

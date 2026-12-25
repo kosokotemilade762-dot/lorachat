@@ -66,13 +66,14 @@ class HandPhone {
     int dst = broadcastId,
     int flags = 0,
     int? toUser,
+    int src = _far,
   }) => say(
     PhoneFrame(
       Frame(
         type: type,
         flags: flags,
         ttl: ttl,
-        src: _far,
+        src: src,
         dst: dst,
         msgId: msgId,
         payload: toUser == null
@@ -383,6 +384,19 @@ void main() {
         dm(3, y.userId);
         fake.elapse(soon);
         expect([y.got.length, z.got.length], [3, 2]);
+      });
+    });
+
+    test('someone further away with the phone id of a linked one', () {
+      fakeAsync((fake) {
+        final (mesh, [x, _], _) = hub(fake, 2);
+        final twin = x.userId + 1;
+        x.frame(src: phoneIdOf(twin));
+        fake.elapse(soon);
+        expect(mesh.reaches(twin), isFalse, reason: 'x itself');
+        x.frame(src: phoneIdOf(twin), msgId: 2, ttl: maxTtl - 1);
+        fake.elapse(soon);
+        expect(mesh.reaches(twin), isTrue);
       });
     });
 

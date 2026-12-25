@@ -53,7 +53,10 @@ void main() {
     ];
   }
 
-  (LocationService, FakePositions) location(App a) {
+  (LocationService, FakePositions) location(
+    App a, {
+    Duration repeat = const Duration(seconds: 15),
+  }) {
     final gps = FakePositions();
     return (
       LocationService(
@@ -62,6 +65,7 @@ void main() {
         positions: gps,
         headings: NoHeadingSource(),
         now: a.link.now,
+        cancelRepeatAfter: repeat,
       ),
       gps,
     );
@@ -389,6 +393,80 @@ void main() {
       final (_, bubble) = ada.store.owedAllClears.single;
       expect(bubble.location!.ended, isTrue);
       loc.dispose();
+    });
+  });
+
+  test("a phone that reports late still hears I'm safe", () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake, 3);
+      ada.radio.air.tooFar.add({'Kofi', 'Mia'});
+      ada.link.real.connect(_board);
+      kofi.link.setUsePhones(true);
+      mia.link.setUsePhones(true);
+      fake.elapse(settle);
+      ada.radio
+        ..slow.add('Mia')
+        ..stuck = Completer();
+      final (loc, _) = location(ada, repeat: const Duration(seconds: 1));
+      loc.startSos();
+      fake.elapse(const Duration(seconds: 1));
+      expect(kofi.store.activeSos, hasLength(1));
+      kofi.radio.walkAway();
+      loc.cancelSos();
+      fake.elapse(const Duration(seconds: 4));
+      expect(ada.store.owedAllClears, isEmpty, reason: 'all known ones told');
+      fake.elapse(const Duration(minutes: 1)); // Mia's write times out
+      expect(ada.store.owedAllClears, hasLength(1));
+      kofi.radio.inRange = true;
+      fake.elapse(const Duration(minutes: 1));
+      expect(kofi.store.activeSos, isEmpty);
+      loc.dispose();
+    });
+  });
+
+  test("closing the app while the SOS is still being sent keeps I'm safe", () {
+    fakeAsync((fake) {
+      final [ada, kofi] = people(fake, 2);
+      final (loc, _) = location(ada);
+      loc.startSos(); // nobody near
+      fake.elapse(const Duration(seconds: 1));
+      ada.radio.stuck = Completer();
+      kofi.link.setUsePhones(true);
+      while (ada.phones.nearby == 0) {
+        fake.elapse(const Duration(milliseconds: 100));
+        if (ada.phones.nearby == 0 && ada.radio.air.links.isNotEmpty) {
+          ada.radio.stuck?.complete();
+          ada.radio.stuck = null;
+        }
+      }
+      ada.radio.stuck ??= Completer();
+      loc.setSosNote('leg');
+      fake.flushMicrotasks();
+      loc.cancelSos();
+      expect(ada.store.owedAllClears, hasLength(1));
+      loc.dispose();
+    });
+  });
+
+  test("after a restart, an old I'm safe doesn't end a newer SOS", () {
+    fakeAsync((fake) {
+      final [ada, _] = people(fake, 2);
+      final (loc, _) = location(ada);
+      loc.startSos();
+      fake.elapse(const Duration(seconds: 1));
+      loc.cancelSos();
+      fake.elapse(const Duration(seconds: 1));
+      final old = ada.store.conversation(_mesh)!.messages.single;
+      loc.startSos();
+      fake.elapse(const Duration(seconds: 1));
+      ada.store.updateLocation(_mesh, old.msgId, (l) => l.safeOwed = true);
+      loc.dispose();
+      final (again, _) = location(ada);
+      again.resumeSos();
+      fake.flushMicrotasks();
+      expect(ada.store.owedAllClears, isEmpty);
+      expect(again.sos, isNotNull);
+      again.dispose();
     });
   });
 
