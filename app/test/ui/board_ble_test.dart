@@ -167,7 +167,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     }
     expect(find.text('1 phone nearby'), findsOneWidget);
-    expect(find.text('Bluetooth · 1 phone nearby'), findsOneWidget);
+    expect(find.text('Bluetooth mode · 1 phone nearby'), findsOneWidget);
 
     await tester.tap(find.text('Bluetooth mode'));
     await tester.pump(const Duration(seconds: 1));

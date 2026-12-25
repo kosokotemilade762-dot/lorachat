@@ -304,7 +304,8 @@ void main() {
       expect(ada.link.usingPhones, isFalse);
       expect(ada.link.state, LinkState.connected);
       expect(ada.link.nodeInfo?.nodeId, 0x1A2B);
-      expect(kofi.phones.nearby, 0); // Ada said goodbye
+      // Ada still listens, so Kofi, who has no board, can reach her.
+      expect(kofi.phones.nearby, 1);
       // The chat code started over on the board: it announced itself.
       expect(ada.board.writes.length, greaterThan(1));
       expect(ada.withApp(kofi).single.text, 'over Bluetooth');
@@ -432,6 +433,7 @@ void main() {
     fakeAsync((fake) {
       final [ada, kofi] = linked(fake);
       ada.link.real.connect(myBoard);
+      kofi.radio.walkAway();
       fake.elapse(const Duration(seconds: 2));
       expect(boardLabel(ada.store.peer(kofi.userId)!.nodeId), 'No board heard');
 

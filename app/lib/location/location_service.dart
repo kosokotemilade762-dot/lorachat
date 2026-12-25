@@ -198,6 +198,7 @@ class LocationService extends ChangeNotifier {
       ? _groupSos
       : null;
   Iterable<SosState> get _running => [?_sos, ?_groupSos];
+  bool get sosRunning => _running.isNotEmpty;
 
   /// Asks for permission (once) and starts following the phone's position.
   Future<LocationAccess> start() => _starting ??= _start();

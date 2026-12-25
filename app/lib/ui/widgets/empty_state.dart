@@ -26,7 +26,8 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Padding(
+    // Scrolls when there's little room (the keyboard, a card above it).
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSizes.pagePadding),
       child: Column(
         mainAxisSize: MainAxisSize.min,

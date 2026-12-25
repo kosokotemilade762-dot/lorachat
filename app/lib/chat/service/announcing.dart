@@ -4,19 +4,31 @@ part of '../chat_service.dart';
 mixin _Announcing on _ChatServiceCore {
   DateTime? _lastAnnounceAt;
 
-  /// Broadcasts our nickname + public key (PROTOCOL.md §3.1, §5.6).
-  /// Returns false when there's no board connected (or no nickname yet).
+  /// Broadcasts our nickname + public key (PROTOCOL.md §3.1, §5.6), to boards
+  /// and to phones nearby. Returns false when there's no board connected (or
+  /// no nickname yet).
   @override
   Future<bool> announceNow() async {
-    if (link.state != LinkState.connected || store.me.nickname.isEmpty) {
-      return false;
-    }
+    final outs = [
+      ?link.on(phones: false),
+      ?link.on(phones: true),
+    ].where((l) => l.state == LinkState.connected).toList();
+    if (outs.isEmpty || store.me.nickname.isEmpty) return false;
     _lastAnnounceAt = link.now();
+    for (final out in outs) {
+      await _announceOn(out);
+    }
+    return true;
+  }
+
+  @override
+  Future<void> _announceOn(NodeLink out) async {
+    if (store.me.nickname.isEmpty) return;
     final payload = AnnouncePayload(
       publicKey: keys.identity.publicKey,
       nickname: store.me.nickname,
     ).encode();
-    await link.send(
+    await out.send(
       BleSend(
         type: FrameType.announce,
         dst: broadcastId,
@@ -25,7 +37,6 @@ mixin _Announcing on _ChatServiceCore {
         payload: payload,
       ),
     );
-    return true;
   }
 
   /// Announces unless we did so in the last [announceMinGap]
@@ -77,26 +88,35 @@ mixin _Announcing on _ChatServiceCore {
   }
 
   @override
-  void _onAnnounce(Frame f, int rssi, int ageS, {required bool live}) {
+  void _onAnnounce(
+    Frame f,
+    int rssi,
+    int ageS, {
+    required bool live,
+    required bool viaPhones,
+  }) {
     final a = AnnouncePayload.decode(f.payload);
     final uid = userIdFromPublicKey(a.publicKey);
     if (uid == store.me.userId) return;
     // Someone new is on the air: they may have connected after our last
     // announce, so tell them about us (otherwise only one side could verify
-    // the other).
-    if (live && store.peer(uid) == null) _scheduleReplyAnnounce();
+    // the other). Phones introduce themselves when they link up, and what one
+    // says never causes traffic over LoRa.
+    if (live && store.peer(uid) == null && viaPhones == link.isPhones) {
+      _scheduleReplyAnnounce();
+    }
     // PLAN.md §7.4: a new key using a contact's nickname or board gets a warning.
     final replaced = store.keyChangeCandidate(
       userId: uid,
       nickname: a.nickname,
-      nodeId: link.isPhones ? null : f.src, // a phone's address is no board
+      nodeId: viaPhones ? null : f.src, // a phone's address is no board
     );
     store.upsertPeer(
       Peer(
         userId: uid,
         nickname: a.nickname,
         // Heard over Bluetooth: their board, if any, stays as we knew it.
-        nodeId: link.isPhones ? store.peer(uid)?.nodeId ?? noBoardId : f.src,
+        nodeId: viaPhones ? store.peer(uid)?.nodeId ?? noBoardId : f.src,
         publicKey: a.publicKey,
         lastSeen: link.now().subtract(Duration(seconds: ageS)),
         rssi: rssi,
@@ -104,7 +124,7 @@ mixin _Announcing on _ChatServiceCore {
       ),
     );
     if (ageS == 0) {
-      _onPeerHeard(uid);
+      _onPeerHeard(uid, viaPhones: viaPhones);
       final p = store.peer(uid);
       if (p != null) onPeerHeard?.call(p);
     }

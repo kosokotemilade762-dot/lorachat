@@ -13,8 +13,9 @@ mixin _Images on _ChatServiceCore {
       return 'Thumbnail is too big';
     }
     if (link.isPhones) return noPicturesYet;
-    final (conv, peer, nodeId, error) = _ready(conversationId);
+    final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
+    if (route!.phones) return noPicturesYet;
     if (peer == null) return 'Thumbnails can only be sent in direct messages';
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
     final now = link.now();
@@ -49,7 +50,7 @@ mixin _Images on _ChatServiceCore {
       ),
     );
     if (conv.timer != DisappearTimer.off) _watchExpiry();
-    await _queue(msgId, conv, peer, nodeId!, inner, imageOffer: true);
+    await _queue(msgId, conv, peer, route, inner, imageOffer: true);
     return null;
   }
 
@@ -119,8 +120,9 @@ mixin _Images on _ChatServiceCore {
   /// For ProfileService: your profile picture, outside the chat.
   Future<String?> sendProfilePicture(Peer peer, Thumbnail thumb) async {
     if (link.isPhones) return noPicturesYet;
-    final (conv, p, nodeId, error) = _ready(store.ensureDirect(peer).id);
+    final (conv, p, route, error) = _ready(store.ensureDirect(peer).id);
     if (error != null) return error;
+    if (route!.phones) return noPicturesYet;
     final msgId = randomId();
     final offer = await images.newOffer(
       thumb: thumb,
@@ -131,14 +133,14 @@ mixin _Images on _ChatServiceCore {
       mime: imageMimeProfile,
     );
     if (offer == null) return 'No key for this contact yet';
-    await _queue(msgId, conv!, p, nodeId!, offer.encode(), imageOffer: true);
+    await _queue(msgId, conv!, p, route, offer.encode(), imageOffer: true);
     return null;
   }
 
   /// IMG_OFFER: decrypted like a DM, ACKed like a DM (PROTOCOL.md §3.8.2).
   @override
   Future<void> _onImgOffer(Frame f, int rssi, DateTime at) async {
-    final viaPhones = link.isPhones;
+    const viaPhones = false; // pictures only come over LoRa
     final p = ImgOfferPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';

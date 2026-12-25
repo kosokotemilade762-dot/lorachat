@@ -11,13 +11,13 @@ mixin _PollsAndPins on _ChatServiceCore {
     int? sentAt,
     int? msgId,
   }) async {
-    final (conv, peer, nodeId, error) = _ready(conversationId);
+    final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
     await _queue(
       msgId ?? randomId(),
       conv!,
       peer,
-      nodeId!,
+      route!,
       InnerPlaintext.extended(
         sender: store.me.userId,
         sentAt: sentAt ?? _nowS(),
@@ -143,7 +143,7 @@ mixin _PollsAndPins on _ChatServiceCore {
     } on PayloadFormatException {
       return 'Fill in the question and at least two choices';
     }
-    final (conv, _, nodeId, error) = _ready(conversationId);
+    final (conv, _, route, error) = _ready(conversationId);
     if (error != null) return error;
     _lastPollAt = now;
     final msgId = randomId();
@@ -162,7 +162,7 @@ mixin _PollsAndPins on _ChatServiceCore {
       ),
     );
     if (conv.timer != DisappearTimer.off) _watchExpiry();
-    await _queue(msgId, conv, null, nodeId!, inner, repeat: true);
+    await _queue(msgId, conv, null, route!, inner, repeat: true);
     return null;
   }
 

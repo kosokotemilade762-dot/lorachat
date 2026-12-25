@@ -17,19 +17,18 @@ mixin _RoomConfirmations on _ChatServiceCore {
       _repeatTimers.remove(p.bubbleId);
       if (_repeatFrame[p.bubbleId] != msgId) return;
       _repeatFrame.remove(p.bubbleId);
-      if (link.state != LinkState.connected) return;
-      if (link.isPhones != p.phones) return;
-      link.send(send);
+      final out = link.on(phones: p.phones);
+      if (out?.state == LinkState.connected) out!.send(send);
     });
   }
 
   static String _ackKey(int src, int msgId) => '$src:$msgId';
 
-  /// Boards heard directly in the last 10 minutes (at least 1).
-  int _directNeighbours() {
+  /// Boards (or phones) heard directly in the last 10 minutes (at least 1).
+  int _directNeighbours({required bool viaPhones}) {
     final since = link.now().subtract(ChatService.directWindow);
     _directHeard.removeWhere((_, at) => at.isBefore(since));
-    return _directHeard.isEmpty ? 1 : _directHeard.length;
+    return max(1, _directHeard.keys.where((k) => k.$1 == viaPhones).length);
   }
 
   /// We showed a room text: if it came straight from the sender's board, ACK
@@ -40,7 +39,8 @@ mixin _RoomConfirmations on _ChatServiceCore {
     final key = _ackKey(f.src, f.msgId);
     if (_roomAckTimers.containsKey(key)) return;
     if (f.ttl < ttl) return; // relayed: our ACK couldn't reach the sender
-    if (_rng.nextDouble() * _directNeighbours() >= ChatService.roomAckTarget) {
+    if (_rng.nextDouble() * _directNeighbours(viaPhones: viaPhones) >=
+        ChatService.roomAckTarget) {
       return;
     }
     final spanMs =
@@ -52,11 +52,12 @@ mixin _RoomConfirmations on _ChatServiceCore {
     _roomAckTimers[key] = Timer(wait, () async {
       _roomAckTimers.remove(key);
       if ((_roomAckers[key]?.length ?? 0) >= ChatService.roomAckEnough) return;
-      if (link.state != LinkState.connected) return;
       final mac = await cipher.roomAckMac(conv.id, f.src, f.msgId);
       if (mac == null || conv.roomTag == null) return;
-      if (link.isPhones != viaPhones) return; // the sender isn't there
-      await link.send(
+      // Back the way it came: the sender may not be on the other network.
+      final out = link.on(phones: viaPhones);
+      if (out == null || out.state != LinkState.connected) return;
+      await out.send(
         BleSend(
           type: FrameType.roomAck,
           dst: broadcastId,
@@ -74,7 +75,7 @@ mixin _RoomConfirmations on _ChatServiceCore {
   }
 
   @override
-  Future<void> _onRoomAck(Frame f) async {
+  Future<void> _onRoomAck(Frame f, {required bool viaPhones}) async {
     final a = RoomAckPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
       if (conv.kind != ConversationKind.room || conv.roomTag != a.roomTag) {
@@ -89,12 +90,20 @@ mixin _RoomConfirmations on _ChatServiceCore {
       final key = _ackKey(a.ackedSrc, a.ackedMsgId);
       final ackers = _roomAckers.putIfAbsent(key, () => <int>{})..add(f.src);
       if (_roomAckers.length > 512) _roomAckers.remove(_roomAckers.keys.first);
-      if (a.ackedSrc == link.nodeInfo?.nodeId) {
-        final p = _pending.remove(a.ackedMsgId);
-        p?.cancelTimers();
+      if (a.ackedSrc == _route(phones: viaPhones)?.nodeId) {
+        final p = _pending[a.ackedMsgId];
+        // A phone nearby has the copy; LoRa still has to reach the others.
+        if (p != null && p.viaPhones == viaPhones) {
+          p.cancelTimers();
+          _pending.remove(a.ackedMsgId);
+        }
         final bubble = p?.bubbleId ?? a.ackedMsgId;
+        final other = _route(phones: !viaPhones)?.nodeId;
+        final there = other == null
+            ? 0
+            : _roomAckers[_ackKey(other, a.ackedMsgId)]?.length ?? 0;
         store.setStatus(bubble, DeliveryStatus.delivered);
-        store.setHeardBy(bubble, ackers.length);
+        store.setHeardBy(bubble, max(ackers.length, there));
       }
       return;
     }

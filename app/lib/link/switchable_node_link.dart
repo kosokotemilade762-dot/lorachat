@@ -8,8 +8,11 @@ import 'phone_mesh_link.dart';
 
 /// The app's one link: the real board ([real]), the demo board ([demo]) or
 /// other phones ([phones], Bluetooth mode), switchable from the Board tab
-/// without restarting (DECISIONS #63, #104). Everything goes to whichever is
-/// active.
+/// without restarting (DECISIONS #63, #104).
+///
+/// Next to the real board, [phones] also runs by itself so that people whose
+/// board is dead can reach this phone (DECISIONS #105). [on] hands out either
+/// one; everything else is about the one in use.
 class SwitchableNodeLink extends NodeLink {
   SwitchableNodeLink({
     required this.real,
@@ -20,22 +23,22 @@ class SwitchableNodeLink extends NodeLink {
   }) : _useDemo = useDemo || demoOnly,
        super(now: demo.now) {
     real.addListener(_onRealChanged);
-    demo.addListener(_relay);
-    phones?.addListener(_relay);
+    demo.addListener(notifyListeners);
+    phones?.addListener(notifyListeners);
     _subs = [
       real.messages.listen((m) {
         if (active == real) {
-          _out.add(m);
+          _hear(m);
         } else if (_usePhones && real.state == LinkState.connected) {
           _early.add(m);
           if (_early.length > _maxEarly) _early.removeAt(0);
         }
       }),
       demo.messages.listen((m) {
-        if (_useDemo) _out.add(m);
+        if (_useDemo) _hear(m);
       }),
       ?phones?.messages.listen((m) {
-        if (_usePhones) _out.add(m);
+        if (!_useDemo) _hear(m, viaPhones: true);
       }),
     ];
   }
@@ -52,6 +55,9 @@ class SwitchableNodeLink extends NodeLink {
   bool _useDemo;
   bool _usePhones = false;
 
+  /// [phones] was told to run.
+  bool _phonesOn = false;
+
   /// Between two links: nothing is connected for a moment, so the chat code
   /// starts over (announce, peers) on the new one.
   bool _between = false;
@@ -61,7 +67,10 @@ class SwitchableNodeLink extends NodeLink {
   final List<BleMessage> _early = [];
   static const _maxEarly = 64;
   late final List<StreamSubscription<BleMessage>> _subs;
-  final _out = StreamController<BleMessage>.broadcast();
+  final _heard = StreamController<LinkMessage>.broadcast();
+
+  void _hear(BleMessage m, {bool viaPhones = false}) =>
+      _heard.add((message: m, viaPhones: viaPhones));
 
   bool get usingDemo => _useDemo;
   bool get usingPhones => _usePhones;
@@ -73,7 +82,7 @@ class SwitchableNodeLink extends NodeLink {
     change();
     _between = false;
     notifyListeners();
-    if (active == real) _early.forEach(_out.add);
+    if (active == real) _early.forEach(_hear);
     _early.clear();
   }
 
@@ -85,7 +94,31 @@ class SwitchableNodeLink extends NodeLink {
     if (p == null || _useDemo || v == _usePhones) return;
     if (v) await real.stopScan();
     _swap(() => _usePhones = v);
-    await (v ? p.startScan() : p.disconnect());
+    await _runPhones(retry: v);
+  }
+
+  /// Whether [phones] should run: in Bluetooth mode, and as long as you have a
+  /// board, working or not. Null while that isn't clear (looking for one).
+  bool? get _wantPhones {
+    if (_useDemo) return false;
+    if (_usePhones) return true;
+    return switch (real.state) {
+      LinkState.connected || LinkState.reconnecting || LinkState.lost => true,
+      LinkState.idle => false,
+      LinkState.scanning || LinkState.connecting => null,
+    };
+  }
+
+  /// With [retry], also when an earlier start failed.
+  Future<void> _runPhones({bool retry = false}) async {
+    final p = phones;
+    final want = _wantPhones;
+    if (p == null || want == null) return;
+    if (want == _phonesOn && !(want && retry && p.state == LinkState.lost)) {
+      return;
+    }
+    _phonesOn = want;
+    await (want ? p.startScan() : p.disconnect());
   }
 
   void _onRealChanged() {
@@ -95,6 +128,7 @@ class SwitchableNodeLink extends NodeLink {
       setUsePhones(false);
     } else {
       notifyListeners();
+      unawaited(_runPhones());
     }
   }
 
@@ -106,9 +140,8 @@ class SwitchableNodeLink extends NodeLink {
     await active.disconnect();
     _useDemo = v;
     notifyListeners();
+    await _runPhones();
   }
-
-  void _relay() => notifyListeners();
 
   @override
   bool get isDemo => _useDemo;
@@ -117,8 +150,15 @@ class SwitchableNodeLink extends NodeLink {
   @override
   String get notReadyText => active.notReadyText;
   @override
-  int addressOf({required int userId, required int boardId}) =>
-      active.addressOf(userId: userId, boardId: boardId);
+  NodeLink? on({required bool phones}) => phones
+      ? (_useDemo ? null : this.phones)
+      : (_usePhones || _between ? null : active);
+  @override
+  int get nearby => active.nearby;
+  @override
+  bool reaches(int userId) => active.reaches(userId);
+  @override
+  bool get boardGone => active.boardGone;
   @override
   LinkState get state => _between ? LinkState.idle : active.state;
   @override
@@ -138,9 +178,23 @@ class SwitchableNodeLink extends NodeLink {
   @override
   bool get boardNotFound => active.boardNotFound;
   @override
-  void onAppResumed() => active.onAppResumed();
+  void onAppResumed() {
+    if (_useDemo) return;
+    real.onAppResumed();
+    // Not after a "no" to the permission: that would ask again every time.
+    switch (phones?.problem) {
+      case BleProblem.permissionDenied || BleProblem.permissionBlocked:
+        break;
+      default:
+        unawaited(_runPhones(retry: true));
+    }
+  }
+
   @override
-  Stream<BleMessage> get messages => _out.stream;
+  Stream<LinkMessage> get heard => _heard.stream;
+  @override
+  Stream<BleMessage> get messages =>
+      heard.where((h) => h.viaPhones == isPhones).map((h) => h.message);
 
   @override
   Future<void> startScan() => active.startScan();
@@ -163,12 +217,12 @@ class SwitchableNodeLink extends NodeLink {
       s.cancel();
     }
     real.removeListener(_onRealChanged);
-    demo.removeListener(_relay);
-    phones?.removeListener(_relay);
+    demo.removeListener(notifyListeners);
+    phones?.removeListener(notifyListeners);
     real.dispose();
     demo.dispose();
     phones?.dispose();
-    _out.close();
+    _heard.close();
     super.dispose();
   }
 }

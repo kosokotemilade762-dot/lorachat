@@ -10,6 +10,7 @@ mixin _Receiving on _ChatServiceCore {
     int rssi, {
     required int ageS,
     required bool isPeerReplay,
+    required bool viaPhones,
   }) async {
     final Frame f;
     try {
@@ -19,7 +20,9 @@ mixin _Receiving on _ChatServiceCore {
     }
     final stored = !isPeerReplay && ageS > 0;
     final at = link.now().subtract(Duration(seconds: ageS));
-    if (!isPeerReplay && !stored && f.ttl >= ttl) _directHeard[f.src] = at;
+    if (!isPeerReplay && !stored && f.ttl >= ttl) {
+      _directHeard[(viaPhones, f.src)] = at;
+    }
     // DMs and image offers skip this check: a retry reuses the msg_id, and
     // we must ACK it again in case our first ACK was lost (_onDm has its own
     // dedupe).
@@ -36,26 +39,40 @@ mixin _Receiving on _ChatServiceCore {
     try {
       switch (f.type) {
         case FrameType.announce:
-          _onAnnounce(f, rssi, ageS, live: !isPeerReplay);
+          _onAnnounce(
+            f,
+            rssi,
+            ageS,
+            live: !isPeerReplay,
+            viaPhones: viaPhones,
+          );
         case FrameType.roomMsg:
-          await _onRoomMsg(f, rssi, at, stored: stored);
+          await _onRoomMsg(
+            f,
+            rssi,
+            at,
+            stored: stored,
+            viaPhones: viaPhones,
+          );
         case FrameType.dm:
-          await _onDm(f, rssi, at);
+          await _onDm(f, rssi, at, viaPhones: viaPhones);
         case FrameType.dmAck:
           await _onDmAck(f);
         case FrameType.roomAck:
-          if (!isPeerReplay && !stored) await _onRoomAck(f);
+          if (!isPeerReplay && !stored) {
+            await _onRoomAck(f, viaPhones: viaPhones);
+          }
         case FrameType.imgOffer:
-          if (!isPeerReplay && !link.isPhones) await _onImgOffer(f, rssi, at);
+          if (!isPeerReplay && !viaPhones) await _onImgOffer(f, rssi, at);
         case FrameType.imgChunk:
           if (!isPeerReplay &&
-              !link.isPhones &&
+              !viaPhones &&
               f.dst == link.nodeInfo?.nodeId) {
             await images.onChunk(f);
           }
         case FrameType.imgReq:
           if (!isPeerReplay &&
-              !link.isPhones &&
+              !viaPhones &&
               f.dst == link.nodeInfo?.nodeId) {
             await images.onRequest(f);
           }
@@ -72,8 +89,8 @@ mixin _Receiving on _ChatServiceCore {
     int rssi,
     DateTime at, {
     bool stored = false,
+    required bool viaPhones,
   }) async {
-    final viaPhones = link.isPhones;
     final p = RoomMsgPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
       if (conv.kind != ConversationKind.room || conv.roomTag != p.roomTag) {
@@ -139,8 +156,12 @@ mixin _Receiving on _ChatServiceCore {
     }
   }
 
-  Future<void> _onDm(Frame f, int rssi, DateTime at) async {
-    final viaPhones = link.isPhones;
+  Future<void> _onDm(
+    Frame f,
+    int rssi,
+    DateTime at, {
+    required bool viaPhones,
+  }) async {
     final p = DmPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     // The same copy arriving twice (e.g. via two relays) is ACKed once;
@@ -149,7 +170,9 @@ mixin _Receiving on _ChatServiceCore {
     if (!_seenDmCopies.add(copy)) return;
     if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
     // Try the keys of every peer we know on the sending node.
-    for (final peer in store.peers.where((x) => _addressOf(x) == f.src)) {
+    for (final peer in store.peers.where(
+      (x) => (viaPhones ? phoneIdOf(x.userId) : x.nodeId) == f.src,
+    )) {
       final plain = await cipher.open(
         'dm:${peer.userId}',
         p.ciphertext,
@@ -219,14 +242,15 @@ mixin _Receiving on _ChatServiceCore {
     required bool viaPhones,
   }) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
-    // Switched between LoRa and Bluetooth meanwhile: the sender isn't there.
-    if (mac == null || link.isPhones != viaPhones) return;
+    // Back the way it came: the sender may not be on the other network.
+    final out = link.on(phones: viaPhones);
+    if (mac == null || out == null) return;
     final payload = DmAckPayload(
       toUser: peer.userId,
       ackedMsgId: dmFrame.msgId,
       mac: mac,
     ).encode();
-    await link.send(
+    await out.send(
       BleSend(
         type: FrameType.dmAck,
         dst: dmFrame.src,
@@ -241,13 +265,16 @@ mixin _Receiving on _ChatServiceCore {
     final a = DmAckPayload.decode(f.payload);
     if (a.toUser != store.me.userId) return;
     final p = _pending[a.ackedMsgId];
-    if (p == null || !p.isDm) return;
-    final expected = await cipher.ackMac('dm:${p.peerUserId}', a.ackedMsgId);
+    // Given up already, but a copy did arrive (over the other network).
+    final late = p == null ? store.findOutgoing(a.ackedMsgId) : null;
+    if (p != null ? !p.isDm : late?.$2.status != DeliveryStatus.failed) return;
+    final from = p?.peerUserId ?? late?.$1.peerUserId;
+    final expected = await cipher.ackMac('dm:$from', a.ackedMsgId);
     if (expected == null || !ChatService._equal(expected, a.mac)) return;
-    p.cancelTimers();
+    p?.cancelTimers();
     _pending.remove(a.ackedMsgId);
     _onDelivered.remove(a.ackedMsgId)?.call();
-    store.setStatus(p.bubbleId, DeliveryStatus.delivered);
+    store.setStatus(p?.bubbleId ?? a.ackedMsgId, DeliveryStatus.delivered);
   }
 
   void _addIncoming(

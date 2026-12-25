@@ -18,6 +18,7 @@ import '../protocol/ble_message.dart';
 import '../protocol/frame.dart';
 import '../protocol/image_payloads.dart';
 import '../protocol/payloads.dart';
+import '../protocol/phone_message.dart';
 import 'chat_store.dart';
 import 'room_invite.dart';
 import 'models.dart';
@@ -42,6 +43,14 @@ enum VerifyOutcome {
   notACode,
 }
 
+/// Where a message goes out, and our own address there.
+class _Route {
+  const _Route(this.link, this.nodeId);
+  final NodeLink link;
+  final int nodeId;
+  bool get phones => link.isPhones;
+}
+
 class _Pending {
   _Pending({
     required this.conversationId,
@@ -56,16 +65,22 @@ class _Pending {
     this.demo = false,
     this.phones = false,
     this.onResult,
-  });
+  }) : viaPhones = phones;
   final String conversationId;
 
   /// Sent through the demo board: a retry must never cross over to the real
   /// radio, or the other way round.
   final bool demo;
 
-  /// First sent in Bluetooth mode. Room messages stay on the network they
-  /// were sent on: the other one has other people. A DM may switch.
+  /// First sent to phones nearby. Room messages are only repeated on the
+  /// network they started on: the other one has other people. A DM may switch.
   final bool phones;
+
+  /// Where the last try went.
+  bool viaPhones;
+
+  /// Sent over LoRa, and a phone nearby took a copy.
+  bool copied = false;
 
   /// Told once whether the first try really went out over the radio.
   void Function(bool sent)? onResult;
@@ -256,7 +271,7 @@ abstract class _ChatServiceCore {
           )
           ..onIncomingChanged = _onIncomingImage
           ..onOutgoingChanged = _onOutgoingImage;
-    _sub = link.messages.listen(_onMessage);
+    _sub = link.heard.listen(_onMessage);
     _storeSub = store.events.listen((e) {
       if (e.kind == ChatEventKind.sosSeen) _tellSosSeen(e);
     });
@@ -306,7 +321,7 @@ abstract class _ChatServiceCore {
 
   final Random _rng;
 
-  late final StreamSubscription<BleMessage> _sub;
+  late final StreamSubscription<LinkMessage> _sub;
   late final StreamSubscription<ChatEvent> _storeSub;
 
   // Hooks for ProfileService (PROTOCOL.md §3.6.3).
@@ -324,8 +339,9 @@ abstract class _ChatServiceCore {
   /// Our pending ROOM_ACKs (random delay running), by "src:msgId".
   final Map<String, Timer> _roomAckTimers = {};
 
-  /// Boards heard with no relay (frame TTL not spent), node id -> when.
-  final Map<int, DateTime> _directHeard = {};
+  /// Boards (and phones) heard with no relay (frame TTL not spent), by
+  /// network and node id -> when.
+  final Map<(bool, int), DateTime> _directHeard = {};
 
   /// Failed DMs already re-sent once when their recipient announced.
   final Set<int> _autoResent = {};
@@ -360,8 +376,10 @@ abstract class _ChatServiceCore {
     if (utf8.encode(trimmed).length > maxTextBytes) {
       return 'Message is too long';
     }
-    final (conv, peer, nodeId, error) = _ready(conversationId);
-    if (error != null) return error;
+    final (conv, peer, route, error) = _ready(conversationId);
+    // The board is gone for a moment: the message waits for it.
+    final hold = error != null && link.boardGone && conv != null;
+    if (error != null && !hold) return error;
 
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
     final now = link.now();
@@ -392,8 +410,29 @@ abstract class _ChatServiceCore {
       effect: effect.code,
       timer: conv.timer.index,
     ).encode();
-    await _queue(msgId, conv, peer, nodeId!, inner, roomAck: peer == null);
+    if (hold) {
+      _held[msgId] = (conversationId: conv.id, inner: inner);
+      return null;
+    }
+    await _queue(msgId, conv, peer, route!, inner, roomAck: peer == null);
     return null;
+  }
+
+  /// Texts written while the board was gone, by msg_id. They go out as soon
+  /// as there is a way: the board again, or Bluetooth mode.
+  final Map<int, ({String conversationId, Uint8List inner})> _held = {};
+
+  void _sendHeld() {
+    for (final MapEntry(key: msgId, value: h) in _held.entries.toList()) {
+      final (conv, peer, route, error) = _ready(h.conversationId);
+      if (error != null) continue;
+      // In Bluetooth mode it waits until that person is near.
+      if (peer != null && route!.phones && !route.link.reaches(peer.userId)) {
+        continue;
+      }
+      _held.remove(msgId);
+      _queue(msgId, conv!, peer, route!, h.inner, roomAck: peer == null);
+    }
   }
 
   /// Sets your reaction (1–6) on a message. Picking the reaction you already
@@ -402,7 +441,7 @@ abstract class _ChatServiceCore {
   /// but a reaction that never arrives isn't flagged (DECISIONS #47).
   Future<String?> react(String conversationId, int msgId, int reaction) async {
     if (reaction < 1 || reaction > maxReaction) return 'Unknown reaction';
-    final (conv, peer, nodeId, error) = _ready(conversationId);
+    final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
     final target = store.findMessage(conversationId, msgId);
     if (target == null) return 'Message not found';
@@ -415,7 +454,7 @@ abstract class _ChatServiceCore {
       reactsTo: msgId,
       reaction: value,
     ).encode();
-    await _queue(_rng.nextInt(0xFFFFFFFF) + 1, conv!, peer, nodeId!, inner);
+    await _queue(_rng.nextInt(0xFFFFFFFF) + 1, conv!, peer, route!, inner);
     return null;
   }
 
@@ -449,38 +488,57 @@ abstract class _ChatServiceCore {
   /// "I see it" answers that found no board; sent when one connects.
   final List<(String, SosSeenBody)> _seenLater = [];
 
-  /// Checks that [conversationId] can be sent to right now.
-  (Conversation?, Peer?, int?, String?) _ready(String conversationId) {
+  /// The way out over boards or [phones], if there is one right now.
+  _Route? _route({required bool phones}) {
+    final out = link.on(phones: phones);
+    final nodeId = out?.nodeInfo?.nodeId;
+    return out == null ||
+            nodeId == null ||
+            out.state != LinkState.connected
+        ? null
+        : _Route(out, nodeId);
+  }
+
+  /// The way to [peer] (null: a room): the link in use. Someone whose board
+  /// was never heard is reached phone to phone if they are near.
+  _Route? _routeTo(Peer? peer) {
+    final r = _route(phones: link.isPhones);
+    if (r == null || peer == null || _addressOf(peer, r) != noBoardId) return r;
+    final near = _route(phones: true);
+    return near != null && near.link.reaches(peer.userId) ? near : r;
+  }
+
+  int _addressOf(Peer p, _Route r) => r.phones ? phoneIdOf(p.userId) : p.nodeId;
+
+  /// Checks that [conversationId] can be sent to right now. The conversation
+  /// also comes back when only the way out is missing.
+  (Conversation?, Peer?, _Route?, String?) _ready(String conversationId) {
     final conv = store.conversation(conversationId);
     if (conv == null) return (null, null, null, 'Conversation not found');
-    final nodeId = link.nodeInfo?.nodeId;
-    if (link.state != LinkState.connected || nodeId == null) {
-      return (null, null, null, link.notReadyText);
-    }
     Peer? peer;
     if (conv.kind == ConversationKind.direct) {
       peer = store.peer(conv.peerUserId!);
       if (peer == null) return (null, null, null, 'Unknown contact');
-      if (_addressOf(peer) == noBoardId) {
-        return (
-          null,
-          null,
-          null,
-          "${peer.displayName}'s board hasn't been heard yet",
-        );
-      }
     }
-    return (conv, peer, nodeId, null);
+    final route = _routeTo(peer);
+    if (route == null) return (conv, peer, null, link.notReadyText);
+    if (peer != null && _addressOf(peer, route) == noBoardId) {
+      return (
+        null,
+        null,
+        null,
+        "${peer.displayName}'s board hasn't been heard yet",
+      );
+    }
+    return (conv, peer, route, null);
   }
-
-  int _addressOf(Peer p) => link.addressOf(userId: p.userId, boardId: p.nodeId);
 
   /// Returns why the board didn't get it, or null. The bubble shows it too.
   Future<String?> _queue(
     int msgId,
     Conversation conv,
     Peer? peer,
-    int nodeId,
+    _Route route,
     Uint8List inner, {
     int? bubbleId,
     int? ttl,
@@ -499,15 +557,15 @@ abstract class _ChatServiceCore {
       repeat: repeat && peer == null,
       imageOffer: imageOffer && peer != null,
       roomAck: roomAck && peer == null,
-      demo: link.isDemo,
-      phones: link.isPhones,
+      demo: route.link.isDemo,
+      phones: route.phones,
       onResult: onResult,
     );
     _pending[msgId] = pending;
     if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
-    return await _transmit(msgId, pending, conv, nodeId)
+    return await _transmit(msgId, pending, conv, route)
         ? null
-        : (link.isPhones
+        : (route.phones
               ? ChatService.notHandedToPhone
               : ChatService.notHanded);
   }
@@ -519,63 +577,32 @@ abstract class _ChatServiceCore {
     int msgId,
     _Pending p,
     Conversation conv,
-    int nodeId,
+    _Route route,
   ) async {
-    if (p.imageOffer && link.isPhones) {
+    if (p.imageOffer && route.phones) {
       _fail(msgId); // offered over LoRa; pictures don't go over Bluetooth yet
       return false;
     }
+    p.viaPhones = route.phones;
     try {
       final Peer? peer = p.isDm ? store.peer(p.peerUserId!) : null;
       if (p.isDm && peer == null) throw StateError('peer gone');
-      final nonce = _randomBytes(nonceLength);
-      final type = p.imageOffer
-          ? FrameType.imgOffer
-          : (p.isDm ? FrameType.dm : FrameType.roomMsg);
-      final dst = p.isDm ? _addressOf(peer!) : broadcastId;
-      if (dst == noBoardId) throw StateError('board not heard yet');
-      final payloadLen =
-          (p.isDm ? 4 : 2) + nonceLength + p.inner.length + macTagLength;
-      final ad = Frame(
-        type: type,
-        ttl: 0,
-        src: nodeId,
-        dst: dst,
-        msgId: msgId,
-        payload: Uint8List(payloadLen),
-      ).associatedData();
-      final keyId = p.isDm ? 'dm:${peer!.userId}' : conv.id;
-      final ct = await cipher.seal(keyId, p.inner, nonce: nonce, ad: ad);
-      final payload = p.imageOffer
-          ? ImgOfferPayload(
-              toUser: peer!.userId,
-              nonce: nonce,
-              ciphertext: ct,
-            ).encode()
-          : p.isDm
-          ? DmPayload(
-              toUser: peer!.userId,
-              nonce: nonce,
-              ciphertext: ct,
-            ).encode()
-          : RoomMsgPayload(
-              roomTag: conv.roomTag!,
-              nonce: nonce,
-              ciphertext: ct,
-            ).encode();
-      final send = BleSend(
-        type: type,
-        dst: dst,
+      unawaited(_copyToPhones(msgId, p, conv, peer));
+      final send = await _seal(
+        route,
+        conv,
+        peer,
+        msgId,
+        p.inner,
         ttl: p.ttl,
-        msgId: msgId,
-        payload: payload,
+        imageOffer: p.imageOffer,
       );
       p.sent = send;
       // Deleted or replaced while it was being encrypted.
       if (_pending[msgId] != p) return true;
       p.txTimer?.cancel();
       p.txTimer = Timer(ChatService.txDoneTimeout, () => _lostTry(msgId, p));
-      if (!await link.submit(send)) throw StateError('write failed');
+      if (!await route.link.submit(send)) throw StateError('write failed');
       // The board has it ("handed to board"); the store never moves a
       // message backwards, so a retry of one already on air stays on air.
       if (_pending[msgId] == p) {
@@ -584,6 +611,96 @@ abstract class _ChatServiceCore {
       return true;
     } catch (_) {
       _lostTry(msgId, p);
+      return false;
+    }
+  }
+
+  /// [inner] encrypted for [peer] or the room [conv], in a frame for [r].
+  Future<BleSend> _seal(
+    _Route r,
+    Conversation conv,
+    Peer? peer,
+    int msgId,
+    Uint8List inner, {
+    required int ttl,
+    bool imageOffer = false,
+  }) async {
+    final nonce = _randomBytes(nonceLength);
+    final type = peer == null
+        ? FrameType.roomMsg
+        : (imageOffer ? FrameType.imgOffer : FrameType.dm);
+    final dst = peer == null ? broadcastId : _addressOf(peer, r);
+    if (dst == noBoardId) throw StateError('board not heard yet');
+    final payloadLen =
+        (peer == null ? 2 : 4) + nonceLength + inner.length + macTagLength;
+    final ad = Frame(
+      type: type,
+      ttl: 0,
+      src: r.nodeId,
+      dst: dst,
+      msgId: msgId,
+      payload: Uint8List(payloadLen),
+    ).associatedData();
+    final keyId = peer == null ? conv.id : 'dm:${peer.userId}';
+    final ct = await cipher.seal(keyId, inner, nonce: nonce, ad: ad);
+    final payload = peer == null
+        ? RoomMsgPayload(
+            roomTag: conv.roomTag!,
+            nonce: nonce,
+            ciphertext: ct,
+          ).encode()
+        : imageOffer
+        ? ImgOfferPayload(
+            toUser: peer.userId,
+            nonce: nonce,
+            ciphertext: ct,
+          ).encode()
+        : DmPayload(
+            toUser: peer.userId,
+            nonce: nonce,
+            ciphertext: ct,
+          ).encode();
+    return BleSend(
+      type: type,
+      dst: dst,
+      ttl: ttl,
+      msgId: msgId,
+      payload: payload,
+    );
+  }
+
+  /// Our own message, sent over LoRa, also goes straight to phones nearby:
+  /// their board may be dead (DECISIONS #105). The same msg_id, so whoever
+  /// gets both shows one. LoRa keeps trying unless the person confirms it.
+  Future<void> _copyToPhones(
+    int msgId,
+    _Pending p,
+    Conversation conv,
+    Peer? peer,
+  ) async {
+    if (p.viaPhones || p.imageOffer || (p.copied && !p.isDm)) return;
+    final near = _route(phones: true);
+    if (near == null || (peer != null && !near.link.reaches(peer.userId))) {
+      return;
+    }
+    if (await _sendOnce(near, conv, peer, msgId, p.inner, p.ttl)) {
+      p.copied = true;
+    }
+  }
+
+  /// One try, with nobody waiting for the answer.
+  Future<bool> _sendOnce(
+    _Route r,
+    Conversation conv,
+    Peer? peer,
+    int msgId,
+    Uint8List inner,
+    int ttl,
+  ) async {
+    try {
+      final send = await _seal(r, conv, peer, msgId, inner, ttl: ttl);
+      return await r.link.submit(send);
+    } catch (_) {
       return false;
     }
   }
@@ -601,30 +718,28 @@ abstract class _ChatServiceCore {
     if (p == null) return;
     p.ackTimer = null;
     final conv = store.conversation(p.conversationId);
-    final nodeId = link.nodeInfo?.nodeId;
     if (p.roomAck) {
+      final route = _route(phones: p.phones);
       // No ROOM_ACK: try again, or stop and leave it "on air".
       if (p.attempts > ChatService.roomAckWaits.length ||
           conv == null ||
-          link.state != LinkState.connected ||
-          link.isDemo != p.demo ||
-          link.isPhones != p.phones ||
-          nodeId == null) {
+          route == null ||
+          route.link.isDemo != p.demo) {
         _pending.remove(msgId);
         return;
       }
-      _transmit(msgId, p, conv, nodeId);
+      _transmit(msgId, p, conv, route);
       return;
     }
+    final route = _routeTo(store.peer(p.peerUserId!));
     if (p.attempts >= ackWaits.length ||
         conv == null ||
-        link.state != LinkState.connected ||
-        link.isDemo != p.demo ||
-        nodeId == null) {
+        route == null ||
+        route.link.isDemo != p.demo) {
       _fail(msgId);
       return;
     }
-    _transmit(msgId, p, conv, nodeId);
+    _transmit(msgId, p, conv, route);
   }
 
   /// Number of transmissions so far for an outgoing DM still waiting for its ACK
@@ -698,6 +813,7 @@ abstract class _ChatServiceCore {
     final gone = messages.where((m) => cantDelete(m) == null).toList();
     for (final m in gone) {
       if (!m.outgoing) continue;
+      _held.remove(m.msgId);
       _pending.removeWhere((_, p) {
         if (p.bubbleId != m.msgId) return false;
         p.cancelTimers();
@@ -734,13 +850,21 @@ abstract class _ChatServiceCore {
     store.setStatus(p?.bubbleId ?? msgId, DeliveryStatus.failed);
   }
 
+  /// Somebody is linked phone to phone.
+  bool _phonesUp = false;
+
   void _onLinkChanged() {
     final s = link.state;
     // Sending needs the board's node id, which comes just after connecting.
-    if (_seenLater.isNotEmpty &&
-        s == LinkState.connected &&
-        link.nodeInfo != null) {
-      _sendSeenLater();
+    if (_route(phones: link.isPhones) != null) {
+      if (_seenLater.isNotEmpty) _sendSeenLater();
+      if (_held.isNotEmpty) _sendHeld();
+    }
+    final near = link.on(phones: true);
+    final up = near?.state == LinkState.connected;
+    if (up != _phonesUp) {
+      _phonesUp = up;
+      if (up && !link.isPhones) _announceOn(near!);
     }
     if (s == _lastState) return;
     final wasConnected = _lastState == LinkState.connected;
@@ -762,27 +886,53 @@ abstract class _ChatServiceCore {
       // DMs waiting for an ACK keep waiting; a retry that's due while the link
       // is down fails instead (see _onAckWaitOver).
       final queued = _pending.entries
-          .where((e) => e.value.ackTimer == null)
+          .where(
+            (e) =>
+                e.value.ackTimer == null &&
+                e.value.viaPhones == link.isPhones &&
+                !e.value.copied,
+          )
           .map((e) => e.key)
           .toList();
       queued.forEach(_fail);
     }
   }
 
-  Future<void> _onMessage(BleMessage m) async {
+  Future<void> _onMessage(LinkMessage heard) async {
+    final (message: m, :viaPhones) = heard;
     switch (m) {
       case final BleTxDone t:
-        if (!images.onTxDone(t)) _onTxDone(t);
+        // The answer to a copy says nothing about the message itself.
+        if (_pending[t.msgId]?.viaPhones == !viaPhones) break;
+        if (viaPhones || !images.onTxDone(t)) _onTxDone(t);
       case final BleStatus s:
         boardStatus.value = s;
         images.onStatus(s);
       case final BleRecv r:
-        await _onFrame(r.frame, r.rssi, ageS: 0, isPeerReplay: false);
+        await _onFrame(
+          r.frame,
+          r.rssi,
+          ageS: 0,
+          isPeerReplay: false,
+          viaPhones: viaPhones,
+        );
       case final BlePeer p:
-        await _onFrame(p.frame, p.rssi, ageS: p.ageS, isPeerReplay: true);
+        await _onFrame(
+          p.frame,
+          p.rssi,
+          ageS: p.ageS,
+          isPeerReplay: true,
+          viaPhones: viaPhones,
+        );
       case final BleStored s:
         // From the board inbox: heard while we were away (PROTOCOL.md §4.2).
-        await _onFrame(s.frame, s.rssi, ageS: s.ageS, isPeerReplay: false);
+        await _onFrame(
+          s.frame,
+          s.rssi,
+          ageS: s.ageS,
+          isPeerReplay: false,
+          viaPhones: viaPhones,
+        );
       default:
         break;
     }
@@ -796,10 +946,11 @@ abstract class _ChatServiceCore {
     if (t.status != TxStatus.sent) {
       // First try rejected by the board: tell the user now.
       // A rejected retry just counts as a lost attempt.
-      if (p.attempts == 1) {
+      if (p.attempts == 1 && !p.copied) {
         _fail(t.msgId);
         return;
       }
+      p.report(false);
     } else {
       p.report(true);
       store.setStatus(p.bubbleId, DeliveryStatus.transmitted);
@@ -831,22 +982,32 @@ abstract class _ChatServiceCore {
 
   /// [userId] just announced: DMs waiting for their ACK go again now, and a
   /// DM that failed in the last hour is sent once more (PROTOCOL.md §5.11).
-  void _onPeerHeard(int userId) {
+  /// Heard [viaPhones], they get it phone to phone and LoRa stays as it was.
+  void _onPeerHeard(int userId, {required bool viaPhones}) {
+    if (_held.isNotEmpty) _sendHeld();
     final conv = store.conversation('dm:$userId');
-    final nodeId = link.nodeInfo?.nodeId;
-    if (conv == null || nodeId == null || link.state != LinkState.connected) {
-      return;
+    final peer = store.peer(userId);
+    var route = _routeTo(peer);
+    if (conv == null || route == null) return;
+    final justCopy = viaPhones && !route.phones;
+    if (justCopy) {
+      final near = _route(phones: true);
+      if (near == null || !near.link.reaches(userId)) return;
+      route = near;
     }
     for (final e in _pending.entries.toList()) {
       final p = e.value;
       if (!p.isDm || p.peerUserId != userId || p.ackTimer == null) continue;
+      if (justCopy && !p.viaPhones) {
+        _copyToPhones(e.key, p, conv, peer);
+        continue;
+      }
       if (p.attempts >= ackWaits.length) continue; // the last wait runs out
       p.ackTimer!.cancel();
       p.ackTimer = null;
-      _transmit(e.key, p, conv, nodeId);
+      _transmit(e.key, p, conv, route);
     }
     final since = link.now().subtract(ChatService.resendFailedWithin);
-    final peer = store.peer(userId);
     for (final m in conv.messages.toList()) {
       if (!m.outgoing ||
           m.status != DeliveryStatus.failed ||
@@ -866,7 +1027,7 @@ abstract class _ChatServiceCore {
         timer: m.timer.index,
       ).encode();
       store.setStatus(m.msgId, DeliveryStatus.queued);
-      _queue(m.msgId, conv, peer, nodeId, inner);
+      _queue(m.msgId, conv, peer, route, inner);
     }
   }
 
@@ -966,10 +1127,18 @@ abstract class _ChatServiceCore {
     int rssi, {
     required int ageS,
     required bool isPeerReplay,
+    required bool viaPhones,
   });
-  void _onAnnounce(Frame f, int rssi, int ageS, {required bool live});
+  void _onAnnounce(
+    Frame f,
+    int rssi,
+    int ageS, {
+    required bool live,
+    required bool viaPhones,
+  });
+  Future<void> _announceOn(NodeLink out);
   void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones});
-  Future<void> _onRoomAck(Frame f);
+  Future<void> _onRoomAck(Frame f, {required bool viaPhones});
   Future<void> _onImgOffer(Frame f, int rssi, DateTime at);
   bool _haveDm(Conversation conv, int userId, int msgId);
   Future<void> _sendAck(Peer peer, Frame dmFrame, {required bool viaPhones});

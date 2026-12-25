@@ -104,6 +104,9 @@ class BleNodeLink extends NodeLink {
   bool get boardNotFound =>
       state == LinkState.reconnecting && _failures >= notFoundAfter;
 
+  @override
+  bool get boardGone => state == LinkState.reconnecting;
+
   /// When the next automatic try starts (null when none is scheduled).
   Duration? nextRetryIn;
 

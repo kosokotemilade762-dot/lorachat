@@ -21,6 +21,9 @@ class DiscoveredBoard {
   final int rssi; // BLE RSSI while scanning (not LoRa)
 }
 
+/// Something heard, and whether it came from a phone nearby or from the board.
+typedef LinkMessage = ({BleMessage message, bool viaPhones});
+
 /// Phone <-> board link. The real BLE implementation (Phase 4) and the demo
 /// [FakeNodeLink] both extend this, so the UI and chat logic never know which
 /// one they talk to. Everything crosses this boundary as encoded BLE message bytes
@@ -63,9 +66,17 @@ abstract class NodeLink extends ChangeNotifier {
   /// Why nothing can be sent while this isn't connected.
   String get notReadyText => 'Connect a board to send';
 
-  /// Where frames for a person go on this link: their board ([boardId]), or
-  /// their phone.
-  int addressOf({required int userId, required int boardId}) => boardId;
+  /// The link to phones nearby or to a board, or null if there is none.
+  /// Both can be there at once: a phone with a working board listens on
+  /// Bluetooth too.
+  NodeLink? on({required bool phones}) => isPhones == phones ? this : null;
+
+  /// Phones linked directly right now, and whether [userId]'s is one of them.
+  int get nearby => 0;
+  bool reaches(int userId) => false;
+
+  /// The board dropped and the link is trying to get it back.
+  bool get boardGone => false;
 
   /// Reconnect attempts that failed in a row (0 while connected).
   int get reconnectFailures => 0;
@@ -79,6 +90,10 @@ abstract class NodeLink extends ChangeNotifier {
 
   /// Decoded messages from the board (RECV, TX_DONE, PEER, NODE_INFO).
   Stream<BleMessage> get messages => _messages.stream;
+
+  /// Everything heard, on every network at once.
+  Stream<LinkMessage> get heard =>
+      messages.map((m) => (message: m, viaPhones: isPhones));
 
   Future<void> startScan();
   Future<void> stopScan();

@@ -27,7 +27,8 @@ class _Phone {
   Future<void> tail = Future.value();
 }
 
-/// Bluetooth mode: other phones instead of a board (PROTOCOL.md §7).
+/// Other phones, directly over Bluetooth (PROTOCOL.md §7): instead of a board
+/// in Bluetooth mode, and next to it while the app only listens.
 ///
 /// To the chat code it looks like a board that is `connected` while at least
 /// one phone is linked and `scanning` otherwise. Every phone advertises and
@@ -86,8 +87,10 @@ class PhoneMeshLink extends NodeLink {
 
   Set<int> get _linkedUsers => {for (final p in _phones.values) ?p.userId};
 
-  /// How many people are linked right now.
+  @override
   int get nearby => _linkedUsers.length;
+  @override
+  bool reaches(int userId) => _linkedUsers.contains(userId);
 
   @override
   bool get isDemo => false;
@@ -95,9 +98,6 @@ class PhoneMeshLink extends NodeLink {
   bool get isPhones => true;
   @override
   String get notReadyText => 'No LoRaChat phones nearby yet';
-  @override
-  int addressOf({required int userId, required int boardId}) =>
-      phoneIdOf(userId);
 
   Future<void> openSettings() => bluetooth.openSettings();
 

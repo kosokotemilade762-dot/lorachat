@@ -8,6 +8,7 @@ import '../../link/switchable_node_link.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_haptics.dart';
 import '../routes.dart';
+import 'phone_mode_help_screen.dart';
 import 'radio_test_screen.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
@@ -298,12 +299,16 @@ class _PhoneMode extends StatelessWidget {
         ],
         const SizedBox(height: AppSizes.gap),
         Text(
-          'Your phone messages nearby LoRaChat phones directly. It works at '
-          'short range, both phones need Bluetooth mode on, and LoRaChat has '
-          'to stay open. Private messages stay private. When your board '
-          'reconnects, LoRaChat goes back to LoRa by itself.',
+          'Your phone messages nearby LoRaChat phones directly. When your '
+          'board reconnects, LoRaChat goes back to LoRa by itself.',
           textAlign: TextAlign.center,
           style: dim,
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(
+            context,
+          ).push(slideRoute<void>(const PhoneModeHelpScreen())),
+          child: const Text('How it works'),
         ),
         const SizedBox(height: AppSizes.gapLarge),
         _PhoneModeSwitch(link: context.read<NodeLink>()),

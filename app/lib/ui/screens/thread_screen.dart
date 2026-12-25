@@ -34,6 +34,7 @@ import '../widgets/mascot_view.dart';
 import '../widgets/message_actions.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/phone_offer_card.dart';
 import '../widgets/pin_bar.dart';
 import '../widgets/poll_bubble.dart';
 import '../widgets/status_bar.dart';
@@ -189,6 +190,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         child: Column(
           children: [
             const StatusBar(),
+            const PhoneOfferCard(),
             Expanded(
               child: GlassScaffoldBody(
                 header: Column(
@@ -213,7 +215,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     : _composer(
                         context,
                         conv,
-                        enabled: link.state == LinkState.connected,
+                        // While the board is gone, texts wait for it.
+                        enabled:
+                            link.state == LinkState.connected || link.boardGone,
                       ),
                 builder: (context, padding) => ChatBackdrop(
                   style: style,

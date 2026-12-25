@@ -13,7 +13,7 @@ mixin _Locations on _ChatServiceCore {
     GeoFix fix, {
     bool approximate = false,
   }) async {
-    final (conv, peer, nodeId, error) = _ready(conversationId);
+    final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
     final now = link.now();
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
@@ -35,7 +35,7 @@ mixin _Locations on _ChatServiceCore {
       msgId,
       conv!,
       peer,
-      nodeId!,
+      route!,
       _locationInner(now, fix, LocationMode.pin, 0),
       repeat: true,
     );
@@ -52,7 +52,7 @@ mixin _Locations on _ChatServiceCore {
     bool approximate = false,
     bool untilStopped = false,
   }) async {
-    final (conv, peer, nodeId, error) = _ready(conversationId);
+    final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return (null, error);
     final now = link.now();
     // 255 = until stopped; timed shares use 1-254 (DECISIONS #83).
@@ -79,7 +79,7 @@ mixin _Locations on _ChatServiceCore {
         ),
       );
       _latestFrame[id] = id;
-      await _queue(id, conv!, peer, nodeId!, inner, repeat: true);
+      await _queue(id, conv!, peer, route!, inner, repeat: true);
       return (id, null);
     }
     store.updateLocation(conversationId, bubbleId, (l) {
@@ -90,7 +90,7 @@ mixin _Locations on _ChatServiceCore {
         ..untilStopped = untilStopped
         ..updatedAt = now;
     });
-    await _queueUpdate(bubbleId, conv!, peer, nodeId!, inner, repeat: true);
+    await _queueUpdate(bubbleId, conv!, peer, route!, inner, repeat: true);
     return (bubbleId, null);
   }
 
@@ -106,7 +106,7 @@ mixin _Locations on _ChatServiceCore {
         ..liveUntil = now
         ..updatedAt = now;
     });
-    final (conv, peer, nodeId, error) = _ready(conversationId);
+    final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
     final fix = GeoFix(
       last.point!,
@@ -117,7 +117,7 @@ mixin _Locations on _ChatServiceCore {
       bubbleId,
       conv!,
       peer,
-      nodeId!,
+      route!,
       _locationInner(now, fix, LocationMode.liveEnd, 0),
       repeat: true,
     );
@@ -175,7 +175,7 @@ mixin _Locations on _ChatServiceCore {
           ..updatedAt = now;
       });
     }
-    final (conv, _, nodeId, error) = _ready(room);
+    final (conv, _, route, error) = _ready(room);
     if (error != null) return (id, error);
     final body = SosBody(
       latE7: fix?.point.latE7,
@@ -210,7 +210,7 @@ mixin _Locations on _ChatServiceCore {
           id,
           conv!,
           null,
-          nodeId!,
+          route!,
           inner,
           ttl: ChatService.sosTtl,
           onResult: onResult,
@@ -225,7 +225,7 @@ mixin _Locations on _ChatServiceCore {
           id,
           conv!,
           null,
-          nodeId!,
+          route!,
           inner,
           ttl: ChatService.sosTtl,
           onResult: onResult,
@@ -240,7 +240,7 @@ mixin _Locations on _ChatServiceCore {
     int bubbleId,
     Conversation conv,
     Peer? peer,
-    int nodeId,
+    _Route route,
     Uint8List inner, {
     int? ttl,
     bool repeat = false,
@@ -256,7 +256,7 @@ mixin _Locations on _ChatServiceCore {
       frameId,
       conv,
       peer,
-      nodeId,
+      route,
       inner,
       bubbleId: bubbleId,
       ttl: ttl,

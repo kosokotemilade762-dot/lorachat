@@ -19,6 +19,7 @@ import 'link/board_memory.dart';
 import 'link/ble_transport.dart';
 import 'link/node_link.dart';
 import 'link/phone_mesh_link.dart';
+import 'link/phone_offer.dart';
 import 'link/phone_transport.dart';
 import 'link/switchable_node_link.dart';
 import 'location/location_service.dart';
@@ -49,6 +50,7 @@ class AppServices {
     required this.location,
     required this.tiles,
     required this.profiles,
+    required this.phoneOffer,
   });
   final NodeLink link;
   final ChatStore store;
@@ -59,8 +61,10 @@ class AppServices {
   final LocationService location;
   final TileStore tiles;
   final ProfileService profiles;
+  final PhoneOffer phoneOffer;
 
   void dispose() {
+    phoneOffer.dispose();
     profiles.dispose();
     location.dispose();
     notifier.dispose();
@@ -205,6 +209,11 @@ Future<AppServices> createServices({
   unawaited(notifier.start());
   unawaited(tileStore.init());
   settings.blocksBoardSwitch = () => location.blocksBoardSwitch;
+  final offer = PhoneOffer(nodeLink);
+  // Nothing may come between you and an SOS that's running.
+  offer.addListener(
+    () => notifier.offerPhones(offer.asking && !location.sosRunning),
+  );
 
   return AppServices(
     link: nodeLink,
@@ -216,6 +225,7 @@ Future<AppServices> createServices({
     location: location,
     tiles: tileStore,
     profiles: profiles,
+    phoneOffer: offer,
   );
 }
 
@@ -230,6 +240,7 @@ Widget buildApp(AppServices s) => MultiProvider(
     ChangeNotifierProvider<LocationService>.value(value: s.location),
     Provider<TileStore>.value(value: s.tiles),
     ChangeNotifierProvider<ProfileService>.value(value: s.profiles),
+    ChangeNotifierProvider<PhoneOffer>.value(value: s.phoneOffer),
   ],
   child: const LoRaChatApp(),
 );

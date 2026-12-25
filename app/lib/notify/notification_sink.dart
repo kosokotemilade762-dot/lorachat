@@ -245,17 +245,18 @@ class PluginNotificationSink implements NotificationSink {
       vibrationPattern: a.loud
           ? Int64List.fromList(AppHaptics.incomingPattern)
           : null,
-      actions: const [
-        AndroidNotificationAction(
-          replyAction,
-          'Reply',
-          inputs: [AndroidNotificationActionInput(label: 'Message')],
-          allowGeneratedReplies: true,
-        ),
+      actions: [
+        if (a.canReply)
+          const AndroidNotificationAction(
+            replyAction,
+            'Reply',
+            inputs: [AndroidNotificationActionInput(label: 'Message')],
+            allowGeneratedReplies: true,
+          ),
       ],
     );
     final ios = DarwinNotificationDetails(
-      categoryIdentifier: _category,
+      categoryIdentifier: a.canReply ? _category : null,
       threadIdentifier: a.conversationId,
       presentAlert: true,
       presentBanner: true,
