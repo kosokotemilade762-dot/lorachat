@@ -638,7 +638,9 @@ class LocationService extends ChangeNotifier {
         .._counted = true
         ..lastError = null;
     } else {
-      s.lastError ??= 'Your board could not send it';
+      s.lastError ??= phones
+          ? 'The phone nearby did not get it'
+          : 'Your board could not send it';
     }
     notifyListeners();
   }

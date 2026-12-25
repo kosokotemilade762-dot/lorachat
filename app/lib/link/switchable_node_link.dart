@@ -107,7 +107,8 @@ class SwitchableNodeLink extends NodeLink {
   }
 
   /// Whether [phones] should run: in Bluetooth mode, during an SOS, and as
-  /// long as you have a board, working or not. Null while that isn't clear (looking for one).
+  /// long as you have a board, working or not. Null while that isn't clear
+  /// (looking for one).
   bool? get _wantPhones {
     if (_useDemo) return false;
     if (_usePhones || _needed) return true;
