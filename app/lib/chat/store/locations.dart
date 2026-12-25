@@ -17,6 +17,9 @@ mixin _StoredLocations on _ChatStoreCore {
     return null;
   }
 
+  /// Further back than this, their clock was changed: take it as new.
+  static const _maxBehind = Duration(minutes: 10);
+
   /// An incoming location or SOS (PROTOCOL.md §3.6.2). Pins add a bubble.
   /// Live updates and SOS repeats update the sender's running bubble in place;
   /// one that starts something new adds a bubble. An end/cancel without a
@@ -28,6 +31,14 @@ mixin _StoredLocations on _ChatStoreCore {
       return;
     }
     final running = _latestLocation(conversationId, m.senderUserId, loc.kind);
+    // LoRa can be slower than Bluetooth: an older update must not move the pin
+    // back, or start an SOS again that is over.
+    final behind = switch ((running?.location?.sentAt, m.sentAt)) {
+      (final last?, final sent?) => last.difference(sent),
+      _ => Duration.zero,
+    };
+    if (behind > Duration.zero && behind < _maxBehind) return;
+    loc.sentAt = m.sentAt;
     final id = loc.sosId;
     if (id != null && loc.ended && running?.location!.sosId != id) {
       return; // a late cancel of an older SOS: the running one stays on
@@ -55,6 +66,7 @@ mixin _StoredLocations on _ChatStoreCore {
               ? loc.untilStopped
               : r.untilStopped
           ..updatedAt = loc.updatedAt
+          ..sentAt = loc.sentAt
           ..note = loc.kind == LocationKind.sos ? loc.note : r.note
           ..sosId = loc.sosId ?? r.sosId
           ..rssi = loc.rssi ?? r.rssi;

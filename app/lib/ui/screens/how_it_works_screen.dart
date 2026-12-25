@@ -147,6 +147,8 @@ class HowItWorksScreen extends StatelessWidget {
         'It works at short range, and LoRaChat has to stay open. Friends with '
             'a working board can still get your messages when they are near.',
         'When your board is back, LoRaChat goes back to it by itself.',
+        'An SOS never waits for that question: it goes to phones near you '
+            'right away, and over LoRa as soon as your board is back.',
       ],
     ),
     (

@@ -901,13 +901,13 @@ can be 200 bytes. Sources: 47 CFR §15.247 (eCFR), Semtech AN1200.26 "LoRa and F
 
 ## 7. Phone links (phone ↔ phone Bluetooth, DECISIONS #104)
 
-Bluetooth mode lets phones talk with no board. It is a separate network: a phone never passes
-frames from here to LoRa or back. Frames, payloads and encryption are exactly §2, §3 and §5.
+Phones can talk with no board. It is a separate network: a phone never passes frames from here to
+LoRa or back. (Its **own** messages may go out on both, see 7.5.) Frames, payloads and encryption are exactly §2, §3 and §5.
 Boards never see any of this.
 
 ### 7.1 GATT service
 
-Every phone in Bluetooth mode advertises **and** scans, and serves:
+Every phone with the link on (7.5) advertises **and** scans, and serves:
 
 | What | UUID | Properties |
 |---|---|---|
@@ -938,7 +938,7 @@ can share a phone ID: `to_user` and the tag check decide, as they do for two peo
 - The connecting phone sends `HELLO` first; the other one answers with its own. Until both are in,
   `FRAME` is ignored. A link with no `HELLO` after **10 s** is closed.
 - Only the connecting phone can close a link, so the other one sends `BYE` to ask for it. A phone
-  that leaves Bluetooth mode sends `BYE` on every link.
+  that turns the link off sends `BYE` on every link.
 - If both phones connected to each other, they keep the link made by the one with the **higher
   `user_id`**; its owner closes the other.
 - A frame to broadcast goes to every linked phone, one to a phone ID only to that phone. Nothing is
@@ -953,3 +953,16 @@ MTU − 3 bytes. Each starts with one byte: bit 7 = first piece, bit 6 = last pi
 counter that goes up by 1 per piece on that link and direction, from 0, and wraps after 63. A
 receiver drops a message with a missing piece, or longer than 201 bytes, and waits for the next
 first piece.
+
+### 7.5 Two networks at once (DECISIONS #105, #106)
+
+- The link is on in Bluetooth mode, during an SOS, and whenever the phone has a board, connected or
+  not, so people whose board is dead can reach it. Only Bluetooth mode and an SOS send **new**
+  messages with no board.
+- With a working board, a phone's own DM, room message, reaction, location or SOS goes out over LoRa
+  as always, plus once to phones linked right now: the same `msg_id`, sealed again for this network's
+  `src` and `dst`. A receiver drops the second copy by sender and `msg_id`. Pictures only use LoRa.
+- An ACK goes back on the network its frame came from. A DM_ACK from either ends the retries. A
+  ROOM_ACK from a phone does not: LoRa still has to reach the others.
+- Positions are not kept in order between networks. A receiver ignores a live or SOS update whose
+  `sent_at` is up to 10 minutes older than the last one it applied from that person.

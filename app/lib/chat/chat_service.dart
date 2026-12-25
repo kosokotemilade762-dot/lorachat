@@ -51,6 +51,12 @@ class _Route {
   bool get phones => link.isPhones;
 }
 
+/// How far a message got: the board (or a phone) took it, it went out, or it
+/// couldn't.
+enum SendStep { handed, sent, failed }
+
+typedef SendResult = void Function(SendStep step, {required bool phones});
+
 class _Pending {
   _Pending({
     required this.conversationId,
@@ -82,11 +88,11 @@ class _Pending {
   /// Sent over LoRa, and a phone nearby took a copy.
   bool copied = false;
 
-  /// Told once whether the first try really went out over the radio.
-  void Function(bool sent)? onResult;
+  /// Told how the first try went.
+  SendResult? onResult;
 
   void report(bool sent) {
-    onResult?.call(sent);
+    onResult?.call(sent ? SendStep.sent : SendStep.failed, phones: viaPhones);
     onResult = null;
   }
 
@@ -511,8 +517,12 @@ abstract class _ChatServiceCore {
   int _addressOf(Peer p, _Route r) => r.phones ? phoneIdOf(p.userId) : p.nodeId;
 
   /// Checks that [conversationId] can be sent to right now. The conversation
-  /// also comes back when only the way out is missing.
-  (Conversation?, Peer?, _Route?, String?) _ready(String conversationId) {
+  /// also comes back when only the way out is missing. An [sos] takes any way
+  /// there is, without asking for Bluetooth mode first.
+  (Conversation?, Peer?, _Route?, String?) _ready(
+    String conversationId, {
+    bool sos = false,
+  }) {
     final conv = store.conversation(conversationId);
     if (conv == null) return (null, null, null, 'Conversation not found');
     Peer? peer;
@@ -520,8 +530,16 @@ abstract class _ChatServiceCore {
       peer = store.peer(conv.peerUserId!);
       if (peer == null) return (null, null, null, 'Unknown contact');
     }
-    final route = _routeTo(peer);
-    if (route == null) return (conv, peer, null, link.notReadyText);
+    final route =
+        _routeTo(peer) ?? (sos ? _route(phones: !link.isPhones) : null);
+    if (route == null) {
+      return (
+        conv,
+        peer,
+        null,
+        sos ? 'No board and no phones nearby yet' : link.notReadyText,
+      );
+    }
     if (peer != null && _addressOf(peer, route) == noBoardId) {
       return (
         null,
@@ -545,7 +563,7 @@ abstract class _ChatServiceCore {
     bool repeat = false,
     bool imageOffer = false,
     bool roomAck = false,
-    void Function(bool sent)? onResult,
+    SendResult? onResult,
   }) async {
     final pending = _Pending(
       conversationId: conv.id,
@@ -603,6 +621,7 @@ abstract class _ChatServiceCore {
       p.txTimer?.cancel();
       p.txTimer = Timer(ChatService.txDoneTimeout, () => _lostTry(msgId, p));
       if (!await route.link.submit(send)) throw StateError('write failed');
+      p.onResult?.call(SendStep.handed, phones: route.phones);
       // The board has it ("handed to board"); the store never moves a
       // message backwards, so a retry of one already on air stays on air.
       if (_pending[msgId] == p) {
@@ -683,8 +702,10 @@ abstract class _ChatServiceCore {
     if (near == null || (peer != null && !near.link.reaches(peer.userId))) {
       return;
     }
+    final onResult = p.onResult;
     if (await _sendOnce(near, conv, peer, msgId, p.inner, p.ttl)) {
       p.copied = true;
+      onResult?.call(SendStep.sent, phones: true);
     }
   }
 
@@ -856,7 +877,7 @@ abstract class _ChatServiceCore {
   void _onLinkChanged() {
     final s = link.state;
     // Sending needs the board's node id, which comes just after connecting.
-    if (_route(phones: link.isPhones) != null) {
+    if (_route(phones: false) != null || _route(phones: true) != null) {
       if (_seenLater.isNotEmpty) _sendSeenLater();
       if (_held.isNotEmpty) _sendHeld();
     }
@@ -1104,7 +1125,7 @@ abstract class _ChatServiceCore {
     GeoFix fix, {
     bool approximate = false,
   });
-  Future<String?> _sendExt(String conversationId, ExtBody ext);
+  Future<String?> _sendExt(String conversationId, ExtBody ext, {bool sos});
   Future<String?> sendPoll(
     String conversationId,
     String question,

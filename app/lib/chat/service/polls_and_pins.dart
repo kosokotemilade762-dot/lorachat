@@ -10,8 +10,9 @@ mixin _PollsAndPins on _ChatServiceCore {
     ExtBody ext, {
     int? sentAt,
     int? msgId,
+    bool sos = false,
   }) async {
-    final (conv, peer, route, error) = _ready(conversationId);
+    final (conv, peer, route, error) = _ready(conversationId, sos: sos);
     if (error != null) return error;
     await _queue(
       msgId ?? randomId(),

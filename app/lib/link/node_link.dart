@@ -75,6 +75,10 @@ abstract class NodeLink extends ChangeNotifier {
   int get nearby => 0;
   bool reaches(int userId) => false;
 
+  /// An SOS, or its "I'm safe", has to reach phones nearby too, whatever mode
+  /// the app is in.
+  void needPhones(bool needed) {}
+
   /// The board dropped and the link is trying to get it back.
   bool get boardGone => false;
 

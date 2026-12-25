@@ -44,6 +44,7 @@ mixin _Locations on _ChatServiceCore {
 
   /// Starts a live share ([bubbleId] null: adds a bubble) or sends the next
   /// update of one. Returns the bubble's msg_id, or a user-facing error.
+  /// [phonesOnly]: an extra update of [bubbleId], just for phones nearby.
   Future<(int?, String?)> sendLive(
     String conversationId,
     GeoFix fix, {
@@ -51,9 +52,15 @@ mixin _Locations on _ChatServiceCore {
     int? bubbleId,
     bool approximate = false,
     bool untilStopped = false,
+    bool phonesOnly = false,
   }) async {
     final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return (null, error);
+    final near = phonesOnly ? _route(phones: true) : null;
+    if (phonesOnly &&
+        (near == null || peer != null && !near.link.reaches(peer.userId))) {
+      return (null, 'Not near a phone that can get it');
+    }
     final now = link.now();
     // 255 = until stopped; timed shares use 1-254 (DECISIONS #83).
     final minutes = untilStopped
@@ -90,6 +97,10 @@ mixin _Locations on _ChatServiceCore {
         ..untilStopped = untilStopped
         ..updatedAt = now;
     });
+    if (near != null) {
+      await _sendOnce(near, conv!, peer, randomId(), inner, ttl);
+      return (bubbleId, null);
+    }
     await _queueUpdate(bubbleId, conv!, peer, route!, inner, repeat: true);
     return (bubbleId, null);
   }
@@ -130,7 +141,9 @@ mixin _Locations on _ChatServiceCore {
   /// fix. Returns the bubble's msg_id, or a user-facing error. The bubble is
   /// created even when the board isn't connected, so the screen shows it.
   ///
-  /// [onResult] says whether it really got on air (the board's TX_DONE).
+  /// It goes over LoRa and to phones nearby, or whichever of them is there;
+  /// with [phonesOnly] it's an extra update just for phones. [onResult] says
+  /// how far it got on each (over LoRa, "sent" is the board's TX_DONE).
   ///
   /// With [groupId] and [sosId] it's a private SOS: only that room can read
   /// it (PROTOCOL.md §3.6.3). [note] may start with an SosType tag.
@@ -141,7 +154,8 @@ mixin _Locations on _ChatServiceCore {
     int? bubbleId,
     String? groupId,
     int? sosId,
-    void Function(bool sent)? onResult,
+    bool phonesOnly = false,
+    SendResult? onResult,
   }) async {
     final room = groupId ?? ChatService.meshRoomId;
     if (store.conversation(room) == null) return (null, 'Room not found');
@@ -175,7 +189,7 @@ mixin _Locations on _ChatServiceCore {
           ..updatedAt = now;
       });
     }
-    final (conv, _, route, error) = _ready(room);
+    final (conv, _, route, error) = _ready(room, sos: true);
     if (error != null) return (id, error);
     final body = SosBody(
       latE7: fix?.point.latE7,
@@ -202,6 +216,20 @@ mixin _Locations on _ChatServiceCore {
               note: plain,
             ),
           ).encode();
+    if (phonesOnly) {
+      final near = _route(phones: true);
+      if (near == null) return (id, 'No phones nearby');
+      final ok = await _sendOnce(
+        near,
+        conv!,
+        null,
+        randomId(),
+        inner,
+        ChatService.sosTtl,
+      );
+      onResult?.call(ok ? SendStep.sent : SendStep.failed, phones: true);
+      return (id, null);
+    }
     if (bubbleId == null) {
       _latestFrame[id] = id;
       return (
@@ -244,7 +272,7 @@ mixin _Locations on _ChatServiceCore {
     Uint8List inner, {
     int? ttl,
     bool repeat = false,
-    void Function(bool sent)? onResult,
+    SendResult? onResult,
   }) async {
     final prev = _latestFrame[bubbleId];
     if (prev != null) _pending.remove(prev)?.cancelTimers();
@@ -316,7 +344,7 @@ mixin _Locations on _ChatServiceCore {
 
   Future<void> _sendSeen(String conversationId, SosSeenBody body) async {
     if (store.conversation(conversationId) == null) return;
-    if (await _sendExt(conversationId, body) != null) {
+    if (await _sendExt(conversationId, body, sos: true) != null) {
       _seenLater.add((conversationId, body));
     }
   }

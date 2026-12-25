@@ -51,8 +51,8 @@ class _SosScreenState extends State<SosScreen> {
         title: const Text('Cancel your SOS?'),
         content: Text(
           widget.groupId == null
-              ? "Your board tells everyone nearby that you're safe now."
-              : "Your board tells the group that you're safe now.",
+              ? "LoRaChat tells everyone nearby that you're safe now."
+              : "LoRaChat tells the group that you're safe now.",
         ),
         actions: [
           TextButton(
@@ -114,11 +114,11 @@ class _SosScreenState extends State<SosScreen> {
                   padding: const EdgeInsets.all(AppSizes.pagePadding),
                   child: Text(
                     !loc.safeWaiting(group)
-                        ? "Your SOS is off and your board sent \"I'm safe\"."
+                        ? "Your SOS is off and \"I'm safe\" was sent."
                         : loc.safeProblem(group) == null
                         ? "Your SOS is off. Sending \"I'm safe\"…"
-                        : "Your SOS is off, but nobody knows you're safe yet: "
-                              '${loc.safeProblem(group)}. It keeps trying by '
+                        : "Your SOS is off, but not everyone knows you're "
+                              'safe yet: ${loc.safeProblem(group)}. It keeps trying by '
                               'itself.',
                     textAlign: TextAlign.center,
                     style: text.titleMedium,
@@ -188,6 +188,15 @@ class _SosScreenState extends State<SosScreen> {
               : AppColors.textPrimary,
         ),
       ),
+      if (s.sent > 0 && s.viaPhones)
+        Text(
+          s.viaLora
+              ? 'Over LoRa, and over Bluetooth to phones nearby'
+              : 'Over Bluetooth to phones nearby. LoRaChat keeps trying your '
+                    'board too.',
+          textAlign: TextAlign.center,
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
       Text(
         position,
         textAlign: TextAlign.center,

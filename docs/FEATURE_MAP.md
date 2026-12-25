@@ -30,7 +30,9 @@ Tabs, left to right: Chats, People, Map, Board, Settings (`lib/ui/screens/app_sh
 | SOS to one group | Room → "Chat options" | `lib/ui/screens/group_sos_sheet.dart` | `test/chat/group_sos_test.dart` |
 | Find a person | Map → tap a person | `lib/ui/screens/person_location_sheet.dart`, `find_screen.dart` | `test/ui/map_flow_test.dart` |
 | Connect a board, demo switch, radio | Board | `lib/ui/screens/board_screen.dart`, `radio_test_screen.dart`, `lib/link/` | `test/ui/board_ble_test.dart`, `test/link/` |
-| Bluetooth mode (no board) | Board → "Bluetooth mode" (not in the web preview) | `lib/ui/screens/board_screen.dart`, `lib/link/phone_mesh_link.dart` | `test/link/phone_mesh_link_test.dart`, `test/ui/board_ble_test.dart` |
+| Bluetooth mode (no board) | Board → "Bluetooth mode" (not in the web preview) | `lib/ui/screens/board_screen.dart`, `lib/link/phone_mesh_link.dart` | `test/link/phone_mesh_link_test.dart`, `test/link/two_networks_test.dart`, `test/ui/board_ble_test.dart` |
+| Offer to switch, and "How it works" | Turn the board off and wait 30 s; also Settings → "How Bluetooth mode works" | `lib/link/phone_offer.dart`, `lib/ui/widgets/phone_offer_card.dart`, `lib/ui/screens/phone_mode_help_screen.dart` | `test/ui/phone_offer_test.dart` |
+| Location and SOS to phones nearby | Map → SOS, or share live in a chat, with a phone near | `lib/location/location_service.dart` | `test/link/phone_sos_test.dart` |
 | Settings, my profile, blocked people | Settings | `lib/ui/screens/settings_screen.dart`, `demo_controls.dart`, `my_profile_screen.dart`, `blocked_screen.dart` | `test/ui/settings_flow_test.dart`, `sheets_test.dart` (blocked), `profile_flow_test.dart` |
 | Design gallery (not a photo gallery) | Settings, near the end | `lib/ui/screens/gallery_screen.dart` | |
 | Android Home Screen widgets | Home Screen of the phone | `lib/home_widgets/`, `HomeWidgets.kt` | `test/ui/home_widgets_test.dart` |

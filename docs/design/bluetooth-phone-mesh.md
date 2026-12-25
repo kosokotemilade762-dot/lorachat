@@ -1,7 +1,8 @@
 # Bluetooth phone mesh
 
-Status: approved (slice 1 only) · Approved by: Timmy · Date: 2026-12-24
-("using the agent workflow you will add this to lorachat"). Rules marked *default* were filled in by
+Status: approved (slices 1 to 3) · Approved by: Timmy · Date: 2026-12-24
+("using the agent workflow you will add this to lorachat"; "Run slice 2 and 3 do everything until
+completed then I will test"). Rules marked *default* were filled in by
 the agent and are Timmy's to change.
 
 ## Part 1. The plain-language page
@@ -25,7 +26,10 @@ the agent and are Timmy's to change.
 | `lib/link/phone_transport*.dart` | Bluetooth in both roles, with `universal_ble` | know about messages |
 | `lib/link/phone_mesh_link.dart` | Who is linked; looks like a board to the chat code | know about chats |
 | `lib/link/switchable_node_link.dart` | Board, demo or phones; back to the board by itself | |
-| `lib/chat/` | Unchanged apart from where a person's frames go | know which link it uses |
+| `lib/link/phone_offer.dart` | When to ask (S2) | switch by itself |
+| `lib/chat/` | Which network a message goes out on, and answers back the way it came | pass on others' frames |
+| `lib/location/location_service.dart` | Extra updates for phones nearby; SOS and "I'm safe" on both (S3) | |
+| `lib/ui/widgets/phone_offer_card.dart`, `screens/phone_mode_help_screen.dart` | The question, and "How it works" | |
 
 Main path: composer → `ChatService.sendText` → `SwitchableNodeLink` → `PhoneMeshLink.submit` →
 pieces → the other phone's `PhoneMeshLink` → `ChatService` → DM_ACK the same way back.
@@ -47,16 +51,20 @@ pieces → the other phone's `PhoneMeshLink` → `ChatService` → DM_ACK the sa
 | U1 | Library that makes a phone findable | *default:* `universal_ble`, for phone links only (DECISIONS #104) |
 | U2 | Address of a phone with no board | *default:* from its `user_id`, so nothing new is announced or saved |
 | U3 | Two phones that both connect | *default:* higher `user_id` keeps its link |
-| U4 | A phone with a working board also listens on Bluetooth | Timmy: yes. Not in slice 1, see S2 |
+| U4 | A phone with a working board also listens on Bluetooth | Timmy: yes (S2). *default:* also one whose board just died, or it would miss an SOS |
+| U5 | My own message while my board works and a phone is near | *default:* LoRa as always, plus a copy to the phone (DECISIONS #105) |
+| U6 | "While someone is actively finding you" | *default:* while someone who gets the location is in Bluetooth range: every 12 s. The app can't know that a friend has Find open without a new message type |
+| U7 | "I'm safe" when a phone that got the SOS has left | *default:* wait up to 30 minutes for it |
 
-**Slices.** "Pass test" numbers are the ones on Timmy's idea page. One PR each, in his order. The next one starts after he has tested the one before.
+**Slices.** "Pass test" numbers are the ones on Timmy's idea page. S1 to S3 are one PR: Timmy
+asked for all three before his test. From S4 on, one PR each, after he has tested the one before.
 
-- [ ] **S1: direct chat, apps open, both boards off.** Switch on the Board tab. Idea page tests 1
+- [ ] **S1 (built, not phone-tested): direct chat, apps open, both boards off.** Switch on the Board tab. Idea page tests 1
   (50 DMs each way) and 7 (board back, for the phone whose board returns). In
   `docs/PHASE_BLUETOOTH.md` those are tests 3 and 8.
-- [ ] **S2: ask-first card, "How it works", live count banner, and listening while your board works.**
+- [ ] **S2 (built, not phone-tested): ask-first card, "How it works", live count banner, and listening while your board works.**
   Asks after ~30 s without the board, once per disconnect. Pass tests 2, 3, 7.
-- [ ] **S3: location and SOS.** An SOS skips the question. "I'm safe"
+- [ ] **S3 (built, not phone-tested): location and SOS.** An SOS skips the question. "I'm safe"
   reaches phones nearby even if the board came back meanwhile. Pass tests 9, 10, 11.
 - [ ] **S4: relaying and relay canceling.** TTL up to 7. Pass test 4 (3 phones).
 - [ ] **S5: history sync** for rooms, last 6 h. Pass test 5.

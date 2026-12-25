@@ -97,11 +97,20 @@ class SwitchableNodeLink extends NodeLink {
     await _runPhones(retry: v);
   }
 
-  /// Whether [phones] should run: in Bluetooth mode, and as long as you have a
-  /// board, working or not. Null while that isn't clear (looking for one).
+  bool _needed = false;
+
+  @override
+  void needPhones(bool needed) {
+    if (needed == _needed) return;
+    _needed = needed;
+    unawaited(_runPhones(retry: needed));
+  }
+
+  /// Whether [phones] should run: in Bluetooth mode, during an SOS, and as
+  /// long as you have a board, working or not. Null while that isn't clear (looking for one).
   bool? get _wantPhones {
     if (_useDemo) return false;
-    if (_usePhones) return true;
+    if (_usePhones || _needed) return true;
     return switch (real.state) {
       LinkState.connected || LinkState.reconnecting || LinkState.lost => true,
       LinkState.idle => false,
