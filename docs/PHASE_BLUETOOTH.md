@@ -20,6 +20,8 @@ don't need.
 | 2 | Send 50 DMs each way, and one message in #mesh | All DMs show delivered. Nothing appears twice. |
 | 3 | Walk away until the bar no longer says "1 phone nearby". Note the distance. Walk back, then send a DM | While apart you can't write. Within 30 s of coming back they find each other, and the DM is delivered. |
 | 4 | Turn Bluetooth off and on in the phone's settings | The Board tab says it is off, then finds the other phone again. |
+| 4a | People → **Scan a code** on A, point at **My code** on B | The scanner closes and says "… is verified". Before, nothing happened. |
+| 4b | Scan the same code again | It says "… is already in your contacts." |
 
 ## One board, on phone A (B stays in Bluetooth mode)
 
