@@ -2,14 +2,15 @@ part of '../chat_service.dart';
 
 /// Reading frames from the mesh into messages.
 mixin _Receiving on _ChatServiceCore {
-  final Set<int> _seen = {}; // src * 2^32 + msgId of frames already handled
+  final Set<int> _seen = {}; // frames already handled: src * 2^32 + msgId, per network
 
   @override
   Future<void> _onFrame(
     Uint8List raw,
-    int rssi, {
+    int? rssi, {
     required int ageS,
     required bool isPeerReplay,
+    required bool viaPhones,
   }) async {
     final Frame f;
     try {
@@ -19,7 +20,9 @@ mixin _Receiving on _ChatServiceCore {
     }
     final stored = !isPeerReplay && ageS > 0;
     final at = link.now().subtract(Duration(seconds: ageS));
-    if (!isPeerReplay && !stored && f.ttl >= ttl) _directHeard[f.src] = at;
+    if (!isPeerReplay && !stored && _isDirect(f, viaPhones: viaPhones)) {
+      _directHeard[(viaPhones, f.src)] = at;
+    }
     // DMs and image offers skip this check: a retry reuses the msg_id, and
     // we must ACK it again in case our first ACK was lost (_onDm has its own
     // dedupe).
@@ -29,30 +32,50 @@ mixin _Receiving on _ChatServiceCore {
         f.type != FrameType.roomMsg) {
       final key =
           f.src * 0x100000000 +
-          f.msgId; // not `<< 32`: web ints are 32-bit for shifts
+          f.msgId + // not `<< 32`: web ints are 32-bit for shifts
+          // A frame from a phone must never hide one from LoRa.
+          (viaPhones ? 0x1000000000000 : 0);
       if (!_seen.add(key)) return;
       if (_seen.length > 2048) _seen.remove(_seen.first);
     }
     try {
       switch (f.type) {
         case FrameType.announce:
-          _onAnnounce(f, rssi, ageS, live: !isPeerReplay);
+          _onAnnounce(
+            f,
+            rssi,
+            ageS,
+            live: !isPeerReplay,
+            viaPhones: viaPhones,
+          );
         case FrameType.roomMsg:
-          await _onRoomMsg(f, rssi, at, stored: stored);
+          await _onRoomMsg(
+            f,
+            rssi,
+            at,
+            stored: stored,
+            viaPhones: viaPhones,
+          );
         case FrameType.dm:
-          await _onDm(f, rssi, at);
+          await _onDm(f, rssi, at, viaPhones: viaPhones);
         case FrameType.dmAck:
           await _onDmAck(f);
         case FrameType.roomAck:
-          if (!isPeerReplay && !stored) await _onRoomAck(f);
+          if (!isPeerReplay && !stored) {
+            await _onRoomAck(f, viaPhones: viaPhones);
+          }
         case FrameType.imgOffer:
-          if (!isPeerReplay) await _onImgOffer(f, rssi, at);
+          if (!isPeerReplay && !viaPhones) await _onImgOffer(f, rssi, at);
         case FrameType.imgChunk:
-          if (!isPeerReplay && f.dst == link.nodeInfo?.nodeId) {
+          if (!isPeerReplay &&
+              !viaPhones &&
+              f.dst == link.nodeInfo?.nodeId) {
             await images.onChunk(f);
           }
         case FrameType.imgReq:
-          if (!isPeerReplay && f.dst == link.nodeInfo?.nodeId) {
+          if (!isPeerReplay &&
+              !viaPhones &&
+              f.dst == link.nodeInfo?.nodeId) {
             await images.onRequest(f);
           }
         default:
@@ -65,9 +88,10 @@ mixin _Receiving on _ChatServiceCore {
 
   Future<void> _onRoomMsg(
     Frame f,
-    int rssi,
+    int? rssi,
     DateTime at, {
     bool stored = false,
+    required bool viaPhones,
   }) async {
     final p = RoomMsgPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
@@ -90,7 +114,8 @@ mixin _Receiving on _ChatServiceCore {
             inner.location == null &&
             inner.ext == null &&
             !stored) {
-          _scheduleRoomAck(conv, f); // so they can't tell, and don't retry
+          // So they can't tell, and don't retry.
+          _scheduleRoomAck(conv, f, viaPhones: viaPhones);
         }
         return;
       }
@@ -126,13 +151,19 @@ mixin _Receiving on _ChatServiceCore {
         // deleted stays deleted.
         final already = _haveRoom(conv, inner.sender, f.msgId);
         if (!already) _addIncoming(conv, f, inner, rssi, at);
-        if (!stored) _scheduleRoomAck(conv, f); // stale by now: no ACK
+        // Stored: stale by now, no ACK.
+        if (!stored) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
       }
       return;
     }
   }
 
-  Future<void> _onDm(Frame f, int rssi, DateTime at) async {
+  Future<void> _onDm(
+    Frame f,
+    int? rssi,
+    DateTime at, {
+    required bool viaPhones,
+  }) async {
     final p = DmPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     // The same copy arriving twice (e.g. via two relays) is ACKed once;
@@ -141,7 +172,9 @@ mixin _Receiving on _ChatServiceCore {
     if (!_seenDmCopies.add(copy)) return;
     if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
     // Try the keys of every peer we know on the sending node.
-    for (final peer in store.peers.where((x) => x.nodeId == f.src)) {
+    for (final peer in store.peers.where(
+      (x) => (viaPhones ? phoneIdOf(x.userId) : x.nodeId) == f.src,
+    )) {
       final plain = await cipher.open(
         'dm:${peer.userId}',
         p.ciphertext,
@@ -152,7 +185,11 @@ mixin _Receiving on _ChatServiceCore {
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
       if (peer.blocked) {
-        await _sendAck(peer, f); // hidden here; they can't tell
+        await _sendAck(
+          peer,
+          f,
+          viaPhones: viaPhones,
+        ); // hidden here; they can't tell
         return;
       }
       final conv = store.ensureDirect(peer);
@@ -182,7 +219,7 @@ mixin _Receiving on _ChatServiceCore {
         final already = _haveDm(conv, peer.userId, f.msgId);
         if (!already) _addIncoming(conv, f, inner, rssi, at);
       }
-      await _sendAck(peer, f);
+      await _sendAck(peer, f, viaPhones: viaPhones);
       return;
     }
   }
@@ -201,15 +238,21 @@ mixin _Receiving on _ChatServiceCore {
       conv.messages.any((m) => !m.outgoing && m.msgId == msgId);
 
   @override
-  Future<void> _sendAck(Peer peer, Frame dmFrame) async {
+  Future<void> _sendAck(
+    Peer peer,
+    Frame dmFrame, {
+    required bool viaPhones,
+  }) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
-    if (mac == null) return;
+    // Back the way it came: the sender may not be on the other network.
+    final out = link.on(phones: viaPhones);
+    if (mac == null || out == null) return;
     final payload = DmAckPayload(
       toUser: peer.userId,
       ackedMsgId: dmFrame.msgId,
       mac: mac,
     ).encode();
-    await link.send(
+    await out.send(
       BleSend(
         type: FrameType.dmAck,
         dst: dmFrame.src,
@@ -224,20 +267,23 @@ mixin _Receiving on _ChatServiceCore {
     final a = DmAckPayload.decode(f.payload);
     if (a.toUser != store.me.userId) return;
     final p = _pending[a.ackedMsgId];
-    if (p == null || !p.isDm) return;
-    final expected = await cipher.ackMac('dm:${p.peerUserId}', a.ackedMsgId);
+    // Given up already, but a copy did arrive (over the other network).
+    final late = p == null ? store.findOutgoing(a.ackedMsgId) : null;
+    if (p != null ? !p.isDm : late?.$2.status != DeliveryStatus.failed) return;
+    final from = p?.peerUserId ?? late?.$1.peerUserId;
+    final expected = await cipher.ackMac('dm:$from', a.ackedMsgId);
     if (expected == null || !ChatService._equal(expected, a.mac)) return;
-    p.cancelTimers();
+    p?.cancelTimers();
     _pending.remove(a.ackedMsgId);
     _onDelivered.remove(a.ackedMsgId)?.call();
-    store.setStatus(p.bubbleId, DeliveryStatus.delivered);
+    store.setStatus(p?.bubbleId ?? a.ackedMsgId, DeliveryStatus.delivered);
   }
 
   void _addIncoming(
     Conversation conv,
     Frame f,
     InnerPlaintext inner,
-    int rssi,
+    int? rssi,
     DateTime at,
   ) {
     final mesh = conv.id == ChatService.meshRoomId;
@@ -250,7 +296,7 @@ mixin _Receiving on _ChatServiceCore {
   ChatMessage _incoming(
     Frame f,
     InnerPlaintext inner,
-    int rssi,
+    int? rssi,
     DateTime at, {
     bool mesh = false,
   }) {

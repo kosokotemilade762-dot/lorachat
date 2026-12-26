@@ -132,7 +132,7 @@ class _NewMessageSheet extends StatelessWidget {
                     style: text.titleMedium,
                   ),
                   subtitle: Text(
-                    'Board ${hex4(p.nodeId)} · heard ${formatAgo(now.difference(p.lastSeen))} ago'
+                    '${boardLabel(p.nodeId)} · heard ${formatAgo(now.difference(p.lastSeen))} ago'
                     '${p.rssi == null ? '' : ' · ${p.rssi} dBm'}',
                     style: text.bodyMedium?.copyWith(
                       color: AppColors.textSecondary,

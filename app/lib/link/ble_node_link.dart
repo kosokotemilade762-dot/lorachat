@@ -104,6 +104,11 @@ class BleNodeLink extends NodeLink {
   bool get boardNotFound =>
       state == LinkState.reconnecting && _failures >= notFoundAfter;
 
+  @override
+  bool get boardGone =>
+      state == LinkState.reconnecting ||
+      (state == LinkState.connected && !identified);
+
   /// When the next automatic try starts (null when none is scheduled).
   Duration? nextRetryIn;
 
@@ -255,10 +260,10 @@ class BleNodeLink extends NodeLink {
     // Nothing can be sent without the board's node id: ask twice, then start
     // the connection over instead of sitting there connected and useless.
     _connectWatchdog = Timer(callTimeout * 2, () {
-      if (attempt != _attempt || nodeInfo != null) return;
+      if (attempt != _attempt || identified) return;
       send(const BleGetInfo());
       _connectWatchdog = Timer(callTimeout * 2, () {
-        if (attempt == _attempt && nodeInfo == null) _onDropped(attempt);
+        if (attempt == _attempt && !identified) _onDropped(attempt);
       });
     });
     await send(const BleGetInfo()); // ChatService asks for the peer list
@@ -337,6 +342,7 @@ class BleNodeLink extends NodeLink {
   }
 
   void _teardown() {
+    forgetIdentity();
     _connectWatchdog?.cancel();
     _connectWatchdog = null;
     unawaited(_notifySub?.cancel());

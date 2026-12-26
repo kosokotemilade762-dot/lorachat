@@ -8,6 +8,7 @@ import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
 import 'package:lorachat/link/ble_node_link.dart';
 import 'package:lorachat/link/ble_transport.dart';
+import 'package:lorachat/link/phone_mesh_link.dart';
 import 'package:lorachat/link/switchable_node_link.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/notify/notification_sink.dart';
@@ -15,6 +16,7 @@ import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 import '../link/ble_node_link_test.dart' show FakeTransport;
+import '../link/phone_mesh_link_test.dart' show FakeAir, FakePhone;
 import 'app_flow_test.dart' show settle;
 
 void main() {
@@ -108,5 +110,76 @@ void main() {
     await tester.pump(const Duration(milliseconds: 10));
     await tester.pumpWidget(const SizedBox());
     services.dispose();
+  });
+
+  testWidgets('Board tab: Bluetooth mode on, a phone nearby, off', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final world = (await tester.runAsync(() async {
+      await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+      return DemoWorld.create(random: Random(1), ackLossRate: 0);
+    }))!;
+    final air = FakeAir();
+    final bluetooth = FakeTransport()..permission = BlePermission.blocked;
+    PhoneMeshLink phone(String name, int userId) => PhoneMeshLink(
+      bluetooth: name == 'me' ? bluetooth : FakeTransport(),
+      transport: FakePhone(air, name),
+      userId: userId,
+    );
+    final link = SwitchableNodeLink(
+      real: BleNodeLink(transport: bluetooth),
+      demo: FakeNodeLink(world: world),
+      phones: phone('me', 0x11110000),
+    );
+    final repo = MemoryChatRepository();
+    await repo.setSetting('nickname', 'Zoë');
+    late final AppServices services;
+    unawaited(
+      createServices(
+        notifications: NoNotifications(),
+        link: link,
+        repo: repo,
+        secrets: MemorySecretStore(),
+      ).then((s) => services = s),
+    );
+    await tester.pump();
+    await tester.pumpWidget(buildApp(services));
+    await tester.pump();
+    await tester.tap(find.text('Board'));
+    await settle(tester);
+
+    await tester.tap(find.text('Bluetooth mode'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Bluetooth permission is off'), findsOneWidget);
+    bluetooth.permission = BlePermission.granted;
+    await tester.tap(find.text('Try again'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Looking for LoRaChat phones…'), findsOneWidget);
+
+    final other = phone('other', 0x22220000);
+    unawaited(other.startScan());
+    await tester.pump();
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(find.text('1 phone nearby'), findsOneWidget);
+    expect(find.text('Bluetooth mode · 1 phone nearby'), findsOneWidget);
+
+    await tester.tap(find.text('Bluetooth mode'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(link.usingPhones, isFalse);
+    expect(find.text('Pair board'), findsOneWidget);
+    expect(air.links, isEmpty);
+
+    unawaited(other.disconnect());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpWidget(const SizedBox());
+    services.dispose();
+    other.dispose();
+    await tester.pump(const Duration(seconds: 1));
   });
 }

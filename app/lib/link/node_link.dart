@@ -21,6 +21,9 @@ class DiscoveredBoard {
   final int rssi; // BLE RSSI while scanning (not LoRa)
 }
 
+/// Something heard, and whether it came from a phone nearby or from the board.
+typedef LinkMessage = ({BleMessage message, bool viaPhones});
+
 /// Phone <-> board link. The real BLE implementation (Phase 4) and the demo
 /// [FakeNodeLink] both extend this, so the UI and chat logic never know which
 /// one they talk to. Everything crosses this boundary as encoded BLE message bytes
@@ -45,6 +48,14 @@ abstract class NodeLink extends ChangeNotifier {
   DiscoveredBoard? get board => _board;
   BleNodeInfo? get nodeInfo => _info;
 
+  /// The board said who it is on this connection; [nodeInfo] may still be
+  /// from an earlier one.
+  bool get identified => _identified;
+  bool _identified = false;
+
+  @protected
+  void forgetIdentity() => _identified = false;
+
   /// LoRa RSSI (dBm) of the last packet the board heard, and when.
   int? get lastRssi => _lastRssi;
   DateTime? get lastHeardAt => _lastHeardAt;
@@ -55,6 +66,36 @@ abstract class NodeLink extends ChangeNotifier {
 
   /// True for the in-app demo board.
   bool get isDemo;
+
+  /// True when this reaches other phones directly, with no board
+  /// (Bluetooth mode, PROTOCOL.md §7).
+  bool get isPhones => false;
+
+  /// Why nothing can be sent while this isn't connected.
+  String get notReadyText => 'Connect a board to send';
+
+  /// The link to phones nearby or to a board, or null if there is none.
+  /// Both can be there at once: a phone with a working board listens on
+  /// Bluetooth too.
+  NodeLink? on({required bool phones}) => isPhones == phones ? this : null;
+
+  /// Whose phones are linked directly right now (user ids).
+  Set<int> get near => const {};
+  int get nearby => near.length;
+
+  /// Whether [userId] can be reached phone to phone, also through others.
+  bool reaches(int userId) => near.contains(userId);
+
+  /// Whose phones took [msgId], sent a moment ago. A board can't say.
+  Set<int> tookIt(int msgId) => const {};
+
+  /// An SOS, or its "I'm safe", has to reach phones nearby too, whatever mode
+  /// the app is in.
+  void needPhones(bool needed) {}
+
+  /// The board dropped and the link is trying to get it back, or has it back
+  /// but doesn't hear who it is.
+  bool get boardGone => false;
 
   /// Reconnect attempts that failed in a row (0 while connected).
   int get reconnectFailures => 0;
@@ -68,6 +109,10 @@ abstract class NodeLink extends ChangeNotifier {
 
   /// Decoded messages from the board (RECV, TX_DONE, PEER, NODE_INFO).
   Stream<BleMessage> get messages => _messages.stream;
+
+  /// Everything heard, on every network at once.
+  Stream<LinkMessage> get heard =>
+      messages.map((m) => (message: m, viaPhones: isPhones));
 
   Future<void> startScan();
   Future<void> stopScan();
@@ -99,6 +144,7 @@ abstract class NodeLink extends ChangeNotifier {
     switch (msg) {
       case final BleNodeInfo info:
         _info = info;
+        _identified = true;
         notifyListeners();
       case final BleRecv recv:
         _lastRssi = recv.rssi;

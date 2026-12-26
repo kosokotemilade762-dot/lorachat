@@ -2082,5 +2082,93 @@
         }
       ]
     }
+  },
+  "phone": {
+    "phone_ids": [
+      {
+        "user_id": 305419896,
+        "phone_id": 4660
+      },
+      {
+        "user_id": 4660,
+        "phone_id": 1
+      },
+      {
+        "user_id": 4294901761,
+        "phone_id": 65534
+      }
+    ],
+    "hello": {
+      "user_id": 3405691582,
+      "hex": "0101cafebabe"
+    },
+    "frame": {
+      "frame_hex": "12300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84",
+      "hex": "0212300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84"
+    },
+    "bye": {
+      "hex": "03"
+    },
+    "invalid": [
+      {
+        "name": "empty",
+        "hex": ""
+      },
+      {
+        "name": "unknown kind",
+        "hex": "7f00"
+      },
+      {
+        "name": "HELLO too short",
+        "hex": "0101cafeba"
+      },
+      {
+        "name": "HELLO of another version",
+        "hex": "0102cafebabe"
+      },
+      {
+        "name": "FRAME shorter than a frame",
+        "hex": "02000000000000000000000000"
+      },
+      {
+        "name": "FRAME longer than a frame",
+        "hex": "02000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "name": "BYE with a body",
+        "hex": "0300"
+      }
+    ],
+    "chunks": [
+      {
+        "max_chunk": 20,
+        "chunks_hex": [
+          "800212300c0dffff01020304bbbeef06ab9fa0d1",
+          "019628874f1e10c7f42434a313dd58821bc8e56b",
+          "020a53b57a2531648fb5a8dc794ae8e4630444f8",
+          "036de0c80a2f9603a5ac3c3286d018a78cd9a3c6",
+          "04c4235d14fa736bb0406fbdcab073725ae9ba65",
+          "05bb15b761653c478a50c6ed46fd06373600d219",
+          "06eefc24d08507d7ce2ec53b98ad2b5c416458a9",
+          "0777bdbe73119ee156af2f1367a7d92dc8dac937",
+          "08f22ed16b0ec3f9aedcb8096852932635d0b9fe",
+          "0977285cd97a48e77dcf26a74f14e1bf4b055558",
+          "4a849c63ab6940516f324e84"
+        ]
+      },
+      {
+        "max_chunk": 182,
+        "chunks_hex": [
+          "800212300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26",
+          "41a74f14e1bf4b055558849c63ab6940516f324e84"
+        ]
+      },
+      {
+        "max_chunk": 244,
+        "chunks_hex": [
+          "c00212300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84"
+        ]
+      }
+    ]
   }
 }

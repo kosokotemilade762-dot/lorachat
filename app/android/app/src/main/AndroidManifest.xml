@@ -7,6 +7,8 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Bluetooth mode: lets other LoRaChat phones find this one (DECISIONS #104). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <!-- Phase 6c: map tiles download over the internet (when there is any). -->
     <uses-permission android:name="android.permission.INTERNET" />
