@@ -91,12 +91,12 @@ class _RadioTestScreenState extends State<RadioTestScreen> {
     final now = context.read<NodeLink>().now();
     setState(() {
       switch (m) {
-        case BleTxDone t when t.msgId == _pingId:
+        case final BleTxDone t when t.msgId == _pingId:
           _pingStatus = t.status == TxStatus.sent
               ? 'Sent over LoRa. Waiting for answers…'
               : 'Board refused it (${_statusName(t.status)}). Try again.';
           _addLog('TX_DONE ping: ${_statusName(t.status)}');
-        case BleRecv r:
+        case final BleRecv r:
           Frame f;
           try {
             f = Frame.decode(r.frame);

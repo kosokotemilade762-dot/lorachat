@@ -292,14 +292,14 @@ class FakeNodeLink extends NodeLink {
         _sendInfo();
       case BleGetPeers():
         _sendPeers();
-      case BleSetTtl s:
+      case final BleSetTtl s:
         _defaultTtl = s.ttl;
         _sendInfo();
-      case BleSend s:
+      case final BleSend s:
         _transmit(s);
       case BleGetStatus():
         _sendStatus();
-      case BleSetRadio r:
+      case final BleSetRadio r:
         if (r.airRate <= maxAirRateCode) _airRate = r.airRate;
         _sendStatus();
       case BleSetPower():

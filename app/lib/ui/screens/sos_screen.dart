@@ -48,7 +48,7 @@ class _SosScreenState extends State<SosScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text("Cancel your SOS?"),
+        title: const Text('Cancel your SOS?'),
         content: Text(
           widget.groupId == null
               ? "Your board tells everyone nearby that you're safe now."

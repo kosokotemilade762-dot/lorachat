@@ -90,7 +90,7 @@ class _QrCameraViewState extends State<QrCameraView>
       if (pending != null) await _release(pending);
       final front =
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-      if (run != _run && mounted && front && _controller == null) _start();
+      if (run != _run && mounted && front && _controller == null) unawaited(_start());
     }
   }
 

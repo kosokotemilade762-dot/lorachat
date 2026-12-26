@@ -82,34 +82,46 @@ abstract final class AppHaptics {
     }
   }
 
+  @awaitNotRequired
   static Future<void> send() => _simple(HapticFeedback.lightImpact);
+  @awaitNotRequired
   static Future<void> connected() => _simple(HapticFeedback.heavyImpact);
+  @awaitNotRequired
   static Future<void> tabChange() => _simple(HapticFeedback.mediumImpact);
+  @awaitNotRequired
   static Future<void> selection() => _simple(HapticFeedback.selectionClick);
 
   /// Someone reacted to your message (lighter than a new message).
+  @awaitNotRequired
   static Future<void> reaction() => _simple(HapticFeedback.lightImpact);
 
   /// Long-press opened the reaction bar.
+  @awaitNotRequired
   static Future<void> longPress() => _simple(HapticFeedback.mediumImpact);
 
   /// A swipe crossed the "reply" threshold.
+  @awaitNotRequired
   static Future<void> swipeReply() => _simple(HapticFeedback.selectionClick);
 
   /// SOS hold: each second of the 3-second hold ticks.
+  @awaitNotRequired
   static Future<void> sosTick() => _simple(HapticFeedback.mediumImpact);
 
   /// Your SOS went out.
+  @awaitNotRequired
   static Future<void> sosSent() => _simple(HapticFeedback.heavyImpact);
 
   /// You long-pressed Send: the message goes out as urgent (fix 10).
+  @awaitNotRequired
   static Future<void> urgent() => _simple(HapticFeedback.heavyImpact);
 
   /// Find screen: the arrow just lined up with the target.
+  @awaitNotRequired
   static Future<void> onTarget() => _simple(HapticFeedback.selectionClick);
 
   /// Someone near you needs help. Like [incoming], this always plays unless
   /// incoming haptics are explicitly off.
+  @awaitNotRequired
   static Future<void> sos() async {
     if (!incomingEnabled) return;
     await _pattern(
@@ -120,6 +132,7 @@ abstract final class AppHaptics {
   }
 
   /// A message effect, once, as it plays (DECISIONS #91).
+  @awaitNotRequired
   static Future<void> effect(MessageEffect e) async {
     if (!enabled || e == MessageEffect.none) return;
     final (pattern, intensities) = switch (e) {
@@ -160,6 +173,7 @@ abstract final class AppHaptics {
 
   static bool get sosAlarmRunning => _sosAlarm != null;
 
+  @awaitNotRequired
   static Future<void> arrived() async {
     if (!enabled) return;
     await _pattern(
@@ -169,6 +183,7 @@ abstract final class AppHaptics {
     );
   }
 
+  @awaitNotRequired
   static Future<void> delivered() async {
     if (!enabled || !_supported) return;
     if (_hasAmplitude == true) {
@@ -178,6 +193,7 @@ abstract final class AppHaptics {
     }
   }
 
+  @awaitNotRequired
   static Future<void> incoming() async {
     if (!incomingEnabled) return;
     await _pattern(
@@ -187,6 +203,7 @@ abstract final class AppHaptics {
     );
   }
 
+  @awaitNotRequired
   static Future<void> failed() async {
     if (!enabled) return;
     await _pattern(
@@ -196,6 +213,7 @@ abstract final class AppHaptics {
     );
   }
 
+  @awaitNotRequired
   static Future<void> disconnected() async {
     if (!enabled) return;
     await _pattern(

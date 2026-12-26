@@ -358,7 +358,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   public: conv.id == ChatService.meshRoomId,
                 );
                 if (how == null || !context.mounted) return false;
-                how.urgent ? AppHaptics.urgent() : AppHaptics.send();
+                unawaited(how.urgent ? AppHaptics.urgent() : AppHaptics.send());
                 final quoted = _replyTo;
                 final error = await service.sendText(
                   conv.id,
