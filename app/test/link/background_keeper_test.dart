@@ -65,6 +65,36 @@ void main() {
     });
   });
 
+  testWidgets('a board that stays away: stops after 30 min, until you look', (
+    tester,
+  ) async {
+    final t = FakeTransport();
+    final link = BleNodeLink(transport: t);
+    final service = FakeService();
+    final keeper = BackgroundKeeper(link: link, service: service);
+    void appIs(List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    await link.connect(const DiscoveredBoard(id: 'aa', name: 'Mine', rssi: 0));
+    await tester.pump(const Duration(seconds: 1));
+    appIs([AppLifecycleState.inactive, AppLifecycleState.hidden]);
+    t.failConnect = true;
+    t.drop();
+    await tester.pump(const Duration(minutes: 29));
+    expect(service.text, 'Looking for Mine…');
+    await tester.pump(const Duration(minutes: 2));
+    expect(service.text, isNull);
+    appIs([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await tester.pump();
+    expect(service.text, 'Looking for Mine…');
+    t.failConnect = false;
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pump(const Duration(seconds: 1));
+    expect(service.text, 'Connected to Mine');
+    await link.disconnect();
+    keeper.dispose();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('asks again when the app is back on screen', (tester) async {
     final t = FakeTransport();
     final link = BleNodeLink(transport: t);

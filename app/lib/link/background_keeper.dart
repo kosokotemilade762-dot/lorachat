@@ -6,12 +6,14 @@ import 'background_service.dart';
 import 'node_link.dart';
 
 /// Runs the [BackgroundService] while there is a board to stay connected to,
-/// or to come back to.
+/// or to come back to. A board that stays away for [giveUpAfter] is probably
+/// off for the night: then it stops, until the app is on screen again.
 class BackgroundKeeper {
   BackgroundKeeper({
     required this.link,
     required this.service,
     this._enabled = true,
+    this.giveUpAfter = const Duration(minutes: 30),
   }) {
     link.addListener(_sync);
     _life = AppLifecycleListener(onResume: _retry);
@@ -21,6 +23,9 @@ class BackgroundKeeper {
   /// The link to the real board.
   final NodeLink link;
   final BackgroundService service;
+  final Duration giveUpAfter;
+  Timer? _away;
+  bool _gaveUp = false;
   late final AppLifecycleListener _life;
 
   bool _enabled;
@@ -34,7 +39,7 @@ class BackgroundKeeper {
   Future<void> _work = Future.value();
 
   String? get _text {
-    if (!_enabled) return null;
+    if (!_enabled || _gaveUp) return null;
     final name = link.board?.name ?? 'your board';
     return switch (link.state) {
       LinkState.connected => 'Connected to $name',
@@ -44,7 +49,20 @@ class BackgroundKeeper {
     };
   }
 
-  void _sync() => _set(_text);
+  void _sync() {
+    switch (link.state) {
+      case LinkState.reconnecting || LinkState.lost:
+        _away ??= Timer(giveUpAfter, () {
+          _gaveUp = true;
+          _sync();
+        });
+      default:
+        _away?.cancel();
+        _away = null;
+        _gaveUp = false;
+    }
+    _set(_text);
+  }
 
   void _set(String? text) {
     if (text == _shown) return;
@@ -61,13 +79,16 @@ class BackgroundKeeper {
 
   /// Android only lets an app that is on screen start it, so once more now.
   void _retry() {
-    if (_shown == null) return;
+    _away?.cancel();
+    _away = null;
+    _gaveUp = false;
     _shown = null;
     _sync();
   }
 
   void dispose() {
     link.removeListener(_sync);
+    _away?.cancel();
     _life.dispose();
     _set(null);
   }
