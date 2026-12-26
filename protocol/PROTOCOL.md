@@ -896,3 +896,96 @@ For reference, if the frames had to meet the 0.4 s figure anyway:
 The owner should check the E220's FCC grant (if it has one) and how it was tested before
 using it at 22 dBm in the US. This affects text as much as images, because every frame type
 can be 200 bytes. Sources: 47 CFR §15.247 (eCFR), Semtech AN1200.26 "LoRa and FCC Part 15.247".
+
+---
+
+## 7. Phone links (phone ↔ phone Bluetooth, DECISIONS #104)
+
+Phones can talk with no board. It is a separate network: a phone never passes frames from here to
+LoRa or back. (Its **own** messages may go out on both, see 7.5.) Frames, payloads and encryption are exactly §2, §3 and §5.
+Boards never see any of this.
+
+### 7.1 GATT service
+
+Every phone with the link on (7.5) advertises **and** scans, and serves:
+
+| What | UUID | Properties |
+|---|---|---|
+| Service | `4c6f5261-1001-4699-ab10-94e7f7cc31b1` | |
+| `RX` (connecting phone → this phone) | `4c6f5261-1002-4699-ab10-94e7f7cc31b1` | write with response |
+| `TX` (this phone → connecting phone) | `4c6f5261-1003-4699-ab10-94e7f7cc31b1` | notify |
+
+The connecting phone asks for MTU 247 and subscribes to `TX`. One link carries both directions.
+A phone holds at most **4** links.
+
+### 7.2 Addresses
+
+A phone has no node ID, so frames use its **phone ID**: the first 2 bytes of its `user_id`, with
+`0x0000` sent as `0x0001` and `0xFFFF` as `0xFFFE`. It can be worked out for anyone whose key is
+known, so ANNOUNCE doesn't change. An app must not save a phone ID as somebody's board. Two people
+can share a phone ID: `to_user` and the tag check decide, as they do for two people on one board.
+
+### 7.3 Messages
+
+`kind` (1) + body. Unknown kinds and malformed messages are ignored.
+
+| kind | Name | Body |
+|---|---|---|
+| `0x01` | `HELLO` | `version` (1) = 1, `user_id` (4) |
+| `0x02` | `FRAME` | one frame as in §2 (13–200 bytes, CRC included) |
+| `0x03` | `BYE` | empty: "please close this link" |
+
+- The connecting phone sends `HELLO` first; the other one answers with its own. Until both are in,
+  `FRAME` is ignored. A link with no `HELLO` after **10 s** is closed.
+- Only the connecting phone can close a link, so the other one sends `BYE` to ask for it. A phone
+  that turns the link off sends `BYE` on every link.
+- If both phones connected to each other, they keep the link made by the one with the **higher
+  `user_id`**; its owner closes the other.
+- A frame to broadcast goes to every linked phone. One to a phone ID goes only to that person if they
+  are linked, otherwise to every linked phone (7.6). A DM or DM_ACK says who with `to_user`, because
+  two people can share a phone ID.
+- `HELLO` proves nothing: a stranger can claim someone's `user_id` and get, or block, frames meant
+  for them. They still can't read or forge any, and no ACK comes back, so the sender sees "failed".
+
+### 7.4 Pieces
+
+A link may carry as little as 20 bytes at a time, so each message is cut into pieces of at most
+MTU − 3 bytes. Each starts with one byte: bit 7 = first piece, bit 6 = last piece, bits 5–0 = a
+counter that goes up by 1 per piece on that link and direction, from 0, and wraps after 63. A
+receiver drops a message with a missing piece, or longer than 201 bytes, and waits for the next
+first piece.
+
+### 7.5 Two networks at once (DECISIONS #105, #106)
+
+- The link is on in Bluetooth mode, during an SOS, and whenever the phone has a board, connected or
+  not, so people whose board is dead can reach it. Only Bluetooth mode and an SOS send **new**
+  messages with no board.
+- With a working board, a phone's own DM, room message, reaction, location or SOS goes out over LoRa
+  as always, plus once to phones linked right now: the same `msg_id`, sealed again for this network's
+  `src` and `dst`. A receiver drops the second copy by sender and `msg_id`. Pictures only use LoRa.
+- An ACK goes back on the network its frame came from. A DM_ACK from either ends the retries. A
+  ROOM_ACK from a phone does not: LoRa still has to reach the others.
+- Positions are not kept in order between networks. A receiver ignores a live or SOS update whose
+  `sent_at` is up to 10 minutes older than the last one it applied from that person. An "I'm safe"
+  counts unless it was sent before the running SOS began (a private one must also have the running
+  `sos_id`), and so does a new private SOS (another
+  `sos_id`) once the last one is over.
+
+### 7.6 Passing on (DECISIONS #107)
+
+Every phone with the link on passes frames on, also one with a working board. Never to a board.
+
+- **TTL:** a phone sends its own frames with TTL **7**, whatever the app's LoRa setting is, or 0 where
+  §5 asks for 0 (ROOM_ACK). So "straight from the sender" (§5.11) means TTL 7 here.
+- A phone that gets a frame with TTL above 0, not for its own user (7.3), waits a random **50–250 ms**.
+  Then it sends the frame, with TTL one less and a new CRC, to its linked phones (or only to the one it
+  is addressed to), but not to one that is known to have it, because a copy came from there. If nobody is left, nothing is sent. A copy heard from one phone doesn't cancel the others:
+  on LoRa they would have heard it too, over a link they have not.
+- **Duplicates:** (`src`, `msg_id`, payload CRC-16), the last **512**, own frames included. A second
+  copy is neither shown nor passed on.
+- **Limits:** per link a burst of **40**, then **4 per second**; at most 64 waiting. What is over the
+  limit is still read by this phone.
+- `IMG_*` frames are not passed on.
+- **Reach:** someone not linked counts as in reach for **15 min** after their last frame, as long as a
+  link it came over is up. On an ANNOUNCE from someone not in reach before, a phone sends its own after
+  0.5–2.5 s, at most every **10 s**.

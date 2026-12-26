@@ -3,7 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/chat/room_invite.dart';
+import 'package:lorachat/crypto/user_id.dart';
+import 'package:lorachat/crypto/verify_code.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/ui/widgets/qr_camera_view.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -145,6 +148,38 @@ void main() {
       expect(find.textContaining("isn't a LoRaChat code"), findsOneWidget);
       await scan(tester, s.service.myVerifyCode);
       expect(find.text("That's your own code."), findsOneWidget);
+      await stopApp(tester, s);
+    });
+
+    testWidgets('someone you already have: says so by name', (tester) async {
+      final s = await openScanner(tester);
+      final key = Uint8List(32)..fillRange(0, 32, 9);
+      s.store
+        ..upsertPeer(
+          Peer(
+            userId: userIdFromPublicKey(key),
+            nickname: 'Nia',
+            nodeId: 0x2000,
+            publicKey: key,
+            lastSeen: DateTime(2026, 12, 22, 20),
+          ),
+        )
+        ..setVerified(userIdFromPublicKey(key), true);
+      await scan(tester, VerifyCode.encode(key));
+      expect(find.text('Scan code'), findsNothing);
+      expect(find.text('Nia is already in your contacts.'), findsOneWidget);
+      await stopApp(tester, s);
+    });
+
+    testWidgets('a code scanned twice before they are heard', (tester) async {
+      final s = await openScanner(tester);
+      final key = Uint8List(32)..fillRange(0, 32, 9);
+      s.store.addPreVerified(key);
+      await scan(tester, VerifyCode.encode(key));
+      expect(
+        find.textContaining('You already scanned this code'),
+        findsOneWidget,
+      );
       await stopApp(tester, s);
     });
   });

@@ -117,6 +117,7 @@ abstract final class AppIcons {
   static IconData get bluetoothConnected => PhosphorLight.bluetoothConnected;
   static IconData get bluetoothOff => PhosphorLight.bluetoothSlash;
   static IconData get broadcast => PhosphorLight.broadcast;
+  static IconData get phone => PhosphorLight.deviceMobile;
 
   /// TODO(art): custom LoRa-board SVG via flutter_svg (Phosphor has none).
   static IconData get loraBoard => PhosphorLight.cpu;
