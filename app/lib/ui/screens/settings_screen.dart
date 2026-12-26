@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../../chat/chat_store.dart';
 import '../../crypto/key_ring.dart';
-import '../../demo/demo_world.dart';
 import '../../home_widgets/home_widgets.dart';
 import '../../link/switchable_node_link.dart';
 import '../../map/tile_store.dart';
@@ -17,9 +16,11 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/glass.dart';
 import '../widgets/nickname_field.dart';
+import '../widgets/settings_rows.dart';
 import '../routes.dart';
 import 'blocked_screen.dart';
 import 'chat_style_screen.dart';
+import 'demo_controls.dart';
 import 'gallery_screen.dart';
 import 'how_it_works_screen.dart';
 import 'tutorial_screen.dart';
@@ -37,40 +38,7 @@ class SettingsScreen extends StatelessWidget {
     final link = context.watch<NodeLink>();
     final text = Theme.of(context).textTheme;
 
-    Widget section(String title) => Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSizes.pagePadding,
-        20,
-        AppSizes.pagePadding,
-        6,
-      ),
-      child: Text(
-        title,
-        style: text.labelLarge?.copyWith(color: AppColors.textSecondary),
-      ),
-    );
-    Widget action(
-      IconData icon,
-      String title,
-      VoidCallback? onTap, {
-      String? subtitle,
-      bool? enabled,
-    }) => ListTile(
-      minTileHeight: 60,
-      enabled: enabled ?? onTap != null,
-      leading: Icon(icon, size: AppSizes.icon),
-      title: Text(title, style: text.bodyLarge),
-      subtitle: subtitle == null
-          ? null
-          : Text(
-              subtitle,
-              style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
-            ),
-      onTap: onTap,
-    );
-
     final demo = demoLinkOf(link);
-    final connected = link.state == LinkState.connected;
 
     return ListView(
       children: [
@@ -83,274 +51,242 @@ class SettingsScreen extends StatelessWidget {
           ),
           child: Text('Settings', style: text.headlineSmall),
         ),
-        section('You'),
-        action(
-          AppIcons.user,
-          settings.nickname,
-          () => _editNickname(context, settings),
-          subtitle: 'Your nickname · tap to change',
-        ),
-        action(
-          AppIcons.profile,
-          'My profile',
-          () =>
-              Navigator.of(context)
-                  .push(slideRoute<void>(const MyProfileScreen())),
-          subtitle: 'Avatar, picture and bio',
-        ),
-        action(
-          AppIcons.qrCode,
-          'My code',
-          () =>
-              Navigator.of(context)
-                  .push(slideRoute<void>(const MyCodeScreen())),
-          subtitle:
-              'Fingerprint ${context.read<KeyRing>().identity.fingerprintText(groups: 4)} …',
-        ),
-        section('Appearance'),
-        action(
-          settings.theme == ThemeChoice.light
-              ? AppIcons.lightMode
-              : AppIcons.darkMode,
-          'Dark and light mode',
-          () => _pickTheme(context, settings),
-          subtitle: settings.theme.label,
-        ),
-        action(
-          AppIcons.chatStyle,
-          'Chat style',
-          () =>
-              Navigator.of(context)
-                  .push(slideRoute<void>(const ChatStyleScreen())),
-          subtitle: 'Background and bubble color for every chat',
-        ),
-        SwitchListTile(
-          secondary: Icon(AppIcons.palette, size: AppSizes.icon),
-          title: Text('Reduce glass', style: text.bodyLarge),
-          subtitle: Text(
-            'Solid bars and menus: easier to read, and lighter on the battery',
-            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
-          ),
-          value: settings.reduceGlass,
-          onChanged: (v) {
-            settings.reduceGlass = v;
-            AppHaptics.selection();
-          },
-        ),
-        section('Haptics'),
-        SwitchListTile(
-          secondary: Icon(AppIcons.vibrate, size: AppSizes.icon),
-          title: Text('Tap and status haptics', style: text.bodyLarge),
-          subtitle: Text(
-            'Send, delivered, failed, connection',
-            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
-          ),
-          value: settings.haptics,
-          onChanged: (v) {
-            settings.haptics = v;
-            AppHaptics.selection();
-          },
-        ),
-        SwitchListTile(
-          secondary: Icon(AppIcons.vibrate, size: AppSizes.icon),
-          title: Text('Incoming message pulses', style: text.bodyLarge),
-          subtitle: Text(
-            'Strong double pulse you can feel in a pocket. Keep on at shows.',
-            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
-          ),
-          value: settings.incomingHaptics,
-          onChanged: (v) {
-            settings.incomingHaptics = v;
-            AppHaptics.selection();
-          },
-        ),
-        section('Notifications'),
-        SwitchListTile(
-          secondary: Icon(AppIcons.notification, size: AppSizes.icon),
-          title: Text('Message notifications', style: text.bodyLarge),
-          subtitle: Text(
-            'Name and message on the lock screen. Reply right from the notification.',
-            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
-          ),
-          value: settings.notifications,
-          onChanged: (v) {
-            settings.notifications = v;
-            AppHaptics.selection();
-          },
-        ),
-        SwitchListTile(
-          secondary: Icon(AppIcons.publicRoom, size: AppSizes.icon),
-          title: Text('Notify for #mesh', style: text.bodyLarge),
-          subtitle: Text(
-            'The public room gets busy. Off by default.',
-            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
-          ),
-          value: settings.meshNotifications,
-          onChanged: settings.notifications
-              ? (v) {
-                  settings.meshNotifications = v;
-                  AppHaptics.selection();
-                }
-              : null,
-        ),
-        const _SosPermissionTile(),
-        section('Privacy'),
-        action(
-          AppIcons.block,
-          'Blocked people',
-          () =>
-              Navigator.of(context)
-                  .push(slideRoute<void>(const BlockedScreen())),
-          subtitle: switch (context
-              .watch<ChatStore>()
-              .blockedPeers
-              .length) {
-            0 => 'Nobody',
-            1 => '1 person',
-            final n => '$n people',
-          },
-        ),
-        if (HomeWidgets.supported) ...[
-          section('Home Screen widgets'),
-          for (final k in HomeWidgetKind.values)
-            action(
-              switch (k) {
-                HomeWidgetKind.unread => AppIcons.chats(),
-                HomeWidgetKind.board => AppIcons.loraBoard,
-                HomeWidgetKind.pinned => AppIcons.pin,
-                HomeWidgetKind.sos => AppIcons.sos,
-              },
-              k.label,
-              () => _addWidget(context, k),
-              subtitle: k.about,
-            ),
-          SwitchListTile(
-            secondary: Icon(AppIcons.show, size: AppSizes.icon),
-            title: Text('Show message text', style: text.bodyLarge),
-            subtitle: Text(
-              'Off: widgets show names and counts. Anyone who sees your Home '
-              'Screen can read them. Hidden and disappearing messages never '
-              'show.',
-              style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
-            ),
-            value: settings.widgetText,
-            onChanged: (v) {
-              settings.widgetText = v;
-              AppHaptics.selection();
-            },
-          ),
-        ],
-        section('Map'),
+        ..._you(context, settings),
+        ..._appearance(context, settings),
+        ..._haptics(context, settings),
+        ..._notifications(context, settings),
+        ..._privacy(context),
+        if (HomeWidgets.supported) ..._homeWidgets(context, settings),
+        const SettingsHeading('Map'),
         _OfflineMapsTile(),
         const _LocationHistoryTile(),
-        if (demo != null) ...[
-          section('Demo controls'),
-          action(
-            AppIcons.sos,
-            demo.sosRunning
-                ? 'Simulate: Mia is safe'
-                : 'Simulate: Mia sends an SOS',
-            connected
-                ? (demo.sosRunning ? demo.simulateSosSafe : demo.simulateSos)
-                : null,
-            subtitle:
-                'A red banner appears on every tab; tap it to find her. '
-                'Kofi shares a pin and Ada her live location by themselves.',
-          ),
-          action(
-            AppIcons.sos,
-            'Simulate: Kofi sends a private SOS',
-            connected ? demo.simulateCrewSos : null,
-            subtitle:
-                'Join the room #crew first (password: backstage). He is safe '
-                'again after 40 s.',
-          ),
-          action(
-            AppIcons.notification,
-            'Simulate: Ada messages you in 6 s',
-            connected ? demo.simulateDmLater : null,
-            subtitle:
-                'Lock the phone or open another chat to see the notification, '
-                'then reply from it',
-          ),
-          action(
-            AppIcons.image,
-            'Simulate: Ada sends you a thumbnail',
-            connected ? demo.simulateImageLater : null,
-            subtitle:
-                'Open your chat with Ada and tap it to load (some chunks get '
-                'lost on purpose, so you see it ask again)',
-          ),
-          action(
-            AppIcons.bluetoothOff,
-            'Simulate signal loss',
-            connected ? demo.simulateSignalLoss : null,
-            subtitle: 'Board walks out of Bluetooth range',
-          ),
-          action(
-            AppIcons.battery(5),
-            'Simulate low battery',
-            connected ? demo.simulateLowBattery : null,
-          ),
-          action(
-            AppIcons.chats(),
-            'Simulate incoming message',
-            connected ? demo.simulateIncoming : null,
-            subtitle: 'Someone posts in #mesh',
-          ),
-          action(
-            AppIcons.keyChanged,
-            'Simulate: Ada gets a new key',
-            connected ? demo.simulateKeyChange : null,
-            subtitle:
-                'As if she reinstalled the app. Message Ada first, '
-                'so she is one of your contacts.',
-          ),
-          action(
-            AppIcons.lock,
-            'Demo password room',
-            null,
-            subtitle:
-                'Join ${DemoWorld.crewRoom} with password "${DemoWorld.crewPassword}" '
-                'to read Kofi and Mia\'s crew chat',
-            enabled: true,
-          ),
-        ],
-        section('Design'),
-        action(AppIcons.palette, 'Design gallery', () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const GalleryScreen()),
-          );
-        }, subtitle: 'Every bubble state, empty state and indicator'),
-        section('Help'),
-        action(
-          AppIcons.info,
-          'How LoRaChat works',
-          () =>
-              Navigator.of(context)
-                  .push(slideRoute<void>(const HowItWorksScreen())),
-          subtitle: 'Rooms, ticks, urgent messages, map, your board',
-        ),
-        action(
-          AppIcons.broadcast,
-          'Replay the intro tutorial',
-          () => Navigator.of(context).push(
-            slideRoute<void>(const TutorialScreen(replay: true)),
-          ),
-          subtitle: 'The quick tour from the first time you opened the app',
-        ),
-        section('About'),
-        action(
-          AppIcons.info,
-          'LoRaChat $appVersion',
-          null,
-          subtitle: demo != null
-              ? 'Demo mode: simulated board and people. Messages are end-to-end encrypted.'
-              : null,
-          enabled: true,
-        ),
+        if (demo != null)
+          ...demoControls(demo, connected: link.state == LinkState.connected),
+        ..._help(context, isDemo: demo != null),
       ],
     );
+  }
+
+  List<Widget> _you(BuildContext context, AppSettings settings) {
+    return [
+      const SettingsHeading('You'),
+      SettingsAction(
+        AppIcons.user,
+        settings.nickname,
+        () => _editNickname(context, settings),
+        subtitle: 'Your nickname · tap to change',
+      ),
+      SettingsAction(
+        AppIcons.profile,
+        'My profile',
+        () =>
+            Navigator.of(context)
+                .push(slideRoute<void>(const MyProfileScreen())),
+        subtitle: 'Avatar, picture and bio',
+      ),
+      SettingsAction(
+        AppIcons.qrCode,
+        'My code',
+        () =>
+            Navigator.of(context).push(slideRoute<void>(const MyCodeScreen())),
+        subtitle:
+            'Fingerprint ${context.read<KeyRing>().identity.fingerprintText(groups: 4)} …',
+      ),
+    ];
+  }
+
+  List<Widget> _appearance(BuildContext context, AppSettings settings) {
+    final text = Theme.of(context).textTheme;
+    return [
+      const SettingsHeading('Appearance'),
+      SettingsAction(
+        settings.theme == ThemeChoice.light
+            ? AppIcons.lightMode
+            : AppIcons.darkMode,
+        'Dark and light mode',
+        () => _pickTheme(context, settings),
+        subtitle: settings.theme.label,
+      ),
+      SettingsAction(
+        AppIcons.chatStyle,
+        'Chat style',
+        () =>
+            Navigator.of(context)
+                .push(slideRoute<void>(const ChatStyleScreen())),
+        subtitle: 'Background and bubble color for every chat',
+      ),
+      SwitchListTile(
+        secondary: Icon(AppIcons.palette, size: AppSizes.icon),
+        title: Text('Reduce glass', style: text.bodyLarge),
+        subtitle: Text(
+          'Solid bars and menus: easier to read, and lighter on the battery',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.reduceGlass,
+        onChanged: (v) {
+          settings.reduceGlass = v;
+          AppHaptics.selection();
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _haptics(BuildContext context, AppSettings settings) {
+    final text = Theme.of(context).textTheme;
+    return [
+      const SettingsHeading('Haptics'),
+      SwitchListTile(
+        secondary: Icon(AppIcons.vibrate, size: AppSizes.icon),
+        title: Text('Tap and status haptics', style: text.bodyLarge),
+        subtitle: Text(
+          'Send, delivered, failed, connection',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.haptics,
+        onChanged: (v) {
+          settings.haptics = v;
+          AppHaptics.selection();
+        },
+      ),
+      SwitchListTile(
+        secondary: Icon(AppIcons.vibrate, size: AppSizes.icon),
+        title: Text('Incoming message pulses', style: text.bodyLarge),
+        subtitle: Text(
+          'Strong double pulse you can feel in a pocket. Keep on at shows.',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.incomingHaptics,
+        onChanged: (v) {
+          settings.incomingHaptics = v;
+          AppHaptics.selection();
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _notifications(BuildContext context, AppSettings settings) {
+    final text = Theme.of(context).textTheme;
+    return [
+      const SettingsHeading('Notifications'),
+      SwitchListTile(
+        secondary: Icon(AppIcons.notification, size: AppSizes.icon),
+        title: Text('Message notifications', style: text.bodyLarge),
+        subtitle: Text(
+          'Name and message on the lock screen. Reply right from the notification.',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.notifications,
+        onChanged: (v) {
+          settings.notifications = v;
+          AppHaptics.selection();
+        },
+      ),
+      SwitchListTile(
+        secondary: Icon(AppIcons.publicRoom, size: AppSizes.icon),
+        title: Text('Notify for #mesh', style: text.bodyLarge),
+        subtitle: Text(
+          'The public room gets busy. Off by default.',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.meshNotifications,
+        onChanged: settings.notifications
+            ? (v) {
+                settings.meshNotifications = v;
+                AppHaptics.selection();
+              }
+            : null,
+      ),
+      const _SosPermissionTile(),
+    ];
+  }
+
+  List<Widget> _privacy(BuildContext context) {
+    return [
+      const SettingsHeading('Privacy'),
+      SettingsAction(
+        AppIcons.block,
+        'Blocked people',
+        () =>
+            Navigator.of(context).push(slideRoute<void>(const BlockedScreen())),
+        subtitle: switch (context.watch<ChatStore>().blockedPeers.length) {
+          0 => 'Nobody',
+          1 => '1 person',
+          final n => '$n people',
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _homeWidgets(BuildContext context, AppSettings settings) {
+    final text = Theme.of(context).textTheme;
+    return [
+      const SettingsHeading('Home Screen widgets'),
+      for (final k in HomeWidgetKind.values)
+        SettingsAction(
+          switch (k) {
+            HomeWidgetKind.unread => AppIcons.chats(),
+            HomeWidgetKind.board => AppIcons.loraBoard,
+            HomeWidgetKind.pinned => AppIcons.pin,
+            HomeWidgetKind.sos => AppIcons.sos,
+          },
+          k.label,
+          () => _addWidget(context, k),
+          subtitle: k.about,
+        ),
+      SwitchListTile(
+        secondary: Icon(AppIcons.show, size: AppSizes.icon),
+        title: Text('Show message text', style: text.bodyLarge),
+        subtitle: Text(
+          'Off: widgets show names and counts. Anyone who sees your Home '
+          'Screen can read them. Hidden and disappearing messages never '
+          'show.',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.widgetText,
+        onChanged: (v) {
+          settings.widgetText = v;
+          AppHaptics.selection();
+        },
+      ),
+    ];
+  }
+
+  List<Widget> _help(BuildContext context, {required bool isDemo}) {
+    return [
+      const SettingsHeading('Design'),
+      SettingsAction(AppIcons.palette, 'Design gallery', () {
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const GalleryScreen()));
+      }, subtitle: 'Every bubble state, empty state and indicator'),
+      const SettingsHeading('Help'),
+      SettingsAction(
+        AppIcons.info,
+        'How LoRaChat works',
+        () =>
+            Navigator.of(context)
+                .push(slideRoute<void>(const HowItWorksScreen())),
+        subtitle: 'Rooms, ticks, urgent messages, map, your board',
+      ),
+      SettingsAction(
+        AppIcons.broadcast,
+        'Replay the intro tutorial',
+        () =>
+            Navigator.of(context)
+                .push(slideRoute<void>(const TutorialScreen(replay: true))),
+        subtitle: 'The quick tour from the first time you opened the app',
+      ),
+      const SettingsHeading('About'),
+      SettingsAction(
+        AppIcons.info,
+        'LoRaChat $appVersion',
+        null,
+        subtitle: isDemo
+            ? 'Demo mode: simulated board and people. Messages are end-to-end encrypted.'
+            : null,
+        enabled: true,
+      ),
+    ];
   }
 
   static Future<void> _pickTheme(BuildContext context, AppSettings settings) {
@@ -439,7 +375,6 @@ class _NicknameSheetState extends State<_NicknameSheet> {
   );
 }
 
-/// Saved map areas: how much is stored, and a button to delete it.
 Future<void> _addWidget(BuildContext context, HomeWidgetKind kind) async {
   final messenger = ScaffoldMessenger.of(context);
   AppHaptics.selection();
@@ -510,6 +445,7 @@ class _SosPermissionTileState extends State<_SosPermissionTile>
   }
 }
 
+/// Saved map areas: how much is stored, and a button to delete it.
 class _OfflineMapsTile extends StatefulWidget {
   @override
   State<_OfflineMapsTile> createState() => _OfflineMapsTileState();
