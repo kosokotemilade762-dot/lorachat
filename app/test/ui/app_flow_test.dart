@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -35,12 +36,12 @@ void main() {
         timings: const DemoTimings(chatterMin: Duration(hours: 1)),
       );
       late final AppServices services;
-      createServices(
+      unawaited(createServices(
         notifications: NoNotifications(),
         link: link,
         repo: MemoryChatRepository(),
         secrets: MemorySecretStore(),
-      ).then((s) => services = s);
+      ).then((s) => services = s));
       await tester.pump();
       await tester.pumpWidget(buildApp(services));
       await tester.pump();

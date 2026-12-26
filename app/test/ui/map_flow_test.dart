@@ -47,21 +47,21 @@ void main() {
     final positions = FakePositions();
     final headings = FakeHeadings();
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: link,
       repo: repo,
       secrets: MemorySecretStore(),
       positions: positions,
       headings: headings,
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
     await tester.pumpWidget(buildApp(services));
     await tester.pump();
 
-    link.startScan();
+    unawaited(link.startScan());
     await tester.pump(const Duration(seconds: 3));
-    link.connect(link.discovered.first);
+    unawaited(link.connect(link.discovered.first));
     await tester.pump(const Duration(seconds: 3));
 
     // GPS: we stand at the venue anchor.

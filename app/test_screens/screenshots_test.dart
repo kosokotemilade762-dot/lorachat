@@ -1,5 +1,6 @@
 // Renders key screens to PNG for design review (not run in CI).
 //   flutter test test_screens --dart-define=SHOTS=/some/dir
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
@@ -78,7 +79,7 @@ void main() {
       return DemoWorld.create(random: Random(5), ackLossRate: 0);
     }))!;
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: FakeNodeLink(
         world: world,
@@ -91,7 +92,7 @@ void main() {
       repo: MemoryChatRepository(),
       secrets: MemorySecretStore(),
       ackWaits: const [Duration(seconds: 6)],
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
     final link = services.link as FakeNodeLink;
     final store = services.store;
@@ -214,7 +215,7 @@ void main() {
     await go();
     await tester.tap(find.byTooltip('Back'));
     await go();
-    link.simulateKeyChange();
+    unawaited(link.simulateKeyChange());
     await tester.pump(const Duration(milliseconds: 300));
     await go();
     await shot(tester, '15_people_key_change');

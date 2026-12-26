@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -37,21 +38,21 @@ void main() {
       timings: const DemoTimings(chatterMin: Duration(hours: 1)),
     );
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: link,
       repo: MemoryChatRepository(),
       secrets: MemorySecretStore(),
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
-    services.settings.setNickname('Zoë');
+    unawaited(services.settings.setNickname('Zoë'));
     await tester.pump();
     await tester.pumpWidget(buildApp(services));
     await tester.pump();
 
-    link.startScan();
+    unawaited(link.startScan());
     await tester.pump(const Duration(seconds: 3));
-    link.connect(link.discovered.first);
+    unawaited(link.connect(link.discovered.first));
     await tester.pump(const Duration(seconds: 4)); // announces arrive
 
     await tester.tap(find.text('People'));
@@ -75,7 +76,7 @@ void main() {
     await settle(tester);
 
     // Ada reinstalls: same name and board, new key -> warning, listed first.
-    link.simulateKeyChange();
+    unawaited(link.simulateKeyChange());
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
     expect(find.text('Ada'), findsNWidgets(2));
@@ -108,14 +109,14 @@ void main() {
       timings: const DemoTimings(chatterMin: Duration(hours: 1)),
     );
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: link,
       repo: MemoryChatRepository(),
       secrets: MemorySecretStore(),
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
-    services.settings.setNickname('Zoë');
+    unawaited(services.settings.setNickname('Zoë'));
     await tester.pump();
     for (var i = 0; i < 60; i++) {
       services.store.upsertPeer(
