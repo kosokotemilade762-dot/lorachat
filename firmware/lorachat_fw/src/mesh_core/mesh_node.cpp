@@ -182,6 +182,13 @@ void MeshNode::noteSource(uint16_t src, uint32_t nowMs) {
   slot->atMs = nowMs;
 }
 
+bool MeshNode::announced(uint16_t src) const {
+  for (const PeerEntry& p : peers_) {
+    if (p.used && p.src == src) return true;
+  }
+  return false;
+}
+
 size_t MeshNode::recentPeers(uint32_t nowMs) const {
   size_t count = 0;
   for (const PeerEntry& p : peers_) {
@@ -529,7 +536,7 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
       toPhone(m);
     } else {
       handing_ = 0;  // the phone left: whatever it didn't get goes out again
-      if (inbox_.push(data, n, f.type, f.dst == kBroadcastId, rssi, nowMs)) {
+      if (inbox_.push(data, n, f.type, f.dst == kBroadcastId, rssi, nowMs, announced(f.src))) {
         stats_.inboxKept++;  // no phone: keep it for the next connection
       }
     }

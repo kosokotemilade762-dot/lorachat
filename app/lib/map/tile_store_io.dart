@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -140,11 +141,16 @@ class _FileTileStore implements TileStore {
           .replaceAll('{z}', '${t.z}')
           .replaceAll('{x}', '${t.x}')
           .replaceAll('{y}', '${t.y}');
-      final r = await client
-          .get(Uri.parse(url), headers: {'User-Agent': TileStore.userAgent})
+      final ask = http.Request('GET', Uri.parse(url))
+        ..headers['User-Agent'] = TileStore.userAgent;
+      final r = await client.send(ask).timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200 && r.statusCode != 204) {
+        await r.stream.listen(null).cancel();
+        return false;
+      }
+      final raw = await _readTile(r.stream)
           .timeout(const Duration(seconds: 20));
-      if (r.statusCode != 200 && r.statusCode != 204) return false;
-      final body = tileBody(r.bodyBytes);
+      final body = raw == null ? null : tileBody(raw);
       if (body == null) return false;
       if (era != _era) return false;
       // Written next to it and renamed, so a half-written tile never counts.
@@ -179,13 +185,46 @@ class _FileTileStore implements TileStore {
   }
 }
 
+/// What the server sends, or null as soon as it is too much for a tile.
+Future<Uint8List?> _readTile(Stream<List<int>> stream) async {
+  final out = BytesBuilder(copy: false);
+  await for (final part in stream) {
+    if (out.length + part.length > TileStore.maxTileBytes) return null;
+    out.add(part);
+  }
+  return out.takeBytes();
+}
+
+/// Unpacked bytes, up to the size of a tile: a small file can unpack to
+/// gigabytes.
+class _UnpackedTile extends ByteConversionSink {
+  final _out = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> chunk) {
+    if (_out.length + chunk.length > TileStore.maxTileBytes) {
+      throw const FormatException('too big for a map tile');
+    }
+    _out.add(chunk);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List get bytes => _out.takeBytes();
+}
+
 /// The map data in a server's answer, or null when it isn't map data: Wi-Fi
 /// login pages answer every address with a web page and "200 OK".
 Uint8List? tileBody(Uint8List body) {
   var b = body;
   if (b.length > 2 && b[0] == 0x1F && b[1] == 0x8B) {
     try {
-      b = Uint8List.fromList(gzip.decode(b));
+      final out = _UnpackedTile();
+      gzip.decoder.startChunkedConversion(out)
+        ..add(b)
+        ..close();
+      b = out.bytes;
     } on FormatException {
       return null;
     }

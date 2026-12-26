@@ -83,6 +83,9 @@ class MessageNotifier with WidgetsBindingObserver {
   bool enabled = true;
   bool meshEnabled = false;
 
+  /// Notifications say who wrote, not what. An SOS always shows in full.
+  bool hideText = false;
+
   /// Opens a conversation on screen (set by the UI once it's built).
   void Function(String conversationId)? onOpen;
 
@@ -183,7 +186,11 @@ class MessageNotifier with WidgetsBindingObserver {
       id: notificationId(c.id),
       conversationId: c.id,
       title: isRoom ? c.title : m.senderName,
-      body: isRoom ? '${m.senderName}: $prefix${m.preview}' : '$prefix${m.preview}',
+      body: hideText
+          ? (isRoom ? 'New message from ${m.senderName}' : 'New message')
+          : isRoom
+          ? '${m.senderName}: $prefix${m.preview}'
+          : '$prefix${m.preview}',
       loud: !_foreground,
     );
   }
@@ -200,8 +207,9 @@ class MessageNotifier with WidgetsBindingObserver {
       id: notificationId(c.id),
       conversationId: c.id,
       title: c.kind == ConversationKind.room ? c.title : who,
-      body:
-          '$who ${Reactions.verbs[r]} "${_short(m.preview)}" ${Reactions.emoji[r]}',
+      body: hideText
+          ? '$who reacted to your message'
+          : '$who ${Reactions.verbs[r]} "${_short(m.preview)}" ${Reactions.emoji[r]}',
       loud: !_foreground,
     );
   }
@@ -303,7 +311,11 @@ class MessageNotifier with WidgetsBindingObserver {
       id: urgentNotificationId(c.id),
       conversationId: c.id,
       title: '‼️ Urgent from ${m.senderName}',
-      body: c.kind == ConversationKind.room ? '${c.title}: ${m.preview}' : m.preview,
+      body: hideText
+          ? 'Open LoRaChat to read it'
+          : c.kind == ConversationKind.room
+          ? '${c.title}: ${m.preview}'
+          : m.preview,
       loud: true,
       urgent: true,
     );

@@ -1,7 +1,7 @@
 # Security fixes: hardware and phone test
 
 **Tested on a computer only: the board logic, and the app logic without its screens. Nothing here has run
-on a board or phone yet.** DECISIONS #108 to #111.
+on a board or phone yet.** DECISIONS #108 to #114.
 
 You need two boards of the same kind and two phones, **all updated**. Older apps don't show the new SOS.
 Flash first: `lorachat-fw-rak3172` (v2) or `lorachat-fw-e220` (v1), offset 0x0. Then the app.
@@ -35,5 +35,16 @@ model and what `ble` prints. `lock on` turns it back on.
 | 12 | Move phone B to board A (hold BOOT), send a DM from B to A's old chat | It arrives, and answers go to the right place. |
 | 13 | Make a room `test` on A with password `one`; on B with password `two`. Show B's invite code to A | A asks before replacing the room. Cancel keeps A's messages. |
 
-**Pass overall:** 1 to 13. The ones that matter most: **1, 2 and 5** (you can always get into your own
+## Second audit (DECISIONS #112 to #114)
+
+| # | Do this | Pass looks like |
+|---|---|---|
+| 14 | Send 5 messages in #mesh with the other board close by | "Heard by 1" on each, as before |
+| 15 | Phone B away from its board. Send it 3 DMs, then about 40 messages in #mesh. Reconnect B | All 3 DMs are there; the oldest #mesh ones may be missing |
+| 16 | Settings → Notifications → Hide message text on. Lock the phone and get a DM | It says who wrote, not what. An SOS still shows in full |
+| 17 | Android: Settings → Privacy → Block screenshots on | A screenshot is refused and the app switcher shows a blank card. Off again: both work |
+| 18 | Join a room with a 5-letter password | A warning under the password, and you can still join |
+| 19 | Map: save an area while online, then look at it in airplane mode | The map shows |
+
+**Pass overall:** 1 to 19. The ones that matter most: **1, 2 and 5** (you can always get into your own
 board) and **9 to 11**.

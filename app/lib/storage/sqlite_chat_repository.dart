@@ -14,8 +14,11 @@ import 'chat_repository.dart';
 /// with SQLCipher ([openEncrypted], DECISIONS #65); tests use plain SQLite
 /// via sqflite_common_ffi ([open]).
 class SqliteChatRepository implements ChatRepository {
-  SqliteChatRepository._(this._db);
+  SqliteChatRepository._(this._db, {this.plaintextOnDisk = false});
   final Database _db;
+
+  @override
+  final bool plaintextOnDisk;
 
   static const _version = 8;
 
@@ -48,7 +51,7 @@ class SqliteChatRepository implements ChatRepository {
     final f = factory ?? cipher.databaseFactory;
     final dbPath = path ?? p.join(await f.getDatabasesPath(), plainFileName);
     final db = await f.openDatabase(dbPath, options: _options());
-    return SqliteChatRepository._(db);
+    return SqliteChatRepository._(db, plaintextOnDisk: true);
   }
 
   /// The phone's database, encrypted with [password] (a random key kept in

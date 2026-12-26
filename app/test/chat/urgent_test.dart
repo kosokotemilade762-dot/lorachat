@@ -160,6 +160,38 @@ void main() {
       });
     });
 
+    test('with "Hide message text" on, no notification says what it is', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        final sink = FakeSink();
+        final n = MessageNotifier(
+          store: h.store,
+          service: h.service,
+          sink: sink,
+        )..start();
+        n
+          ..hideText = true
+          ..meshEnabled = true;
+        fake.flushMicrotasks();
+        h.connect(fake);
+        sink.shown.clear();
+        final ada = h.peerNamed('Ada');
+        final dm = h.service.openDirect(h.store.peer(ada.userId)!);
+        h.store.addMessage(dm, incoming(1, ada.userId, 'Ada'));
+        h.store.addMessage(
+          ChatService.meshRoomId,
+          incoming(2, ada.userId, 'Ada'),
+        );
+        fake.flushMicrotasks();
+        expect(sink.shown.length, greaterThanOrEqualTo(2));
+        for (final a in sink.shown) {
+          expect('${a.title} ${a.body}', isNot(contains('call me now')));
+        }
+        expect(sink.shown.first.title, contains('Ada'));
+        n.dispose();
+      });
+    });
+
     test('urgent in #mesh is an ordinary message (no repeating alert)', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);

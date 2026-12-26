@@ -25,6 +25,10 @@ class StoredData {
 
 /// Chat history, peers and settings (not key material: see SecretStore).
 abstract class ChatRepository {
+  /// Chats are on this phone's storage without encryption, because the old
+  /// database couldn't be converted (tried again at every start).
+  bool get plaintextOnDisk;
+
   Future<StoredData> load();
   Future<void> upsertConversation(Conversation c);
   Future<void> deleteConversation(String id);
@@ -45,6 +49,9 @@ abstract class ChatRepository {
 
 /// Web preview and tests: same API, nothing survives a restart.
 class MemoryChatRepository implements ChatRepository {
+  @override
+  bool plaintextOnDisk = false;
+
   final Map<String, Conversation> _convs = {};
   final Map<String, Map<String, ChatMessage>> _msgs = {};
   final Map<int, Peer> _peers = {};

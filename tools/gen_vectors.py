@@ -865,10 +865,10 @@ def sealed_frame(type_, ttl, src, dst, msg_id, key, nonce, inner_pt, prefix: byt
     return frame(type_, ttl, src, dst, msg_id, prefix + nonce + ct), ct
 
 
-def room_ack_mac(key: bytes, acked_src: int, acked: int) -> bytes:
+def room_ack_mac(key: bytes, acker_src: int, acked_src: int, acked: int) -> bytes:
     import hmac
-    return hmac.new(key, b"room-ack" + acked_src.to_bytes(2, "big") + acked.to_bytes(4, "big"),
-                    hashlib.sha256).digest()[:8]
+    return hmac.new(key, b"room-ack" + acker_src.to_bytes(2, "big") + acked_src.to_bytes(2, "big")
+                    + acked.to_bytes(4, "big"), hashlib.sha256).digest()[:8]
 
 
 def img_key(k_dm: bytes, key_salt: bytes) -> bytes:
@@ -991,11 +991,12 @@ def crypto_vectors():
                        "frame_hex": dm_frame.hex()},
         "dm_ack": {"acked_msg_id": 0x11223344, "mac_hex": ack_mac(k_ab, 0x11223344).hex()},
         # Bob (node 0x5A0C) ACKs Alice's #crew message above (room_message).
-        "room_ack": {"room": "#crew", "password": "backstage", "acked_src": 0x2E11,
-                     "acked_msg_id": 0x0A0B0C0D, "mac_hex": room_ack_mac(crew, 0x2E11, 0x0A0B0C0D).hex(),
-                     "frame_hex": frame(TYPES["ROOM_ACK"], 3, 0x5A0C, BROADCAST, 0x0E0F1011,
+        "room_ack": {"room": "#crew", "password": "backstage", "acker_src": 0x5A0C, "acked_src": 0x2E11,
+                     "acked_msg_id": 0x0A0B0C0D,
+                     "mac_hex": room_ack_mac(crew, 0x5A0C, 0x2E11, 0x0A0B0C0D).hex(),
+                     "frame_hex": frame(TYPES["ROOM_ACK"], 0, 0x5A0C, BROADCAST, 0x0E0F1011,
                                         room_ack(room_tag(crew), 0x2E11, 0x0A0B0C0D,
-                                                 room_ack_mac(crew, 0x2E11, 0x0A0B0C0D))).hex()},
+                                                 room_ack_mac(crew, 0x5A0C, 0x2E11, 0x0A0B0C0D))).hex()},
         "image": image_vectors(k_ab, uid_a, uid_b),
         "signatures": signature_vectors(alice_priv, alice_pub, uid_a, crew),
     }

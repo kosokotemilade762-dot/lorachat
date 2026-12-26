@@ -244,7 +244,15 @@ class SwitchableNodeLink extends NodeLink {
   @override
   Future<bool> submit(BleMessage message) => active.submit(message);
   @override
-  Future<void> writeBytes(bytes) => active.send(BleMessage.decode(bytes));
+  Future<void> writeBytes(bytes) async {
+    final BleMessage m;
+    try {
+      m = BleMessage.decode(bytes);
+    } on BleFormatException {
+      return; // not a message: nothing to send
+    }
+    await active.send(m);
+  }
 
   @override
   void dispose() {

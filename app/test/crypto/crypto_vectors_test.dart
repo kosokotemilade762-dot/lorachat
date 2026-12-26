@@ -227,12 +227,14 @@ void main() {
     final key = await MeshCrypto.roomKey(v.at('room'), v.at('password'));
     final mac = await MeshCrypto.roomAckMac(
       key,
+      v.at('acker_src'),
       v.at('acked_src'),
       v.at('acked_msg_id'),
     );
     expect(hex(mac), v['mac_hex']);
     final f = Frame.decode(unhex(v.at('frame_hex')));
     expect(f.type, FrameType.roomAck);
+    expect(f.src, v['acker_src']);
     final p = RoomAckPayload.decode(f.payload);
     expect(p.roomTag, MeshCrypto.roomTag(key));
     expect(

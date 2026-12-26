@@ -20,11 +20,13 @@ class PhoneInbox {
   // IMG_CHUNK / IMG_REQ (the transfer has long given up; they'd push out DMs).
   static bool keeps(uint8_t type);
 
-  // Keeps one frame heard at nowMs (n <= kMaxFrame). When full, the oldest
-  // broadcast frame is dropped, or the oldest frame if all are addressed.
-  // Returns false (and keeps nothing) for an invalid size or a type not kept.
+  // Keeps one frame heard at nowMs (n <= kMaxFrame). known: its source has
+  // announced itself. When full, the oldest frame of the least important kind
+  // goes: broadcast, then addressed from an unknown source, then the rest. If
+  // the new one is less important than all of those, it isn't kept.
+  // Returns false (and keeps nothing) then, and for an invalid size or type.
   bool push(const uint8_t* frame, size_t n, uint8_t type, bool broadcast, int8_t rssi,
-            uint32_t nowMs);
+            uint32_t nowMs, bool known = true);
 
   // Drops frames older than an hour.
   void expire(uint32_t nowMs);
@@ -45,7 +47,7 @@ class PhoneInbox {
   struct Entry {
     uint32_t heardMs = 0;
     int8_t rssi = 0;
-    bool broadcast = false;
+    uint8_t rank = 0;  // higher = more important (see push)
     uint8_t n = 0;
     uint8_t bytes[kMaxFrame] = {};
   };

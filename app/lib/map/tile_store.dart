@@ -29,6 +29,9 @@ abstract class TileStore {
   /// Most data one download may fetch (the terms' limit is 50 MB).
   static const maxDownloadBytes = 48 * 1000 * 1000;
 
+  /// And one tile, unpacked: real ones are well under 1 MB.
+  static const maxTileBytes = 4 * 1000 * 1000;
+
   /// OpenMapTiles and OpenStreetMap must be credited wherever the map shows.
   static const attribution = 'OpenFreeMap © OpenMapTiles © OpenStreetMap';
 

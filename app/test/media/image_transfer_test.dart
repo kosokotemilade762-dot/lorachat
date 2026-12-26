@@ -49,9 +49,14 @@ class TestCipher implements PayloadCipher {
   }
 
   @override
-  Future<Uint8List?> roomAckMac(String keyId, int src, int msgId) async {
+  Future<Uint8List?> roomAckMac(
+    String keyId,
+    int acker,
+    int src,
+    int msgId,
+  ) async {
     final k = _key(keyId);
-    return k == null ? null : MeshCrypto.roomAckMac(k, src, msgId);
+    return k == null ? null : MeshCrypto.roomAckMac(k, acker, src, msgId);
   }
 
   @override

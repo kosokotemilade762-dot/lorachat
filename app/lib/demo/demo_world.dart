@@ -398,6 +398,7 @@ class DemoWorld {
                   ackedMsgId: sent.msgId,
                   mac: await MeshCrypto.roomAckMac(
                     room.key,
+                    a.nodeId,
                     sent.src,
                     sent.msgId,
                   ),

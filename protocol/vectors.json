@@ -2040,10 +2040,11 @@
     "room_ack": {
       "room": "#crew",
       "password": "backstage",
+      "acker_src": 23052,
       "acked_src": 11793,
       "acked_msg_id": 168496141,
-      "mac_hex": "2833fee8072e9fe7",
-      "frame_hex": "19305a0cffff0e0f10111007eb2e110a0b0c0d2833fee8072e9fe7f94f"
+      "mac_hex": "70722ca0f3504b0e",
+      "frame_hex": "19005a0cffff0e0f10111007eb2e110a0b0c0d70722ca0f3504b0eff72"
     },
     "image": {
       "from": "alice",

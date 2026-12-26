@@ -18,23 +18,22 @@ void PhoneInbox::removeAt(size_t logical) {
 }
 
 bool PhoneInbox::push(const uint8_t* frame, size_t n, uint8_t type, bool broadcast, int8_t rssi,
-                      uint32_t nowMs) {
+                      uint32_t nowMs, bool known) {
+  const uint8_t rank = broadcast ? 0 : (known ? 2 : 1);
   if (n < kFrameOverhead || n > kMaxFrame || !keeps(type)) return false;
   if (len_ == kCap) {
-    size_t victim = 0;  // the oldest frame, unless a broadcast one can go
-    for (size_t i = 0; i < len_; i++) {
-      if (at(i).broadcast) {
-        victim = i;
-        break;
-      }
+    size_t victim = 0;
+    for (size_t i = 1; i < len_; i++) {
+      if (at(i).rank < at(victim).rank) victim = i;
     }
-    removeAt(victim);
     dropped_++;
+    if (rank < at(victim).rank) return false;
+    removeAt(victim);
   }
   Entry& e = at(len_);
   e.heardMs = nowMs;
   e.rssi = rssi;
-  e.broadcast = broadcast;
+  e.rank = rank;
   e.n = static_cast<uint8_t>(n);
   std::memcpy(e.bytes, frame, n);
   len_++;

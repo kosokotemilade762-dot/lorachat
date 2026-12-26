@@ -397,12 +397,13 @@ apps hear it too and hold back their own ACK (§5.11).
 | 0 | 2 | `room_tag` (of the acked message's room) |
 | 2 | 2 | `acked_src`: the acked ROOM_MSG frame's `src` node |
 | 4 | 4 | `acked_msg_id` |
-| 8 | 8 | `mac` = the first 8 bytes of HMAC-SHA256(room_key, `"room-ack"` ‖ acked_src ‖ acked_msg_id) |
+| 8 | 8 | `mac` = the first 8 bytes of HMAC-SHA256(room_key, `"room-ack"` ‖ acker_src ‖ acked_src ‖ acked_msg_id) (§5.10) |
 
 Invalid unless the payload is exactly 16 bytes. The ACKer is the frame's own `src` node: the
 sender counts distinct ones ("heard by 3"). Apps send it with **TTL 0**, so it goes one hop
 (the ACKer heard the message straight from the sender's board, §5.11) and is never relayed;
-a board that gets one with a higher TTL relays it like any frame (priority ACK, §6.4).
+a board that gets one with a higher TTL relays it like any frame (priority ACK, §6.4), and
+apps ignore it.
 
 ### 3.7 Associated data (AD) for encryption
 
@@ -630,7 +631,9 @@ as received, so the app re-validates it with the frame decoder.
 **Board inbox (`STORED`, fix 3, DECISIONS #77).** While no phone is connected, the board keeps
 the frames it would have sent as `RECV` in a ring of **32**, except `ANNOUNCE` (the peer
 cache has those), `ROOM_ACK`, `PING`, `IMG_CHUNK` and `IMG_REQ`. When it's full, the oldest **broadcast** frame is
-dropped first, then the oldest frame (so DMs to this board outlast room chatter). Frames older
+dropped first, then the oldest one from a node whose ANNOUNCE isn't in the peer cache, then the
+oldest frame. A new frame never pushes out one that ranks above it: it is dropped instead
+(DECISIONS #113). Frames older
 than **1 hour** are dropped. After a phone connects (and subscribes), the board sends them as
 `STORED`, **oldest first**, a few at a time so live traffic still gets through, and empties
 the ring. A frame leaves the ring only when the Bluetooth link has passed it on: if the phone
@@ -782,9 +785,11 @@ Defined in PLAN.md §7.2; timing in DECISIONS #37.
 
 ### 5.10 ROOM_ACK MAC
 
-`mac` = the first 8 bytes of **HMAC-SHA256**(`room_key`, `"room-ack"` ‖ acked_src as 2 bytes
-big-endian ‖ acked_msg_id as 4 bytes big-endian). Only members (who have the room key) can make
-one; in #mesh that is everyone.
+`mac` = the first 8 bytes of **HMAC-SHA256**(`room_key`, `"room-ack"` ‖ acker_src ‖ acked_src ‖
+acked_msg_id), the nodes as 2 bytes and the id as 4, big-endian. `acker_src` is the ROOM_ACK frame's
+own `src` (DECISIONS #112), so a recorded ACK can't be sent again as somebody else's. Only members
+(who have the room key) can make one; in #mesh that is everyone, and a member can still make several
+with different `src`. So "heard by N" is a hint, not a proof.
 
 ### 5.11 Delivery ticks, room ACKs and retries (DECISIONS #76)
 

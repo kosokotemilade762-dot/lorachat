@@ -260,6 +260,7 @@ class MeshNode {
   bool takeRelayToken(uint16_t src, uint32_t nowMs);
   bool isAckOfHeardDm(const Frame& f, uint32_t nowMs);
   void noteSource(uint16_t src, uint32_t nowMs);
+  bool announced(uint16_t src) const;  // in the peer cache
   bool othersAround(uint16_t exceptSrc, uint32_t nowMs) const;
   uint8_t textSuppressAfter(uint32_t nowMs) const;
   bool enqueue(const TxItem& item);

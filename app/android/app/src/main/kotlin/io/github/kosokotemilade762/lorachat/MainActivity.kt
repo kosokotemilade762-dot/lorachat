@@ -46,6 +46,12 @@ class MainActivity : FlutterActivity() {
                         openFullScreenSettings()
                         result.success(null)
                     }
+                    // No screenshots, and blank in the app switcher.
+                    "setPrivateScreen" -> {
+                        val secure = WindowManager.LayoutParams.FLAG_SECURE
+                        if (call.arguments == true) window.addFlags(secure) else window.clearFlags(secure)
+                        result.success(null)
+                    }
                     // The last SOS alert is about to close: lock the app again.
                     "sosAlertGone" -> {
                         showOverLockScreen(false)

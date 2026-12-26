@@ -35,6 +35,7 @@ void main() {
       'Tap and status haptics': () => s.settings.haptics,
       'Incoming message pulses': () => s.settings.incomingHaptics,
       'Notify for #mesh': () => s.settings.meshNotifications,
+      'Hide message text': () => s.settings.hideNotificationText,
       'Message notifications': () => s.settings.notifications,
     };
     for (final MapEntry(key: label, value: read) in switches.entries) {
@@ -56,6 +57,24 @@ void main() {
           .onChanged,
       isNull,
     );
+    await stopApp(tester, s);
+  });
+
+  testWidgets('privacy: blocks screenshots, and says when chats are not encrypted', (
+    tester,
+  ) async {
+    final s = await openSettings(tester);
+    const warning = "Chats aren't encrypted here yet";
+    await scrollTo(tester, 'Block screenshots');
+    await tester.tap(find.text('Block screenshots'));
+    await tester.pump();
+    expect(s.settings.privateScreen, isTrue);
+    expect(find.text(warning), findsNothing);
+    (s.settings.repo as MemoryChatRepository).plaintextOnDisk = true;
+    s.settings.reduceGlass = true; // anything that redraws
+    await settle(tester);
+    await scrollTo(tester, warning);
+    expect(find.text(warning), findsOneWidget);
     await stopApp(tester, s);
   });
 

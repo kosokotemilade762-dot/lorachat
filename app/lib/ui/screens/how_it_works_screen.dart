@@ -200,6 +200,9 @@ class HowItWorksScreen extends StatelessWidget {
       [
         'Messages are encrypted on your phone. Boards only pass on scrambled '
             'data and never see what you write.',
+        'Direct messages are always from who they say. In #mesh and in groups '
+            'someone else in there could use a friend\'s name. If something '
+            'seems off, ask them in a direct message.',
         'There are no servers, accounts or tracking. Your chats stay on your '
             'phone, in an encrypted database.',
       ],

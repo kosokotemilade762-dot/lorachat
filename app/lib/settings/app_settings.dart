@@ -4,6 +4,7 @@ import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
 import '../link/switchable_node_link.dart';
 import '../notify/message_notifier.dart';
+import '../notify/screen_privacy.dart';
 import '../storage/chat_repository.dart';
 import '../theme/app_haptics.dart';
 
@@ -41,6 +42,8 @@ class AppSettings extends ChangeNotifier {
   static const _kTheme = 'theme';
   static const _kReduceGlass = 'reduce_glass';
   static const _kWidgetText = 'widget_text';
+  static const _kHideText = 'notifications_hide_text';
+  static const _kPrivateScreen = 'private_screen';
 
   ThemeChoice _theme = ThemeChoice.dark;
   ThemeChoice get theme => _theme;
@@ -57,6 +60,24 @@ class AppSettings extends ChangeNotifier {
   set widgetText(bool v) {
     _widgetText = v;
     repo.setSetting(_kWidgetText, '$v');
+    notifyListeners();
+  }
+
+  bool get hideNotificationText => notifier.hideText;
+  set hideNotificationText(bool v) {
+    notifier.hideText = v;
+    repo.setSetting(_kHideText, '$v');
+    notifyListeners();
+  }
+
+  bool _privateScreen = false;
+
+  /// No screenshots, and blank in the app switcher (Android).
+  bool get privateScreen => _privateScreen;
+  set privateScreen(bool v) {
+    _privateScreen = v;
+    ScreenPrivacy.set(private: v);
+    repo.setSetting(_kPrivateScreen, '$v');
     notifyListeners();
   }
 
@@ -120,6 +141,9 @@ class AppSettings extends ChangeNotifier {
     _reduceGlass = saved[_kReduceGlass] == 'true';
     _widgetText = saved[_kWidgetText] == 'true';
     _tutorialSeen = saved[_kTutorial] == 'true';
+    notifier.hideText = saved[_kHideText] == 'true';
+    _privateScreen = saved[_kPrivateScreen] == 'true';
+    if (_privateScreen) ScreenPrivacy.set(private: true);
   }
 
   bool get notifications => notifier.enabled;

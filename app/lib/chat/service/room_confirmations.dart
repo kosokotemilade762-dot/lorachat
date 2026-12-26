@@ -53,11 +53,17 @@ mixin _RoomConfirmations on _ChatServiceCore {
     _roomAckTimers[key] = Timer(wait, () async {
       _roomAckTimers.remove(key);
       if ((_roomAckers[key]?.length ?? 0) >= ChatService.roomAckEnough) return;
-      final mac = await cipher.roomAckMac(conv.id, f.src, f.msgId);
-      if (mac == null || conv.roomTag == null) return;
       // Back the way it came: the sender may not be on the other network.
-      final out = link.on(phones: viaPhones);
-      if (out == null || out.state != LinkState.connected) return;
+      final route = _route(phones: viaPhones);
+      if (route == null) return;
+      final out = route.link;
+      final mac = await cipher.roomAckMac(
+        conv.id,
+        route.nodeId,
+        f.src,
+        f.msgId,
+      );
+      if (mac == null || conv.roomTag == null) return;
       await out.send(
         BleSend(
           type: FrameType.roomAck,
@@ -77,6 +83,7 @@ mixin _RoomConfirmations on _ChatServiceCore {
 
   @override
   Future<void> _onRoomAck(Frame f, {required bool viaPhones}) async {
+    if (f.ttl != 0) return; // they only ever go one hop
     final a = RoomAckPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
       if (conv.kind != ConversationKind.room || conv.roomTag != a.roomTag) {
@@ -84,6 +91,7 @@ mixin _RoomConfirmations on _ChatServiceCore {
       }
       final expected = await cipher.roomAckMac(
         conv.id,
+        f.src,
         a.ackedSrc,
         a.ackedMsgId,
       );

@@ -20,6 +20,10 @@ iPhone and a board (`docs/PHASE_BLUETOOTH.md`). DECISIONS #104-#107. Slices 5 to
 of Bluetooth slice 3, waiting for the owner's test (`docs/PHASE_SECURITY.md`). DECISIONS #108-#111. New
 firmware **and** a new app on every phone: older versions don't show the new SOS.
 
+**Audit fixes** (second audit, 2026-12-26, run on the old `main`): built 2026-12-26 on branch
+`audit-fixes`, which joins `security-fixes` with `feature/big-update` (Bluetooth slice 4 and the QR fix
+included). DECISIONS #112-#114. Test it with `docs/PHASE_SECURITY.md`, tests 1 to 19.
+
 ## History
 
 **Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware

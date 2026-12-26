@@ -53,6 +53,16 @@ class RecordingLink extends FakeNodeLink {
   );
 }
 
+class _CountingRepository extends MemoryChatRepository {
+  int peerWrites = 0;
+
+  @override
+  Future<void> upsertPeer(Peer p) {
+    peerWrites++;
+    return super.upsertPeer(p);
+  }
+}
+
 /// Slow async setup (Argon2, X25519) happens outside fake time; the board,
 /// timers and chat logic run inside it.
 class Harness {
@@ -606,7 +616,7 @@ void main() {
         h.link.hearFrame(
           Frame(
             type: FrameType.roomAck,
-            ttl: 1,
+            ttl: 0,
             src: 0x0BAD,
             dst: broadcastId,
             msgId: 77,
@@ -625,6 +635,84 @@ void main() {
         h.service.dispose();
       });
     });
+  });
+
+  test('a recorded ROOM_ACK sent again from other boards counts once', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, lossyWorld, identity);
+      h.connect(fake);
+      h.service.sendText(ChatService.meshRoomId, 'mine');
+      fake.elapse(const Duration(seconds: 1));
+      final conv = h.store.conversation(ChatService.meshRoomId)!;
+      final msg = conv.messages.last;
+      final me = h.link.nodeInfo!.nodeId;
+      late Uint8List mac;
+      MeshCrypto.roomAckMac(
+        h.keys.room(conv.title)!,
+        0x0C01,
+        me,
+        msg.msgId,
+      ).then((m) => mac = m);
+      fake.flushMicrotasks();
+      void ack(int src, {int ttl = 0}) {
+        h.link.hearFrame(
+          Frame(
+            type: FrameType.roomAck,
+            ttl: ttl,
+            src: src,
+            dst: broadcastId,
+            msgId: 7000 + src + ttl,
+            payload: RoomAckPayload(
+              roomTag: conv.roomTag!,
+              ackedSrc: me,
+              ackedMsgId: msg.msgId,
+              mac: mac,
+            ).encode(),
+          ),
+        );
+        fake.elapse(const Duration(milliseconds: 100));
+      }
+
+      ack(0x0C01, ttl: 1);
+      expect(msg.heardBy, 0, reason: 'a real one goes one hop');
+      ack(0x0C01);
+      expect(msg.heardBy, 1);
+      ack(0x0C02);
+      ack(0x0C03);
+      expect(msg.heardBy, 1);
+      h.link.disconnect();
+      h.service.dispose();
+    });
+  });
+
+  test('someone heard again right away is not saved again', () async {
+    final repo = _CountingRepository();
+    final store = ChatStore(
+      me: const LocalUser(userId: 1, nickname: 'You'),
+      repo: repo,
+    );
+    final t0 = DateTime(2026, 12, 26);
+    var redrawn = 0;
+    store.addListener(() => redrawn++);
+    void hear(int second, {String name = 'Sam'}) => store.upsertPeer(
+      Peer(
+        userId: 9,
+        nickname: name,
+        nodeId: 0x0C01,
+        publicKey: Uint8List(32),
+        lastSeen: t0.add(Duration(seconds: second)),
+      ),
+    );
+    for (var s = 0; s < 10; s++) {
+      hear(s);
+    }
+    await store.flush();
+    expect([repo.peerWrites, redrawn], [1, 1]);
+    expect(store.peer(9)!.lastSeen, t0.add(const Duration(seconds: 9)));
+    hear(10);
+    hear(11, name: 'Sam B'); // news is saved at once
+    await store.flush();
+    expect([repo.peerWrites, redrawn], [3, 3]);
   });
 
   test(

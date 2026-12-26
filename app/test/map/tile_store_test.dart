@@ -111,6 +111,23 @@ void main() {
     expect(s.savedBytes, TileStore.maxDownloadBytes);
   });
 
+  test('one answer can not fill the phone, packed or not', () async {
+    final huge = Uint8List(TileStore.maxTileBytes + 1)..[0] = 0x1A;
+    final packed = Uint8List.fromList(gzip.encode(huge));
+    expect(packed.length, lessThan(100 * 1000));
+    for (final body in [huge, packed]) {
+      final s = TileStore();
+      final p = await save(s, (_) async => http.Response.bytes(body, 200));
+      expect(p.failed, p.total);
+      expect(s.savedBytes, 0);
+    }
+    // An ordinary packed tile still works.
+    final s = TileStore();
+    final small = Uint8List.fromList(gzip.encode(tile));
+    final p = await save(s, (_) async => http.Response.bytes(small, 200));
+    expect(p.failed, 0);
+  });
+
   test('both map styles compile without a skipped layer', () {
     for (final json in [MapStyle.darkJson, MapStyle.lightJson]) {
       final warnings = <String>[];

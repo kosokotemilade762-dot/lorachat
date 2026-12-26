@@ -38,7 +38,11 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
   void initState() {
     super.initState();
     _name.addListener(() => setState(() => _error = null));
+    _password.addListener(() => setState(() {}));
   }
+
+  /// Guesses can be tried on a recording, with no limit (PROTOCOL.md §5.2).
+  bool get _weak => _password.text.isNotEmpty && _password.text.length < 12;
 
   @override
   void dispose() {
@@ -141,6 +145,11 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
             onSubmitted: (_) => _join(),
             decoration: InputDecoration(
               hintText: 'Password (empty = public room)',
+              helperText: _weak
+                  ? 'Easy to guess for someone who records the radio. A few '
+                        'random words are safer.'
+                  : null,
+              helperMaxLines: 3,
               prefixIcon: Icon(AppIcons.lock, size: AppSizes.icon),
               suffixIcon: IconButton(
                 tooltip: _showPassword ? 'Hide password' : 'Show password',

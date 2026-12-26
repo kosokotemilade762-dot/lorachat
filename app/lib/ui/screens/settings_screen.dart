@@ -8,6 +8,7 @@ import '../../link/switchable_node_link.dart';
 import '../../map/tile_store.dart';
 import '../../link/node_link.dart';
 import '../../location/location_service.dart';
+import '../../notify/screen_privacy.dart';
 import '../../notify/sos_permission.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_colors.dart';
@@ -56,7 +57,7 @@ class SettingsScreen extends StatelessWidget {
         ..._appearance(context, settings),
         ..._haptics(context, settings),
         ..._notifications(context, settings),
-        ..._privacy(context),
+        ..._privacy(context, settings),
         if (HomeWidgets.supported) ..._homeWidgets(context, settings),
         const SettingsHeading('Map'),
         _OfflineMapsTile(),
@@ -197,13 +198,59 @@ class SettingsScreen extends StatelessWidget {
               }
             : null,
       ),
+      SwitchListTile(
+        secondary: Icon(AppIcons.hide, size: AppSizes.icon),
+        title: Text('Hide message text', style: text.bodyLarge),
+        subtitle: Text(
+          'Notifications say who wrote, not what. An SOS always shows.',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.hideNotificationText,
+        onChanged: settings.notifications
+            ? (v) {
+                settings.hideNotificationText = v;
+                AppHaptics.selection();
+              }
+            : null,
+      ),
       const _SosPermissionTile(),
     ];
   }
 
-  List<Widget> _privacy(BuildContext context) {
+  List<Widget> _privacy(BuildContext context, AppSettings settings) {
+    final text = Theme.of(context).textTheme;
+    final dim = text.bodyMedium?.copyWith(color: AppColors.textSecondary);
     return [
       const SettingsHeading('Privacy'),
+      if (settings.repo.plaintextOnDisk)
+        ListTile(
+          leading: Icon(
+            AppIcons.warning,
+            size: AppSizes.icon,
+            color: AppColors.warning,
+          ),
+          title: Text("Chats aren't encrypted here yet", style: text.bodyLarge),
+          subtitle: Text(
+            "Encrypting your older chats on this phone didn't work. LoRaChat "
+            'tries again each time it starts: free some storage, then close '
+            'and reopen it. Messages over the radio are still encrypted.',
+            style: dim,
+          ),
+        ),
+      if (ScreenPrivacy.supported)
+        SwitchListTile(
+          secondary: Icon(AppIcons.lock, size: AppSizes.icon),
+          title: Text('Block screenshots', style: text.bodyLarge),
+          subtitle: Text(
+            'Also hides your chats in the app switcher',
+            style: dim,
+          ),
+          value: settings.privateScreen,
+          onChanged: (v) {
+            settings.privateScreen = v;
+            AppHaptics.selection();
+          },
+        ),
       SettingsAction(
         AppIcons.block,
         'Blocked people',

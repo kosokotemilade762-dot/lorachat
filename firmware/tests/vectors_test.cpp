@@ -115,7 +115,7 @@ TEST_CASE("vectors: valid frames decode and re-encode byte-exact") {
     built.msgId = f["msg_id"].get<uint32_t>();
     auto payload = unhex(f["payload_hex"]);
     built.len = static_cast<uint8_t>(payload.size());
-    std::memcpy(built.payload, payload.data(), payload.size());
+    if (!payload.empty()) std::memcpy(built.payload, payload.data(), payload.size());
     uint8_t out[mesh::kMaxFrame];
     size_t n = mesh::encodeFrame(built, out, sizeof(out));
     CHECK(hex(out, n) == v["hex"].get<std::string>());
@@ -156,7 +156,7 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
       built.msgId = m["msg_id"];
       auto p = unhex(m["payload_hex"]);
       built.dataLen = static_cast<uint8_t>(p.size());
-      std::memcpy(built.data, p.data(), p.size());
+      if (!p.empty()) std::memcpy(built.data, p.data(), p.size());
     } else if (kind == "SET_TTL") {
       CHECK(msg.ttl == m["ttl"].get<int>());
       built.ttl = m["ttl"];

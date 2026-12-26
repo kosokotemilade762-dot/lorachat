@@ -588,7 +588,15 @@ class PhoneMeshLink extends NodeLink {
   }
 
   @override
-  Future<void> writeBytes(Uint8List bytes) => submit(BleMessage.decode(bytes));
+  Future<void> writeBytes(Uint8List bytes) async {
+    final BleMessage m;
+    try {
+      m = BleMessage.decode(bytes);
+    } on BleFormatException {
+      return; // not a message: nothing to send
+    }
+    await submit(m);
+  }
 
   final Map<int, Set<int>> _took = {}; // msg_id -> user ids
   @override

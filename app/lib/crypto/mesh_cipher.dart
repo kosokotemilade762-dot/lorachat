@@ -74,11 +74,14 @@ class MeshCipher implements PayloadCipher {
   @override
   Future<Uint8List?> roomAckMac(
     String keyId,
+    int ackerSrc,
     int ackedSrc,
     int ackedMsgId,
   ) async {
     final k = await _key(keyId);
-    return k == null ? null : MeshCrypto.roomAckMac(k, ackedSrc, ackedMsgId);
+    return k == null
+        ? null
+        : MeshCrypto.roomAckMac(k, ackerSrc, ackedSrc, ackedMsgId);
   }
 
   @override

@@ -65,7 +65,7 @@ Bytes frameBytes(uint8_t type, uint16_t src, uint16_t dst, uint32_t msgId, uint8
   f.dst = dst;
   f.msgId = msgId;
   f.len = static_cast<uint8_t>(payload.size());
-  std::memcpy(f.payload, payload.data(), payload.size());
+  if (f.len > 0) std::memcpy(f.payload, payload.data(), payload.size());
   Bytes out(kMaxFrame);
   out.resize(encodeFrame(f, out.data(), out.size()));
   return out;

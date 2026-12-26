@@ -280,6 +280,8 @@ void main() {
     expect(webpSize(bomb), (16383, 16383));
     expect(isSmallImage(bomb), isFalse);
     expect(isSmallImage(demoThumbnail), isTrue);
+    final heic = Uint8List.fromList([0, 0, 0, 24, ...'ftypheic'.codeUnits]);
+    expect(isSmallImage(heic), isFalse, reason: 'size unknown');
   });
 
   test('opening a chat clears an urgent alert after its last repeat', () {

@@ -256,15 +256,17 @@ abstract final class MeshCrypto {
 
   // ---- DM_ACK (§5.5) ----
 
-  /// ROOM_ACK MAC (PROTOCOL.md §5.10).
+  /// ROOM_ACK MAC (PROTOCOL.md §5.10). [ackerSrc] is the node sending it.
   static Future<Uint8List> roomAckMac(
     List<int> roomKey,
+    int ackerSrc,
     int ackedSrc,
     int ackedMsgId,
   ) async {
-    final b = ByteData(6)
-      ..setUint16(0, ackedSrc)
-      ..setUint32(2, ackedMsgId);
+    final b = ByteData(8)
+      ..setUint16(0, ackerSrc)
+      ..setUint16(2, ackedSrc)
+      ..setUint32(4, ackedMsgId);
     final mac = await _hmac.calculateMac([
       ...utf8.encode('room-ack'),
       ...b.buffer.asUint8List(),

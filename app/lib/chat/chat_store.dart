@@ -302,6 +302,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
       return; // somebody else whose key gives the same short id
     }
     final Peer saved;
+    var worthSaving = true;
     if (existing == null) {
       p.profileCode ??= _preCodes.remove(p.userId);
       final pre = _preVerified.remove(p.userId);
@@ -321,6 +322,15 @@ abstract class _ChatStoreCore extends ChangeNotifier {
         _events.add(ChatEvent(ChatEventKind.keyChanged, 'dm:${p.userId}'));
       }
     } else {
+      final sign = p.signKey;
+      final last = _peerSavedAt[p.userId];
+      worthSaving =
+          existing.nickname != p.nickname ||
+          existing.nodeId != p.nodeId ||
+          sign != null && !listEquals(existing.signKey, sign) ||
+          p.provenAt > 0 && p.provenAt != existing.provenAt ||
+          last == null ||
+          p.lastSeen.difference(last).abs() >= heardAgainAfter;
       existing
         ..nickname = p.nickname
         ..nodeId = p.nodeId
@@ -335,9 +345,16 @@ abstract class _ChatStoreCore extends ChangeNotifier {
         _persist(() => repo.upsertConversation(dm));
       }
     }
+    if (!worthSaving) return;
+    _peerSavedAt[p.userId] = p.lastSeen;
     _persist(() => repo.upsertPeer(saved));
     notifyListeners();
   }
+
+  /// Someone heard again within this time, with nothing new, isn't saved or
+  /// redrawn: a flood of announces must not keep the phone busy.
+  static const heardAgainAfter = Duration(seconds: 10);
+  final Map<int, DateTime> _peerSavedAt = {};
 
   /// A contact = someone you've messaged directly or verified.
   /// Only contacts trigger the key-change warning (nicknames aren't unique).
@@ -368,6 +385,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     strangers.sort((a, b) => a.lastSeen.compareTo(b.lastSeen));
     for (final p in strangers.take(strangers.length - maxStrangers + 1)) {
       _peers.remove(p.userId);
+      _peerSavedAt.remove(p.userId);
       _persist(() => repo.deletePeer(p.userId));
     }
   }
