@@ -4,6 +4,8 @@ import 'dart:math';
 
 import '../crypto/key_ring.dart';
 import '../crypto/mesh_crypto.dart';
+import '../crypto/payload_cipher.dart';
+import '../crypto/user_id.dart';
 import '../crypto/verify_code.dart';
 import '../geo/geo.dart';
 
@@ -19,8 +21,6 @@ import '../protocol/payloads.dart';
 import 'chat_store.dart';
 import 'room_invite.dart';
 import 'models.dart';
-import 'payload_cipher.dart';
-import 'user_id.dart';
 
 /// Result of scanning someone's verification QR code.
 enum VerifyOutcome {

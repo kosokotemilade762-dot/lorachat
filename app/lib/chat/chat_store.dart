@@ -4,10 +4,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../storage/chat_repository.dart';
+import '../crypto/user_id.dart';
 import '../geo/geo.dart';
 import '../protocol/payloads.dart' show DisappearTimer;
 import 'models.dart';
-import 'user_id.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
 enum ChatEventKind {

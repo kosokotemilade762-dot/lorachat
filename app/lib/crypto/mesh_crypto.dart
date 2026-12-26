@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart';
 
-import '../chat/user_id.dart';
+import 'user_id.dart';
 import '../protocol/image_payloads.dart';
 
 /// Crypto primitives for LoRaChat. Spec: protocol/PROTOCOL.md §5.

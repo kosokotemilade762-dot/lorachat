@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lorachat/chat/payload_cipher.dart';
+import 'package:lorachat/crypto/payload_cipher.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/media/image_shrink.dart';
 import 'package:lorachat/media/image_transfer.dart';

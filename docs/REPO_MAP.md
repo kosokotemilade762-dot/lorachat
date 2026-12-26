@@ -21,11 +21,11 @@ app/                       Flutter app
   lib/protocol/            frame / BLE / payload codecs
   lib/link/                NodeLink; BleNodeLink (real board, auto-reconnect), SwitchableNodeLink (real/demo), BoardMemory
   lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
-  lib/chat/                ChatStore, ChatService, PayloadCipher seam
+  lib/chat/                ChatStore, ChatService
   lib/geo/                 GeoPoint / GeoFix, distance + bearing math
   lib/location/            LocationService (GPS, live share, SOS), PositionSource, HeadingSource
   lib/map/                 TileStore (offline map tiles), TilePlan (which tiles to save)
-  lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, MeshCipher, VerifyCode
+  lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, PayloadCipher (seam) and MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLCipher SQLite / memory), DatabaseKey
   lib/notify/              MessageNotifier (local notifications + inline reply), UrgentAlerts (repeat until opened)
   lib/scan/                QR decoder (pure Dart zxing2; camera frames, no ML Kit)

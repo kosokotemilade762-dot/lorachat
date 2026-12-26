@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
-import '../chat/payload_cipher.dart';
+import '../crypto/payload_cipher.dart';
 import '../crypto/mesh_crypto.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/frame.dart';
