@@ -4,7 +4,16 @@ What is built, and what is still waiting for a test. Update this at the end of e
 
 ## Now
 
-The newest work is the **big update** on `feature/big-update`, waiting for the owner's phone test
+**Everything current is on `main`** (merged 2026-12-26 at the owner's request, before the phone and
+board tests). Start new work from `main`, and audit `main`. The branch names below only say where
+something was built. Not merged, on purpose:
+
+- `phase-4`, `phase-7`, `phase-r1-rak3172-driver`, `phase4-ble-bridge`: older versions of what `main`
+  has; they conflict with it and use the same BLE ids for other things. Only there: board names,
+  iPhone reconnect in the background, and feedback to a Google Sheet (breaks the offline rule).
+- `ios-widget-test` (an experiment) and `review/*` (copies made for a review).
+
+The newest feature work is the **big update**, waiting for the owner's phone test
 (`docs/PHASE_BIG_UPDATE.md`). The earlier hardware and phone tests below are also still open.
 
 On top of it: the **workflow rewrite** (built 2026-12-23, DECISIONS #101-#103), pull requests 7 to 18,
