@@ -33,6 +33,7 @@ class ChatMessage {
     this.readAt,
     this.poll,
     this.notice = false,
+    this.otherBoard = false,
   }) : reactions = reactions ?? {};
   final int msgId;
   final String text;
@@ -94,6 +95,10 @@ class ChatMessage {
   /// message anyone sent.
   final bool notice;
 
+  /// It names someone we know but came from another board than theirs, so
+  /// somebody else in the room may have written it (PROTOCOL.md §5.14).
+  final bool otherBoard;
+
   /// A hidden message nobody tapped yet on this phone.
   bool get concealed =>
       effect == MessageEffect.hidden && !effectSeen && !outgoing;
@@ -112,6 +117,7 @@ class ChatMessage {
       'ra': readAt!.millisecondsSinceEpoch,
     if (poll != null) 'po': poll!.toJson(),
     if (notice) 'no': true,
+    if (otherBoard) 'ob': true,
   });
 
   /// The fields in [encodeExtra]'s JSON, for the database.
@@ -122,6 +128,7 @@ class ChatMessage {
     DateTime? readAt,
     PollState? poll,
     bool notice,
+    bool otherBoard,
   })
   decodeExtra(String? s) {
     final j = decodeExtraJson(s);
@@ -133,6 +140,7 @@ class ChatMessage {
       readAt: ra == null ? null : DateTime.fromMillisecondsSinceEpoch(ra),
       poll: PollState.fromJson(j['po']),
       notice: j['no'] == true,
+      otherBoard: j['ob'] == true,
     );
   }
 
@@ -171,5 +179,6 @@ class ChatMessage {
     readAt: readAt,
     poll: poll?.copy(),
     notice: notice,
+    otherBoard: otherBoard,
   );
 }

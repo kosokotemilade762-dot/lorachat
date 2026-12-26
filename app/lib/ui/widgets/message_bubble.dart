@@ -341,6 +341,14 @@ class _MessageBubbleState extends State<MessageBubble>
                 ),
               ),
             ),
+          if (m.otherBoard)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                "Not from ${m.senderName}'s own board: may be someone else",
+                style: text.labelMedium?.copyWith(color: AppColors.warning),
+              ),
+            ),
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted),
           _body(context),

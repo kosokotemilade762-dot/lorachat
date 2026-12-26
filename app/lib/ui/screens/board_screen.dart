@@ -65,6 +65,7 @@ class _Reconnecting extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final name = link.board?.name ?? 'your board';
     final notFound = link.boardNotFound;
+    final notPaired = bleLinkOf(link)?.problem == BleProblem.notPaired;
     return Center(
       child: SingleChildScrollView(
         child: Column(
@@ -72,9 +73,15 @@ class _Reconnecting extends StatelessWidget {
           children: [
             EmptyState(
               illustration: MascotView(
-                pose: notFound ? MascotPose.lost : MascotPose.searching,
+                pose: notFound || notPaired
+                    ? MascotPose.lost
+                    : MascotPose.searching,
               ),
-              title: notFound ? "Can't find $name" : 'Reconnecting to $name…',
+              title: notPaired
+                  ? '$name needs to pair'
+                  : notFound
+                  ? "Can't find $name"
+                  : 'Reconnecting to $name…',
               actionLabel: 'Try now',
               onAction: () => bleLinkOf(link)?.retryNow(),
             ),
@@ -83,7 +90,9 @@ class _Reconnecting extends StatelessWidget {
                 horizontal: AppSizes.pagePadding,
               ),
               child: Text(
-                notFound
+                notPaired
+                    ? _Idle.problemText(BleProblem.notPaired)
+                    : notFound
                     ? 'Is it switched on and within a few metres? LoRaChat '
                           'keeps trying every 30 seconds. Messages it hears '
                           'meanwhile wait on the board.'
@@ -129,6 +138,11 @@ class _Idle extends StatelessWidget {
           '(Android limits how often apps can scan).',
     BleProblem.connectFailed =>
       "Couldn't connect. Move closer to the board and try again.",
+    BleProblem.notPaired =>
+      'This board only talks to phones it is paired with. Hold its BOOT '
+          'button for 3 seconds, tap Try now, and say yes when your phone '
+          'asks to pair. If it never asks, remove the board in your phone\'s '
+          'Bluetooth settings first.',
     BleProblem.noneFound =>
       'No boards found. Is the board powered on and within a few metres?',
   };

@@ -37,6 +37,16 @@ enum SosType {
   static const maxTagBytes = 10;
 }
 
+/// Whether an SOS really comes from the person it names (PROTOCOL.md §5.13).
+enum SosProof {
+  /// Not signed, or the signature is wrong.
+  none,
+
+  /// Signed, but we don't know their key yet.
+  unknown,
+  confirmed,
+}
+
 /// A position someone shared in a conversation (PROTOCOL.md §3.6.2).
 class SharedLocation {
   SharedLocation({
@@ -53,11 +63,31 @@ class SharedLocation {
     this.untilStopped = false,
     this.sosId,
     this.safeOwed = false,
+    this.proof = SosProof.none,
+    this.safeClaimed = false,
     Set<int>? seenBy,
   }) : seenBy = seenBy ?? {};
 
   /// Private SOS in a group chat: its id, the same for every repeat.
   int? sosId;
+
+  /// Someone's SOS: is it really theirs?
+  SosProof proof;
+
+  /// An "I'm safe" arrived that we can't check, so the SOS stays on.
+  bool safeClaimed;
+
+  /// What to say about an SOS from [name] that may not be theirs, or null.
+  String? doubtAbout(String name) => ended
+      ? null
+      : safeClaimed
+      ? '"I\'m safe" arrived, but nothing proves $name sent it'
+      : switch (proof) {
+          SosProof.none =>
+            'Not confirmed: anyone could have sent this as $name',
+          SosProof.unknown => 'Not confirmed yet that this is $name',
+          SosProof.confirmed => null,
+        };
 
   /// Your own SOS: "I'm safe" hasn't gone out twice yet. Saved, so closing
   /// the app can't leave others looking for you.
@@ -112,10 +142,6 @@ class SharedLocation {
   /// When the last update arrived (or was sent).
   DateTime updatedAt;
 
-  /// When its sender sent it, by their clock; null after a restart. Only for
-  /// telling a late, older update from a new one.
-  DateTime? sentAt;
-
   /// SOS only: the sender's optional note.
   String note;
 
@@ -158,6 +184,8 @@ class SharedLocation {
     untilStopped: untilStopped,
     sosId: sosId,
     safeOwed: safeOwed,
+    proof: proof,
+    safeClaimed: safeClaimed,
     seenBy: Set.of(seenBy),
   );
 
@@ -176,6 +204,8 @@ class SharedLocation {
     if (untilStopped) 'us': true,
     if (sosId != null) 'si': sosId,
     if (safeOwed) 'so': true,
+    if (proof != SosProof.none) 'pf': proof.name,
+    if (safeClaimed) 'sc': true,
     if (seenBy.isNotEmpty) 'sb': seenBy.toList(),
   };
 
@@ -201,6 +231,8 @@ class SharedLocation {
       untilStopped: j['us'] == true,
       sosId: j['si'] as int?,
       safeOwed: j['so'] == true,
+      proof: SosProof.values.asNameMap()[j['pf']] ?? SosProof.none,
+      safeClaimed: j['sc'] == true,
       seenBy: (j['sb'] as List?)?.cast<int>().toSet(),
     );
   }

@@ -31,6 +31,7 @@ abstract class ChatRepository {
   Future<void> upsertMessage(String conversationId, ChatMessage m);
   Future<void> deleteMessage(String conversationId, ChatMessage m);
   Future<void> upsertPeer(Peer p);
+  Future<void> deletePeer(int userId);
   Future<void> setSetting(String key, String value);
 
   /// Remembers a deleted message (only its id, never its text).
@@ -90,6 +91,8 @@ class MemoryChatRepository implements ChatRepository {
       _msgs[conversationId]?.remove(_mk(m));
   @override
   Future<void> upsertPeer(Peer p) async => _peers[p.userId] = p.copy();
+  @override
+  Future<void> deletePeer(int userId) async => _peers.remove(userId);
   @override
   Future<void> setSetting(String key, String value) async =>
       _settings[key] = value;

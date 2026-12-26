@@ -57,7 +57,9 @@ class SosBanner extends StatelessWidget {
       bar = _bar(
         context,
         title: '${p.name} needs help',
-        subtitle: '$where$more',
+        subtitle: p.location.doubtAbout(p.name) == null
+            ? '$where$more'
+            : 'Not confirmed · $where$more',
         onTap: () => openFind(context, p.userId),
         onClose: () => store.dismissSos(p.message.msgId),
       );

@@ -1,10 +1,11 @@
 // BLE link to the phone (Arduino/NimBLE-specific; mesh_core only sees PhoneLink).
-// GATT layout and rules: protocol/PROTOCOL.md §4.0.
+// GATT layout and rules, and which phones get in: protocol/PROTOCOL.md §4.0.
 #pragma once
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 
 #include "src/mesh_core/mesh_node.h"
+#include "src/mesh_core/phone_gate.h"
 #include "src/mesh_core/phone_outbox.h"
 
 class BlePhone : public mesh::PhoneLink,
@@ -19,6 +20,7 @@ class BlePhone : public mesh::PhoneLink,
   void begin(uint16_t nodeId);
 
   enum class Event { None, Connected, Disconnected };
+  // Connected = a paired phone is in; one that isn't let in is never reported.
 
   // Call every loop: hands the phone's writes to `node` and sends queued
   // notifications. Reports a phone connecting or leaving (for the console).
@@ -32,6 +34,17 @@ class BlePhone : public mesh::PhoneLink,
   bool drained() const override { return outbox_.size() == 0; }
   uint32_t session() const override { return session_; }
 
+  // Another phone may pair for the next two minutes (BOOT button, console).
+  void openPairing(uint32_t nowMs);
+  bool pairingOpen(uint32_t nowMs);
+  // Forgets every phone: the next one that pairs owns the board.
+  void forgetPhones();
+  int pairedPhones() const { return NimBLEDevice::getNumBonds(); }
+  // For phones that can't pair. Saved; only from the USB console.
+  void setLocked(bool locked);
+  bool locked();
+  uint32_t refused() const { return refused_; }
+
   uint16_t mtu() const { return mtu_; }
   uint32_t droppedTooBig() const { return droppedTooBig_; }
   uint32_t droppedFull() const { return outbox_.dropped(); }
@@ -41,6 +54,7 @@ class BlePhone : public mesh::PhoneLink,
   void onConnect(NimBLEServer* server, ble_gap_conn_desc* desc) override;
   void onDisconnect(NimBLEServer* server, ble_gap_conn_desc* desc) override;
   void onMTUChange(uint16_t mtu, ble_gap_conn_desc* desc) override;
+  void onAuthenticationComplete(ble_gap_conn_desc* desc) override;
   void onWrite(NimBLECharacteristic* c, ble_gap_conn_desc* desc) override;
 
  private:
@@ -48,9 +62,20 @@ class BlePhone : public mesh::PhoneLink,
   static constexpr uint32_t kNotifyGapMs = 6;  // spacing so the stack never runs dry
 
   struct InMsg {
+    uint32_t session = 0;  // the connection it came over
     uint8_t n = 0;
     uint8_t bytes[mesh::kMaxBleMsg] = {};
   };
+
+  // The keys of one paired phone, as the Bluetooth stack stores them.
+  struct Bond {
+    ble_store_value_sec ours = {};
+    ble_store_value_sec theirs = {};
+    bool hasOurs = false, hasTheirs = false;
+  };
+  static constexpr int kMaxBonds = CONFIG_BT_NIMBLE_MAX_BONDS;
+  void rememberBonds();
+  void restoreBonds();
 
   NimBLEServer* server_ = nullptr;
   NimBLECharacteristic* tx_ = nullptr;
@@ -62,8 +87,19 @@ class BlePhone : public mesh::PhoneLink,
   bool linkUp_ = false;
   uint32_t linkSession_ = 0;  // +1 per connection
   uint16_t pendingMtu_ = 23;
+  mesh::PhoneGate gate_;
+  uint16_t connHandle_ = 0;
+  uint32_t refused_ = 0;
+  uint32_t kickedSession_ = 0;
+  // A phone we refused has paired as far as the stack is concerned: put the
+  // stored keys back as they were. Nobody gets in before that is done.
+  bool restoreDue_ = false;
+  bool saveDue_ = false;  // a new phone paired: its keys are stored in a moment
+  uint32_t saveAtMs_ = 0;
 
   // loop() only.
+  Bond bonds_[kMaxBonds];  // the paired phones
+  int bondCount_ = 0;
   bool connected_ = false;
   uint32_t session_ = 0;
   uint16_t mtu_ = 23;

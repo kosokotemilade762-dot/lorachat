@@ -101,6 +101,15 @@ class LocationBubbleContent extends StatelessWidget {
               style: text.bodyLarge?.copyWith(color: BubbleStyle.of(context).text),
             ),
           ),
+        if (sos && !m.outgoing)
+          if (l.doubtAbout(m.senderName) case final doubt?)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                doubt,
+                style: text.bodyMedium?.copyWith(color: AppColors.warning),
+              ),
+            ),
         const SizedBox(height: 2),
         Text(
           where,

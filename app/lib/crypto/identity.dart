@@ -16,6 +16,22 @@ class Identity {
   final int userId;
   final Uint8List fingerprint;
 
+  Uint8List? _signSeed;
+  Uint8List? _signKey;
+
+  /// Ed25519 public key for signatures (PROTOCOL.md §5.13).
+  Future<Uint8List> signKey() async =>
+      _signKey ??= await MeshCrypto.signKeyOf(await _seed());
+
+  /// The same, or null if nobody asked for [signKey] yet.
+  Uint8List? get loadedSignKey => _signKey;
+
+  Future<Uint8List> sign(List<int> message) async =>
+      MeshCrypto.sign(await _seed(), message);
+
+  Future<Uint8List> _seed() async =>
+      _signSeed ??= await MeshCrypto.signSeed(privateKey);
+
   /// "4c7f 6cfb 42f2 …" — first [groups] groups of 4 hex digits.
   String fingerprintText({int groups = 8}) =>
       fingerprintTextOf(publicKey, groups: groups);
@@ -44,12 +60,18 @@ class IdentityStore {
     final stored = await _secrets.read(_key);
     if (stored != null) {
       final priv = base64Decode(stored);
-      return Identity(priv, await MeshCrypto.publicKeyOf(priv));
+      return _ready(Identity(priv, await MeshCrypto.publicKeyOf(priv)));
     }
     final rng = random ?? Random.secure();
     final seed = List<int>.generate(32, (_) => rng.nextInt(256));
     final (priv, pub) = await MeshCrypto.newIdentityFromSeed(seed);
     await _secrets.write(_key, base64Encode(priv));
-    return Identity(priv, pub);
+    return _ready(Identity(priv, pub));
+  }
+
+  /// With its signing key worked out, so the QR code can show it.
+  static Future<Identity> _ready(Identity id) async {
+    await id.signKey();
+    return id;
   }
 }

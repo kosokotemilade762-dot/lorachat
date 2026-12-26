@@ -385,6 +385,7 @@ class SqliteChatRepository implements ChatRepository {
     readAt: x.readAt,
     poll: x.poll,
     notice: x.notice,
+    otherBoard: x.otherBoard,
   );
   }
 
@@ -485,6 +486,10 @@ class SqliteChatRepository implements ChatRepository {
     'key_changed_from': peer.keyChangedFrom,
     'extra': peer.encodeExtra(),
   }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> deletePeer(int userId) =>
+      _db.delete('peers', where: 'user_id = ?', whereArgs: [userId]);
 
   @override
   Future<void> setSetting(String key, String value) => _db.insert('settings', {

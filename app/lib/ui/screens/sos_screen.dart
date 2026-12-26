@@ -240,7 +240,9 @@ class _SosScreenState extends State<SosScreen> {
       controller: _note,
       maxLines: 2,
       inputFormatters: [
-        Utf8LengthLimitingFormatter(maxSosNoteBytes - SosType.maxTagBytes),
+        Utf8LengthLimitingFormatter(
+          maxSignedSosNoteBytes - SosType.maxTagBytes,
+        ),
       ],
       decoration: const InputDecoration(
         labelText: "What's wrong? (optional)",

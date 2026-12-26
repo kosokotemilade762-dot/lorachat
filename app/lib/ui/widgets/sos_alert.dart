@@ -165,6 +165,17 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
                               ),
                             ),
                           ],
+                          if (l.doubtAbout(p.name) case final doubt?) ...[
+                            const SizedBox(height: AppSizes.gap),
+                            Text(
+                              doubt,
+                              textAlign: TextAlign.center,
+                              style: text.bodyLarge?.copyWith(
+                                color: AppColors.onSos,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: AppSizes.gapLarge),
                           Text(
                             where,
@@ -173,7 +184,7 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
                           ),
                           const SizedBox(height: AppSizes.gap),
                           Text(
-                            'Sent ${formatLocationAge(p.message.at, DateTime.now())}',
+                            'Sent ${formatLocationAge(p.message.delayed ? p.message.sentAt! : p.message.at, DateTime.now())}',
                             textAlign: TextAlign.center,
                             style: text.bodyLarge?.copyWith(color: AppColors.onSos),
                           ),

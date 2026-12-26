@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../protocol/ble_message.dart';
@@ -18,6 +19,10 @@ enum BleProblem {
 
   /// A scan ran its full time without finding a board.
   noneFound,
+
+  /// The board lets go every time before it answers: it only takes phones it
+  /// is paired with (PROTOCOL.md §4.0).
+  notPaired,
 }
 
 /// The real phone <-> board link over Bluetooth LE (Phase 4, PROTOCOL.md §4).
@@ -37,6 +42,7 @@ class BleNodeLink extends NodeLink {
     this.callTimeout = const Duration(seconds: 5),
     this.reconnectDelays = defaultReconnectDelays,
     this.notFoundAfter = 4,
+    this.pairTimeout = const Duration(seconds: 60),
   });
 
   /// Bluetooth on/off is watched once there's a board to come back to.
@@ -60,6 +66,10 @@ class BleNodeLink extends NodeLink {
   final Duration callTimeout;
   final List<Duration> reconnectDelays;
   final int notFoundAfter;
+
+  /// Longest wait for the first answer of a board new to us: the phone may
+  /// be asking its owner to pair.
+  final Duration pairTimeout;
 
   static const defaultReconnectDelays = [
     Duration(seconds: 1),
@@ -93,6 +103,12 @@ class BleNodeLink extends NodeLink {
   /// The board to keep coming back to (null after Disconnect).
   DiscoveredBoard? _wanted;
   int _failures = 0;
+
+  /// This board has answered since [connect] or [resume].
+  bool _answered = false;
+
+  /// Connections in a row that ended before the board answered.
+  int _refusals = 0;
 
   @override
   bool get isDemo => false;
@@ -201,6 +217,8 @@ class BleNodeLink extends NodeLink {
     _watchStatus();
     _wanted = b;
     _failures = 0;
+    _answered = false;
+    _refusals = 0;
     _setProblem(null);
     setBoard(b);
     setDiscovered(const []);
@@ -213,6 +231,8 @@ class BleNodeLink extends NodeLink {
     _watchStatus();
     _wanted = b;
     _failures = 0;
+    _answered = false;
+    _refusals = 0;
     setBoard(b);
     _try(b, reconnecting: true);
   }
@@ -248,21 +268,22 @@ class BleNodeLink extends NodeLink {
       mtu = 23; // iOS picks the MTU itself; keep going
     }
     if (attempt != _attempt) return;
-    _notifySub = transport
-        .subscribe(id)
-        .listen(
-          (bytes) => onBytesFromNode(Uint8List.fromList(bytes)),
-          onError: (Object _) => _onDropped(attempt),
-        );
+    _notifySub = transport.subscribe(id).listen((bytes) {
+      onBytesFromNode(Uint8List.fromList(bytes));
+      if (!identified || (_answered && _refusals == 0)) return;
+      _answered = true;
+      _refusals = 0;
+      if (_problem == BleProblem.notPaired) _setProblem(null);
+    }, onError: (Object _) => _onDropped(attempt));
     _failures = 0;
-    _setProblem(null);
+    if (_problem != BleProblem.notPaired) _setProblem(null);
     setState(LinkState.connected);
     // Nothing can be sent without the board's node id: ask twice, then start
     // the connection over instead of sitting there connected and useless.
     _connectWatchdog = Timer(callTimeout * 2, () {
       if (attempt != _attempt || identified) return;
       send(const BleGetInfo());
-      _connectWatchdog = Timer(callTimeout * 2, () {
+      _connectWatchdog = Timer(_answered ? callTimeout * 2 : pairTimeout, () {
         if (attempt == _attempt && !identified) _onDropped(attempt);
       });
     });
@@ -272,10 +293,15 @@ class BleNodeLink extends NodeLink {
   void _onDropped(int attempt) {
     if (attempt != _attempt) return;
     final was = state;
+    final refused = was == LinkState.connected && !identified;
     _attempt++;
     _teardown();
     final wanted = _wanted;
     if (wanted == null) return; // the user disconnected
+    if (refused && ++_refusals >= 2) {
+      // Keeps trying, slower: holding the button on the board is enough.
+      _setProblem(BleProblem.notPaired);
+    }
     if (was == LinkState.connecting) {
       // The first connect the user asked for: say so, don't retry blindly.
       _wanted = null;
@@ -288,7 +314,10 @@ class BleNodeLink extends NodeLink {
   }
 
   void _scheduleRetry(DiscoveredBoard b) {
-    final i = _failures.clamp(0, reconnectDelays.length - 1);
+    final i = max(
+      _failures,
+      _refusals - 1,
+    ).clamp(0, reconnectDelays.length - 1);
     final wait = reconnectDelays[i];
     nextRetryIn = wait;
     setState(LinkState.reconnecting);

@@ -13,6 +13,10 @@ const int nonceLength = 12;
 const int macTagLength = 16;
 const int ackMacLength = 8;
 const int maxTextBytes = 140;
+const int signatureLength = 64;
+
+/// `node` in a signed ANNOUNCE from a phone without a board.
+const int noNode = 0xFFFF;
 
 class PayloadFormatException implements Exception {
   const PayloadFormatException(this.message);
@@ -31,12 +35,34 @@ String _utf8Strict(List<int> bytes) {
   }
 }
 
+/// PROTOCOL.md §3.1. The short form has only the key and the nickname; the
+/// signed form also proves who wrote it and which board they use.
 class AnnouncePayload {
-  AnnouncePayload({required this.publicKey, required this.nickname});
+  AnnouncePayload({
+    required this.publicKey,
+    required this.nickname,
+    this.proof,
+  });
   final Uint8List publicKey;
   final String nickname;
+  final AnnounceProof? proof;
+
+  static const _proofLength = publicKeyLength + 4 + 2 + signatureLength;
 
   static AnnouncePayload decode(Uint8List b) {
+    const fixed = publicKeyLength + _proofLength;
+    if (b.length > fixed && b.length <= fixed + maxNicknameBytes) {
+      return AnnouncePayload(
+        publicKey: Uint8List.fromList(b.sublist(0, 32)),
+        nickname: _utf8Strict(b.sublist(fixed)),
+        proof: AnnounceProof(
+          signKey: Uint8List.fromList(b.sublist(32, 64)),
+          at: readU32(b, 64),
+          node: readU16(b, 68),
+          signature: Uint8List.fromList(b.sublist(70, fixed)),
+        ),
+      );
+    }
     if (b.length < publicKeyLength + 1 ||
         b.length > publicKeyLength + maxNicknameBytes) {
       _bad('announce length ${b.length}');
@@ -55,8 +81,57 @@ class AnnouncePayload {
     if (nick.isEmpty || nick.length > maxNicknameBytes) {
       _bad('nickname must be 1-16 bytes');
     }
-    return Uint8List.fromList([...publicKey, ...nick]);
+    final p = proof;
+    if (p == null) return Uint8List.fromList([...publicKey, ...nick]);
+    if (p.signKey.length != publicKeyLength) _bad('sign key must be 32 bytes');
+    if (p.signature.length != signatureLength) _bad('signature length');
+    final out = BytesBuilder(copy: false)
+      ..add(publicKey)
+      ..add(p.signKey);
+    writeU32(out, p.at);
+    writeU16(out, p.node);
+    out
+      ..add(p.signature)
+      ..add(nick);
+    return out.toBytes();
   }
+
+  /// What the signature covers (PROTOCOL.md §5.13).
+  static Uint8List signedPart({
+    required Uint8List publicKey,
+    required Uint8List signKey,
+    required int at,
+    required int node,
+    required String nickname,
+  }) {
+    final out = BytesBuilder(copy: false)
+      ..add(utf8.encode('lorachat-announce-v1'))
+      ..add(publicKey)
+      ..add(signKey);
+    writeU32(out, at);
+    writeU16(out, node);
+    out.add(utf8.encode(nickname));
+    return out.toBytes();
+  }
+}
+
+class AnnounceProof {
+  AnnounceProof({
+    required this.signKey,
+    required this.at,
+    required this.node,
+    required this.signature,
+  });
+
+  /// Ed25519 public key.
+  final Uint8List signKey;
+
+  /// Unix seconds, by the sender's clock.
+  final int at;
+
+  /// The sender's board, or [noNode].
+  final int node;
+  final Uint8List signature;
 }
 
 class RoomMsgPayload {
@@ -220,6 +295,9 @@ const int innerKindSos = 0xFB;
 const int innerKindUrgent = 0xFC;
 const int innerKindExt = 0xFD;
 
+/// A signature in front of another body (PROTOCOL.md §3.6.4).
+const int innerKindSigned = 0xFE;
+
 /// Reactions 1–6 (PROTOCOL.md §3.6.1); 0 removes your reaction.
 const int maxReaction = 6;
 
@@ -229,6 +307,9 @@ const int maxLatE7 = 900000000;
 const int maxLonE7 = 1800000000;
 const int positionUnknownE7 = 0x7FFFFFFF;
 const int maxSosNoteBytes = 100;
+
+/// The longest note that leaves room for the signature, in either kind of SOS.
+const int maxSignedSosNoteBytes = 67;
 const int locationBodyLength = 20;
 const int sosHeaderLength = 19;
 
@@ -409,7 +490,45 @@ class InnerPlaintext {
 
   bool get isReaction => reactsTo != null;
 
+  /// Set when it came with a signature (not checked here): the signature,
+  /// and the plaintext it covers.
+  ({Uint8List signature, Uint8List plain})? signed;
+
+  /// [plain] (a whole inner plaintext) with its [signature] put in.
+  static Uint8List withSignature(Uint8List plain, Uint8List signature) {
+    if (signature.length != signatureLength) _bad('signature length');
+    return Uint8List.fromList([
+      ...plain.sublist(0, 8),
+      innerKindSigned,
+      ...signature,
+      ...plain.sublist(8),
+    ]);
+  }
+
+  /// What the signature of an SOS covers (PROTOCOL.md §5.13): which room it
+  /// is for, so a group's SOS can't be shown elsewhere, and all of it.
+  static Uint8List signedPart(Uint8List roomKeyHash, Uint8List plain) =>
+      Uint8List.fromList([
+        ...utf8.encode('lorachat-sos-v1'),
+        ...roomKeyHash,
+        ...plain,
+      ]);
+
   static InnerPlaintext decode(Uint8List b) {
+    if (b.length > 8 && b[8] == innerKindSigned) {
+      const start = 9 + signatureLength;
+      if (b.length <= start) _bad('signed body length ${b.length}');
+      if (b[start] == innerKindSigned) _bad('signed twice');
+      final plain = Uint8List.fromList([
+        ...b.sublist(0, 8),
+        ...b.sublist(start),
+      ]);
+      return decode(plain)
+        ..signed = (
+          signature: Uint8List.fromList(b.sublist(9, start)),
+          plain: plain,
+        );
+    }
     if (b.length < 8) _bad('inner length ${b.length}');
     final sender = readU32(b, 0);
     final sentAt = readU32(b, 4);
