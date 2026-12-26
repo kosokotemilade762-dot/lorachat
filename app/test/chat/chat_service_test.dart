@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -952,6 +953,26 @@ void main() {
       );
       expect(h.store.peer(ada.userId)!.verified, isTrue);
       expect(h.store.isContact(h.store.peer(ada.userId)!), isTrue);
+
+      // Scanned again: you already have them.
+      expect(
+        h.service.verifyScanned(VerifyCode.encode(stranger)),
+        VerifyOutcome.alreadySaved,
+      );
+      final newCode = Uint8List(8)..fillRange(0, 8, 5);
+      expect(
+        h.service.verifyScanned(
+          VerifyCode.encode(ada.publicKey, profileCode: newCode),
+        ),
+        VerifyOutcome.alreadyContact,
+      );
+      expect(
+        h.store.peer(ada.userId)!.profileCode,
+        base64Url.encode(newCode),
+        reason: 'a code they reset still replaces the old one',
+      );
+      h.store.setVerified(ada.userId, false);
+      expect(h.service.verifyScanned(adaCode), VerifyOutcome.verified);
     });
   });
 

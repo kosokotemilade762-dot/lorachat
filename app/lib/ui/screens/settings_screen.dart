@@ -23,6 +23,7 @@ import 'chat_style_screen.dart';
 import 'demo_controls.dart';
 import 'gallery_screen.dart';
 import 'how_it_works_screen.dart';
+import 'phone_mode_help_screen.dart';
 import 'tutorial_screen.dart';
 import 'my_code_screen.dart';
 import 'my_profile_screen.dart';
@@ -267,6 +268,14 @@ class SettingsScreen extends StatelessWidget {
             Navigator.of(context)
                 .push(slideRoute<void>(const HowItWorksScreen())),
         subtitle: 'Rooms, ticks, urgent messages, map, your board',
+      ),
+      SettingsAction(
+        AppIcons.bluetooth,
+        'How Bluetooth mode works',
+        () =>
+            Navigator.of(context)
+                .push(slideRoute<void>(const PhoneModeHelpScreen())),
+        subtitle: 'Messaging phones nearby when your board is off',
       ),
       SettingsAction(
         AppIcons.broadcast,

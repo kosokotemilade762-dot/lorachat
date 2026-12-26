@@ -2,6 +2,7 @@
 
 import '../chat/models.dart';
 import '../protocol/ble_message.dart';
+import '../protocol/frame.dart';
 import '../theme/app_motion.dart';
 
 /// LoRa RSSI (dBm) -> 0..4 bars. 0 when nothing heard for [staleAfter].
@@ -118,6 +119,11 @@ String formatOutgoingTimes(ChatMessage m) => m.heardBy > 0
     : formatTime(m.at);
 
 String hex4(int v) => v.toRadixString(16).toUpperCase().padLeft(4, '0');
+
+String phonesNearby(int n) => n == 1 ? '1 phone nearby' : '$n phones nearby';
+
+String boardLabel(int nodeId) =>
+    nodeId == noBoardId ? 'No board heard' : 'Board ${hex4(nodeId)}';
 
 /// "just now", "3 min ago", "2 h ago" for shared locations.
 String formatLocationAge(DateTime at, DateTime now) {

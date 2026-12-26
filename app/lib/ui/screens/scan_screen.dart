@@ -66,17 +66,9 @@ class _ScanScreenState extends State<ScanScreen> {
         : store.peer(widget.expectUserId!)?.nickname;
     switch (outcome) {
       case VerifyOutcome.verified:
-        AppHaptics.delivered();
-        final pub = VerifyCode.decode(code)!;
-        final name = store.peers
-            .firstWhere((p) => listEquals(p.publicKey, pub))
-            .displayName;
-        final messenger = ScaffoldMessenger.of(context);
-        final nav = Navigator.of(context)..pop(true);
-        messenger.showSnackBar(
-          _scanned(nav, '$name is verified. Now let them scan yours.'),
-        );
-        return;
+        _done('${_nameIn(store, code)} is verified. Now let them scan yours.');
+      case VerifyOutcome.alreadyContact:
+        _done('${_nameIn(store, code)} is already in your contacts.');
       case VerifyOutcome.mismatch:
         AppHaptics.failed();
         _show(
@@ -85,22 +77,36 @@ class _ScanScreenState extends State<ScanScreen> {
           "Don't trust it yet.",
         );
       case VerifyOutcome.savedForLater:
-        AppHaptics.delivered();
-        final messenger = ScaffoldMessenger.of(context);
-        final nav = Navigator.of(context)..pop(true);
-        messenger.showSnackBar(
-          _scanned(
-            nav,
-            "Code saved. They'll show as verified as soon as your board "
-            'hears them.',
-          ),
+        _done("Code saved. They'll show as verified as soon as $_hearer.");
+      case VerifyOutcome.alreadySaved:
+        _done(
+          "You already scanned this code. They'll show up in People as soon "
+          'as $_hearer.',
         );
-        return;
       case VerifyOutcome.yourOwn:
         _show("That's your own code.");
       case VerifyOutcome.notACode:
         _show("That QR code isn't a LoRaChat code.");
     }
+  }
+
+  static String _nameIn(ChatStore store, String code) {
+    final pub = VerifyCode.decode(code)!;
+    return store.peers
+        .firstWhere((p) => listEquals(p.publicKey, pub))
+        .displayName;
+  }
+
+  String get _hearer => context.read<NodeLink>().isPhones
+      ? 'your phone finds theirs'
+      : 'your board hears them';
+
+  /// Closes the scanner and says what happened.
+  void _done(String message) {
+    AppHaptics.delivered();
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context)..pop(true);
+    messenger.showSnackBar(_scanned(nav, message));
   }
 
   /// Both people have to scan: it offers your code for them.

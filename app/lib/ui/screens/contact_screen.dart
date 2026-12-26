@@ -6,6 +6,7 @@ import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../crypto/key_ring.dart';
 import '../../link/node_link.dart';
+import '../../protocol/frame.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
@@ -141,7 +142,7 @@ class ContactScreen extends StatelessWidget {
                         ..._security(context, store, peer, text, dim),
                         const SizedBox(height: AppSizes.gapLarge),
                         Text(
-                          'Board ${hex4(peer.nodeId)} · heard '
+                          '${boardLabel(peer.nodeId)} · heard '
                           '${formatAgo(now.difference(peer.lastSeen))} ago'
                           '${peer.rssi == null ? '' : ' · ${peer.rssi} dBm'}',
                           style: dim,
@@ -382,7 +383,7 @@ String keyChangeExplanation(Peer peer, Peer? old) {
       old != null && old.nickname.toLowerCase() == peer.nickname.toLowerCase();
   final what = old == null
       ? 'someone you know'
-      : sameName
+      : sameName || old.nodeId == noBoardId
       ? 'your contact "${old.nickname}"'
       : 'the board ${hex4(old.nodeId)} that "${old.nickname}" used';
   return 'This key is different from the one $what had. That happens if they '

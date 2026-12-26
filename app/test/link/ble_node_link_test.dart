@@ -30,7 +30,9 @@ class FakeTransport implements BleTransport {
   int connects = 0;
   bool hang = false;
   bool stuckWrites = false;
+  Completer<void>? slowWrites;
   bool noInfo = false;
+  bool noTxDone = false;
   Completer<BleRadioStatus>? slowStatus;
   final statusCtrl = StreamController<BleRadioStatus>.broadcast();
   int mtuAsked = 0;
@@ -79,6 +81,7 @@ class FakeTransport implements BleTransport {
   @override
   Future<void> write(String id, List<int> data) async {
     if (stuckWrites) return Completer<void>().future;
+    if (slowWrites != null) await slowWrites!.future;
     final m = BleMessage.decode(Uint8List.fromList(data));
     writes.add(m);
     switch (m) {
@@ -95,6 +98,8 @@ class FakeTransport implements BleTransport {
             fwVersion: '0.4.0',
           ),
         );
+      case BleSend() when noTxDone:
+        break;
       case final BleSend s:
         toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.sent));
       default:

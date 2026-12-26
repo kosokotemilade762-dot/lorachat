@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:isolate';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -30,7 +29,12 @@ class _QrCameraViewState extends State<QrCameraView>
     with WidgetsBindingObserver {
   CameraController? _controller;
   bool _failed = false;
-  bool _busy = false;
+  late final _reader = QrFrameReader(
+    onCode: (code) {
+      if (mounted) widget.onCode(code);
+    },
+    onError: (e) => debugPrint('QrCameraView: decode failed: $e'),
+  );
 
   /// Goes up with every stop: a start from before it must let go again.
   int _run = 0;
@@ -95,23 +99,18 @@ class _QrCameraViewState extends State<QrCameraView>
   }
 
   void _onFrame(CameraImage img) {
-    if (_busy || img.planes.isEmpty) return;
-    _busy = true;
+    if (_reader.busy || img.planes.isEmpty) return;
     final y = img.planes.first;
-    final frame = QrFrame(
-      Uint8List.fromList(y.bytes), // the camera reuses its buffer
-      img.width,
-      img.height,
-      y.bytesPerRow,
+    unawaited(
+      _reader.add(
+        QrFrame(
+          Uint8List.fromList(y.bytes), // the camera reuses its buffer
+          img.width,
+          img.height,
+          y.bytesPerRow,
+        ),
+      ),
     );
-    Isolate.run(() => decodeQrFrame(frame))
-        .then((code) {
-          if (code != null && mounted) widget.onCode(code);
-        })
-        .catchError((Object e) {
-          debugPrint('QrCameraView: decode failed: $e');
-        })
-        .whenComplete(() => _busy = false);
   }
 
   void _stop() {

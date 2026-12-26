@@ -1,0 +1,106 @@
+part of '../chat_service.dart';
+
+/// Joining, inviting to and leaving rooms.
+mixin _Rooms on _ChatServiceCore {
+  /// Makes sure the public #mesh room exists and has its key (Argon2 runs once,
+  /// then the key is cached in secure storage).
+  Future<void> ensureMeshRoom() async {
+    const name = MeshCrypto.meshRoomName;
+    if (!keys.hasRoom(name)) {
+      final missing = await keys.loadRooms([name]);
+      if (missing.isNotEmpty) {
+        await keys.addRoom(name, await MeshCrypto.roomKey(name, ''));
+      }
+    }
+    store.ensureRoom(
+      ChatService.meshRoomId,
+      name,
+      MeshCrypto.roomTag(keys.room(name)!),
+    );
+  }
+
+  /// Joins (or creates — same thing) a room. Returns (conversationId, null) or
+  /// (null, user-facing error). Deriving the key takes about a second.
+  Future<(String?, String?)> joinRoom(String nameInput, String password) async {
+    final name = MeshCrypto.normalizeRoomName(nameInput);
+    if (name == null) {
+      return (null, 'Use 1–24 letters, numbers, - or _ (like #crew)');
+    }
+    if (name == MeshCrypto.meshRoomName && password.isNotEmpty) {
+      return (null, '#mesh is the public room and has no password');
+    }
+    final key = await MeshCrypto.roomKey(name, password);
+    return (await _joinWithKey(name, key, password.isNotEmpty), null);
+  }
+
+  /// Joins the room in a scanned invite QR code (PROTOCOL.md §5.12, fix 1).
+  /// Returns the conversation id. #mesh just opens.
+  Future<String> joinInvite(RoomInvite invite) async {
+    if (invite.name == MeshCrypto.meshRoomName) return ChatService.meshRoomId;
+    return _joinWithKey(invite.name, invite.key, invite.protectedRoom);
+  }
+
+  /// An invite QR code for a room you're in, or null (#mesh, or no key).
+  RoomInvite? inviteFor(String conversationId) {
+    final c = store.conversation(conversationId);
+    if (c == null ||
+        c.kind != ConversationKind.room ||
+        c.id == ChatService.meshRoomId) {
+      return null;
+    }
+    final key = keys.room(c.title);
+    if (key == null) return null;
+    return RoomInvite(name: c.title, key: key, protectedRoom: c.protectedRoom);
+  }
+
+  Future<String> _joinWithKey(
+    String name,
+    Uint8List key,
+    bool protected,
+  ) async {
+    await keys.addRoom(name, key);
+    final id = ChatService.roomId(name);
+    final existing = store.conversation(id);
+    if (existing != null && existing.roomTag != MeshCrypto.roomTag(key)) {
+      // Same name, different password: a different room. Start it fresh.
+      store.removeConversation(id);
+    }
+    store.ensureRoom(
+      id,
+      name,
+      MeshCrypto.roomTag(key),
+      joined: true,
+      protectedRoom: protected,
+    );
+    return id;
+  }
+
+  /// Leaves a room: forgets its key and deletes its history. #mesh can't be left.
+  /// While your SOS or live location runs there, leaving would also stop
+  /// "I'm safe" from reaching the group: returns why you can't, or null.
+  String? cantLeave(String conversationId) {
+    final messages =
+        store.conversation(conversationId)?.messages ?? const <ChatMessage>[];
+    for (final m in messages) {
+      if (!m.outgoing || m.location == null) continue;
+      final why = cantDelete(m);
+      if (why != null) return why;
+      if (m.location!.safeOwed) {
+        return 'Your "I\'m safe" still has to go out to this group';
+      }
+    }
+    return null;
+  }
+
+  Future<void> leaveRoom(String conversationId) async {
+    if (cantLeave(conversationId) != null) return;
+    final c = store.conversation(conversationId);
+    if (c == null ||
+        c.kind != ConversationKind.room ||
+        c.id == ChatService.meshRoomId) {
+      return;
+    }
+    await keys.removeRoom(c.title);
+    store.removeConversation(conversationId);
+  }
+}

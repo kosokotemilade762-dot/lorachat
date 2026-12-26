@@ -18,6 +18,9 @@ import 'link/ble_node_link.dart';
 import 'link/board_memory.dart';
 import 'link/ble_transport.dart';
 import 'link/node_link.dart';
+import 'link/phone_mesh_link.dart';
+import 'link/phone_offer.dart';
+import 'link/phone_transport.dart';
 import 'link/switchable_node_link.dart';
 import 'location/location_service.dart';
 import 'location/position_source.dart';
@@ -47,6 +50,7 @@ class AppServices {
     required this.location,
     required this.tiles,
     required this.profiles,
+    required this.phoneOffer,
   });
   final NodeLink link;
   final ChatStore store;
@@ -57,8 +61,10 @@ class AppServices {
   final LocationService location;
   final TileStore tiles;
   final ProfileService profiles;
+  final PhoneOffer phoneOffer;
 
   void dispose() {
+    phoneOffer.dispose();
     profiles.dispose();
     location.dispose();
     notifier.dispose();
@@ -113,10 +119,18 @@ Future<AppServices> createServices({
   final world = link == null ? await DemoWorld.create() : null;
   // The real board over Bluetooth, with the demo board one switch away
   // (Board tab). The web preview has no Bluetooth: demo only (DECISIONS #63).
+  final bluetooth = BleTransport();
   final nodeLink =
       link ??
       SwitchableNodeLink(
-        real: BleNodeLink(transport: BleTransport()),
+        real: BleNodeLink(transport: bluetooth),
+        phones: kIsWeb
+            ? null
+            : PhoneMeshLink(
+                bluetooth: bluetooth,
+                transport: PhoneTransport(),
+                userId: identity.userId,
+              ),
         demo: FakeNodeLink(world: world!, demoLocations: true),
         useDemo: data.settings[AppSettings.demoModeKey] == 'true',
         demoOnly: kIsWeb,
@@ -195,6 +209,11 @@ Future<AppServices> createServices({
   unawaited(notifier.start());
   unawaited(tileStore.init());
   settings.blocksBoardSwitch = () => location.blocksBoardSwitch;
+  final offer = PhoneOffer(nodeLink);
+  // Nothing may come between you and an SOS that's running.
+  void ask() => notifier.offerPhones(offer.asking && !location.sosRunning);
+  offer.addListener(ask);
+  location.addListener(ask);
 
   return AppServices(
     link: nodeLink,
@@ -206,6 +225,7 @@ Future<AppServices> createServices({
     location: location,
     tiles: tileStore,
     profiles: profiles,
+    phoneOffer: offer,
   );
 }
 
@@ -220,6 +240,7 @@ Widget buildApp(AppServices s) => MultiProvider(
     ChangeNotifierProvider<LocationService>.value(value: s.location),
     Provider<TileStore>.value(value: s.tiles),
     ChangeNotifierProvider<ProfileService>.value(value: s.profiles),
+    ChangeNotifierProvider<PhoneOffer>.value(value: s.phoneOffer),
   ],
   child: const LoRaChatApp(),
 );

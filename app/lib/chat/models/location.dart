@@ -112,6 +112,10 @@ class SharedLocation {
   /// When the last update arrived (or was sent).
   DateTime updatedAt;
 
+  /// When its sender sent it, by their clock; null after a restart. Only for
+  /// telling a late, older update from a new one.
+  DateTime? sentAt;
+
   /// SOS only: the sender's optional note.
   String note;
 

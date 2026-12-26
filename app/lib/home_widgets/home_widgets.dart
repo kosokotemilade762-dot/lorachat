@@ -101,7 +101,7 @@ class HomeWidgets {
     final unread = store.activeConversations
         .where((c) => c.unread > 0 && !c.isMuted(now))
         .toList();
-    final connected = link.state == LinkState.connected;
+    final connected = link.state == LinkState.connected && !link.isPhones;
     final battery = batteryPercent(link.batteryMv);
     final near = store.peers
         .where((p) => !p.blocked && now.difference(p.lastSeen) < _nearby)

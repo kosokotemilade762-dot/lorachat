@@ -60,6 +60,8 @@ dependencies:
   # Image enhancer (DECISIONS #87): pure-Dart image codecs + on-device TFLite.
   image: ^4.13.0
   tflite_flutter: ^0.12.1
+  # Bluetooth mode needs a phone that is found as well as finds (DECISIONS #104).
+  universal_ble: ^3.5.1
 
 dev_dependencies:
   flutter_test:

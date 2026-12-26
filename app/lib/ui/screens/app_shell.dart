@@ -21,6 +21,7 @@ import '../../theme/app_motion.dart';
 import '../routes.dart';
 import '../widgets/app_tab_bar.dart';
 import '../widgets/celebration_overlay.dart';
+import '../widgets/phone_offer_card.dart';
 import '../widgets/sos_alert.dart';
 import '../widgets/sos_banner.dart';
 import '../widgets/status_bar.dart';
@@ -237,8 +238,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _celebration = null;
   }
 
+  bool _wasPhones = false;
+
   void _onLinkChanged() {
     final s = _link!.state;
+    final phones = _link!.isPhones;
+    if (_wasPhones && !phones && s == LinkState.connected) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Board connected. Back on LoRa.')),
+      );
+    }
+    // Between the two the link is idle for a moment.
+    if (phones || s != LinkState.idle) _wasPhones = phones;
     if (s == _lastLinkState) return;
     if (s == LinkState.connected) AppHaptics.connected();
     if (s == LinkState.connected && _openMeshOnConnect) {
@@ -298,6 +309,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         child: Column(
           children: [
             const StatusBar(),
+            const PhoneOfferCard(),
             const SosBanner(),
             Expanded(
               child: PageTransitionSwitcher(

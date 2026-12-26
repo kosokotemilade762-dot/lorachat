@@ -21,6 +21,7 @@ class MessageAlert {
     this.urgent = false,
     this.sosMsgId,
     this.refresh = false,
+    this.canReply = true,
   });
 
   /// One notification per conversation: a newer message replaces the older one.
@@ -41,6 +42,9 @@ class MessageAlert {
 
   /// An SOS alert that's already showing, sent again to keep it going.
   final bool refresh;
+
+  /// False for something from the app itself, not from a person.
+  final bool canReply;
 }
 
 /// Turns incoming messages and reactions into local notifications, and
@@ -119,6 +123,7 @@ class MessageNotifier with WidgetsBindingObserver {
     if (_foreground && open != null) store.markRead(open, _now());
     // Open: the full-screen alert takes over. Closed: the notification does.
     _syncSos();
+    _syncOffer();
   }
 
   /// Called by the UI once it can navigate (the app may have been launched
@@ -199,6 +204,39 @@ class MessageNotifier with WidgetsBindingObserver {
           '$who ${Reactions.verbs[r]} "${_short(m.preview)}" ${Reactions.emoji[r]}',
       loud: !_foreground,
     );
+  }
+
+  // -------------------------------------------------------- Bluetooth mode
+
+  bool _offering = false;
+  bool _offerShown = false;
+  static final _offerId = notificationId('app:bluetooth-mode');
+
+  /// The board has been gone for a while: with the app open a card asks, and
+  /// with the phone locked this does. Tapping it opens the app and its card.
+  void offerPhones(bool asking) {
+    _offering = asking;
+    _syncOffer();
+  }
+
+  void _syncOffer() {
+    final show = _offering && enabled && !_foreground;
+    if (show == _offerShown) return;
+    _offerShown = show;
+    if (!show) {
+      sink.cancel(_offerId);
+    } else {
+      sink.show(
+        MessageAlert(
+          id: _offerId,
+          conversationId: '',
+          title: "Your board isn't connected",
+          body: 'Tap to switch to Bluetooth mode and message nearby phones.',
+          loud: true,
+          canReply: false,
+        ),
+      );
+    }
   }
 
   // ------------------------------------------------------------------ SOS

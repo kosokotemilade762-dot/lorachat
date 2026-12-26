@@ -1,8 +1,10 @@
 // DECISIONS #82: the pure-Dart QR reader that replaced mobile_scanner/ML Kit.
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/crypto/verify_code.dart';
 import 'package:lorachat/scan/qr_decoder.dart';
 import 'package:zxing2/qrcode.dart';
 
@@ -55,6 +57,33 @@ void main() {
     const code = 'lorachat:verify1:q83vEjRWeJq8EjRWeJq83vEjRWeJq8EjRWeJq83vE';
     final (img, w, h, s) = render(code, scale: 3);
     expect(decodeQr(img, w, h, rowStride: s), code);
+  });
+
+  test('a frame is read in the background when the screen holds things that '
+      "can't be sent to an isolate", () async {
+    final code = VerifyCode.encode(
+      Uint8List.fromList(List.generate(32, (i) => i * 7 % 256)),
+      profileCode: Uint8List(8),
+    );
+    final (img, w, h, s) = render(code);
+    final camera = ReceivePort(); // like the camera: tied to this isolate
+    addTearDown(camera.close);
+    final codes = <String>[];
+    final errors = <Object>[];
+    final reader = QrFrameReader(
+      onCode: (c) {
+        codes.add(c);
+        camera.hashCode;
+      },
+      onError: errors.add,
+    );
+    final first = reader.add(QrFrame(img, w, h, s));
+    expect(reader.busy, isTrue);
+    await reader.add(QrFrame(img, w, h, s)); // skipped, one at a time
+    await first;
+    expect(errors, isEmpty);
+    expect(codes, [code]);
+    expect(reader.busy, isFalse);
   });
 
   test('no code, or bad sizes: null, never a throw', () {

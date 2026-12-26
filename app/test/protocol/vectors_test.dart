@@ -7,6 +7,7 @@ import 'package:lorachat/protocol/crc16.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/image_payloads.dart';
 import 'package:lorachat/protocol/payloads.dart';
+import 'package:lorachat/protocol/phone_message.dart';
 
 import '../support/vectors.dart';
 
@@ -561,6 +562,41 @@ void main() {
         };
         expect(() => decode(raw), throwsA(isA<PayloadFormatException>()));
       });
+    }
+  });
+
+  // Phone <-> phone Bluetooth messages (PROTOCOL.md §7).
+  test('phone messages', () {
+    final v = loadVectors().obj('phone');
+    for (final p in v.objs('phone_ids')) {
+      expect(phoneIdOf(p.at('user_id')), p['phone_id']);
+    }
+    final hello = v.obj('hello');
+    expect(hex(PhoneHello(hello.at('user_id')).encode()), hello['hex']);
+    expect(
+      (PhoneMessage.decode(unhex(hello.at('hex')))! as PhoneHello).userId,
+      hello['user_id'],
+    );
+    final frame = v.obj('frame');
+    final whole = unhex(frame.at('hex'));
+    expect(hex(PhoneFrame(unhex(frame.at('frame_hex'))).encode()), hex(whole));
+    expect(
+      hex((PhoneMessage.decode(whole)! as PhoneFrame).raw),
+      frame['frame_hex'],
+    );
+    expect(hex(const PhoneBye().encode()), v.obj('bye')['hex']);
+    expect(PhoneMessage.decode(unhex('03')), isA<PhoneBye>());
+    for (final bad in v.objs('invalid')) {
+      expect(
+        PhoneMessage.decode(unhex(bad.at('hex'))),
+        isNull,
+        reason: bad.at('name'),
+      );
+    }
+    for (final c in v.objs('chunks')) {
+      final chunks = PhoneSplitter().split(whole, c.at('max_chunk'));
+      expect(chunks.map(hex), c['chunks_hex']);
+      expect(chunks.map(PhoneJoiner().add).toList().last, whole);
     }
   });
 }

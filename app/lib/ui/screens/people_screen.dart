@@ -131,7 +131,7 @@ class _PersonTile extends StatelessWidget {
         ? 'New key · verify before trusting'
         : peer.verified
         ? 'Verified · $heard'
-        : 'Board ${hex4(peer.nodeId)} · $heard';
+        : '${boardLabel(peer.nodeId)} · $heard';
 
     return OpenContainer(
       transitionType: reduced

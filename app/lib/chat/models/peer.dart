@@ -70,7 +70,7 @@ class Peer {
   /// What the app calls them everywhere: your name for them, else theirs.
   String get displayName => alias ?? nickname;
 
-  int nodeId;
+  int nodeId; // their board; noBoardId if we only met over Bluetooth
   final Uint8List publicKey;
   DateTime lastSeen;
   int? rssi;
