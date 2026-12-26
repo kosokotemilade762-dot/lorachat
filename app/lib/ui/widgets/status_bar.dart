@@ -63,7 +63,9 @@ class _StatusBarState extends State<StatusBar> {
       LinkState.connected => (
         AppIcons.bluetoothConnected,
         AppColors.accent,
-        'Board ${hex4(link.nodeInfo?.nodeId ?? 0)}',
+        (link.nodeName ?? '').isNotEmpty
+            ? link.nodeName!
+            : 'Board ${hex4(link.nodeInfo?.nodeId ?? 0)}',
       ),
       LinkState.scanning => (
         AppIcons.bluetooth,

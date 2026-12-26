@@ -58,6 +58,8 @@ const char* kindName(mesh::BleKind k) {
     case mesh::BleKind::GetStatus: return "GET_STATUS";
     case mesh::BleKind::SetPower: return "SET_POWER";
     case mesh::BleKind::Status: return "STATUS";
+    case mesh::BleKind::SetName: return "SET_NAME";
+    case mesh::BleKind::NodeName: return "NODE_NAME";
   }
   return "?";
 }
@@ -69,7 +71,8 @@ mesh::BleKind kindFromName(const std::string& n) {
                                mesh::BleKind::NodeInfo, mesh::BleKind::Peer,
                                mesh::BleKind::SetRadio, mesh::BleKind::GetStatus,
                                mesh::BleKind::Status, mesh::BleKind::Stored,
-                               mesh::BleKind::SetPower};
+                               mesh::BleKind::SetPower, mesh::BleKind::SetName,
+                               mesh::BleKind::NodeName};
   for (auto k : all) {
     if (n == kindName(k)) return k;
   }
@@ -205,6 +208,10 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
         built.txCount = m["tx_count"];
         built.airS = m["air_s"];
       }
+    } else if (kind == "SET_NAME" || kind == "NODE_NAME") {
+      const std::string name = m["name"];
+      CHECK(std::string(msg.name) == name);
+      std::strncpy(built.name, name.c_str(), sizeof(built.name) - 1);
     } else if (kind == "NODE_INFO") {
       CHECK(msg.nodeId == m["node_id"].get<int>());
       CHECK(msg.protoVer == m["proto_ver"].get<int>());

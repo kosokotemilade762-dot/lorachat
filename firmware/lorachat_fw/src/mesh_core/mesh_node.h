@@ -47,6 +47,8 @@ class MeshObserver {
   virtual void onHeard(const Frame&, int8_t /*rssi*/, uint32_t /*nowMs*/) {}
   // A frame was handed to the radio. relay = forwarded for someone else.
   virtual void onTransmit(const Frame&, bool /*relay*/, uint32_t /*nowMs*/) {}
+  // The board got another name ("" = none): save and advertise it.
+  virtual void onNameChanged(const char* /*name*/) {}
 };
 
 struct MeshConfig {
@@ -169,6 +171,12 @@ class MeshNode {
   // Battery voltage for NODE_INFO (0 = unknown). A change of 50 mV or more
   // since the phone was last told is pushed to it at once (fix 8).
   void setBatteryMv(uint16_t mv);
+
+  // Board name (PROTOCOL.md §4.1, DECISIONS #115). loadName: the saved one, at
+  // start-up. setName tells the phone and the observer; false = not a valid name.
+  void loadName(const char* name);
+  bool setName(const char* name);
+  const char* name() const { return name_; }
   uint8_t defaultTtl() const { return cfg_.defaultTtl; }
   void setDefaultTtl(uint8_t ttl);
   uint16_t nodeId() const { return cfg_.nodeId; }
@@ -288,6 +296,8 @@ class MeshNode {
   MeshObserver* observer_;
   MeshStats stats_;
   uint16_t batteryMv_ = 0;
+  char name_[kMaxBoardName + 1] = {};
+  void sendNodeName();
   uint16_t batteryToldMv_ = 0;  // last value the phone was sent
 
   DedupeEntry dedupe_[kDedupeCap] = {};

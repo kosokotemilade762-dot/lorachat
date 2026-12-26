@@ -235,7 +235,7 @@ nickname or node announces a different key, the app warns the user.
   on Android ≤ 11. These are requested with clear rationale screens. Phase 6c also asks for
   location (when the Map tab or the share sheet first opens) and uses the internet for map tiles.
 - **Background (Phase 7):** a foreground service keeps the BLE link alive while the app is
-  minimised.
+  minimised (`BoardLinkService.kt`, DECISIONS #117).
 
 ## 9. Libraries and tools
 
@@ -251,7 +251,7 @@ nickname or node announces a different key, the app warns the user.
 | Map (Phase 6c) | `flutter_map` + `latlong2`, OpenFreeMap vector tiles drawn by `flutter_map_vector_tiles` (DECISIONS #96) | BSD/Apache, maintained, works on web. Offline areas saved with `http` + `path_provider` (DECISIONS #96). |
 | GPS (Phase 6c) | `geolocator` | Standard, MIT, supports Swift Package Manager. |
 | Compass (Phase 6c) | Own platform channel `lorachat/heading` | `flutter_compass` is unmaintained and needs CocoaPods (DECISIONS #58). |
-| Background | `flutter_foreground_task` | Android foreground service (Phase 7). |
+| Background | own Android service (was `flutter_foreground_task`) | Keeps the board connected with the screen off (DECISIONS #117). |
 | Firmware BLE | `NimBLE-Arduino` **1.4.x** | Much lighter than the stock BLE stack. Version 1.4.x supports core 2.0.x. |
 | E220 driver | Own thin driver (~150 lines) | The config is fixed, and a tiny driver keeps the radio interface injectable for mesh_core. |
 | C++ tests | `doctest` (single header) + CMake | Simple and fast. |

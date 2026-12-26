@@ -29,7 +29,7 @@ import 'tutorial_screen.dart';
 import 'my_code_screen.dart';
 import 'my_profile_screen.dart';
 
-const appVersion = '0.6.0';
+const appVersion = '0.7.0';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -213,6 +213,21 @@ class SettingsScreen extends StatelessWidget {
               }
             : null,
       ),
+      if (settings.keeper != null)
+        SwitchListTile(
+          secondary: Icon(AppIcons.bluetoothConnected, size: AppSizes.icon),
+          title: Text('Stay connected in the background', style: text.bodyLarge),
+          subtitle: Text(
+            'Messages and SOS arrive with the screen off. Android shows a '
+            'small notification meanwhile, and it uses some battery.',
+            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          ),
+          value: settings.keepConnected,
+          onChanged: (v) {
+            settings.keepConnected = v;
+            AppHaptics.selection();
+          },
+        ),
       const _SosPermissionTile(),
     ];
   }

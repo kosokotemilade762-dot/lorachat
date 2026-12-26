@@ -4,6 +4,8 @@
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 
+#include <string>
+
 #include "src/mesh_core/mesh_node.h"
 #include "src/mesh_core/phone_gate.h"
 #include "src/mesh_core/phone_outbox.h"
@@ -16,8 +18,13 @@ class BlePhone : public mesh::PhoneLink,
   static constexpr const char* kRxUuid = "4c6f5261-0002-4699-ab10-94e7f7cc31b1";
   static constexpr const char* kTxUuid = "4c6f5261-0003-4699-ab10-94e7f7cc31b1";
 
-  // Starts the GATT server and advertising as "LoRaChat-XXXX".
-  void begin(uint16_t nodeId);
+  // Starts the GATT server and advertising as `boardName`, or as
+  // "LoRaChat-XXXX" if that is empty.
+  void begin(uint16_t nodeId, const char* boardName);
+  // The board got another name ("" = none).
+  void setBoardName(const char* boardName);
+  // What phones see while scanning.
+  const char* advertisedName() const { return advertised_.c_str(); }
 
   enum class Event { None, Connected, Disconnected };
   // Connected = a paired phone is in; one that isn't let in is never reported.
@@ -77,6 +84,8 @@ class BlePhone : public mesh::PhoneLink,
   void rememberBonds();
   void restoreBonds();
 
+  std::string idName_;      // LoRaChat-XXXX
+  std::string advertised_;
   NimBLEServer* server_ = nullptr;
   NimBLECharacteristic* tx_ = nullptr;
 

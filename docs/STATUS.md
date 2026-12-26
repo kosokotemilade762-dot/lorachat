@@ -9,8 +9,8 @@ board tests). Start new work from `main`, and audit `main`. The branch names bel
 something was built. Not merged, on purpose:
 
 - `phase-4`, `phase-7`, `phase-r1-rak3172-driver`, `phase4-ble-bridge`: older versions of what `main`
-  has; they conflict with it and use the same BLE ids for other things. Only there: board names,
-  iPhone reconnect in the background, and feedback to a Google Sheet (breaks the offline rule).
+  has; they conflict with it and use the same BLE ids for other things. Everything worth keeping was
+  rebuilt on `main` (#115-#117). Only there: feedback to a Google Sheet (breaks the offline rule).
 - `ios-widget-test` (an experiment) and `review/*` (copies made for a review).
 
 The newest feature work is the **big update**, waiting for the owner's phone test
@@ -32,6 +32,10 @@ firmware **and** a new app on every phone: older versions don't show the new SOS
 **Audit fixes** (second audit, 2026-12-26, run on the old `main`): built 2026-12-26 on branch
 `audit-fixes`, which joins `security-fixes` with `feature/big-update` (Bluetooth slice 4 and the QR fix
 included). DECISIONS #112-#114. Test it with `docs/PHASE_SECURITY.md`, tests 1 to 19.
+
+**From the old branches** (board names, iPhone reconnect in the background, Android stays connected
+with the screen off): built 2026-12-26, waiting for the owner's test (`docs/PHASE_OLD_BRANCHES.md`).
+DECISIONS #115-#117. Board names need firmware 0.7.0.
 
 ## History
 
@@ -72,7 +76,7 @@ Order (DECISIONS #9, plus Phases 6b and 6c added by the owner):
 2. Phase 3 (software done; the 3-board relay test in `docs/PHASE3.md` is still worth running).
 3. Phase 6c and Phase 4 (built; owner's test pending).
 4. Phase 7, partly built: auto-reconnect and frames kept while the phone is away are in.
-   Still to do: foreground service. (The passkey became pairing, #108.)
+   The foreground service is in (#117). (The passkey became pairing, #108.)
 
 Still pending:
 - The owner says the boards work (2026-12-06); detailed Phase 0/3 results not reported yet.

@@ -15,11 +15,13 @@ class BoardMemory {
   final BleNodeLink link;
   final ChatRepository repo;
   String _saved;
+  String? _savedName;
 
   /// Starts reconnecting to the saved board (if any), then keeps the saved
   /// board up to date.
   void start(Map<String, String> settings, {bool resume = true}) {
     final id = settings[idKey] ?? '';
+    _savedName = settings[nameKey];
     if (resume && id.isNotEmpty) {
       link.resume(
         DiscoveredBoard(
@@ -59,10 +61,11 @@ class BoardMemory {
     try {
       while (true) {
         final b = _wanted;
-        if (b != null && b.id != _saved) {
+        if (b != null && (b.id != _saved || b.name != _savedName)) {
           await repo.setSetting(nameKey, b.name);
           await repo.setSetting(idKey, b.id);
           _saved = b.id;
+          _savedName = b.name;
         } else if (_forget && _saved.isNotEmpty) {
           await repo.setSetting(idKey, '');
           _saved = '';

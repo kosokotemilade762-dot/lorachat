@@ -78,6 +78,18 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
 
+    // Name it: the Board tab and the status bar show it.
+    await tester.tap(find.text('Name this board'));
+    await settle(tester);
+    expect(find.text("Zoë's board"), findsOneWidget, reason: 'suggested');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(link.nodeName, "Zoë's board");
+    expect(find.text("Zoë's board"), findsNWidgets(2));
+    expect(find.text('Rename'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5)); // the message goes away
+    await settle(tester);
+
     // Radio test: ping, and every demo board in range answers.
     // It's folded under "Advanced" (fix 1), below the air-rate card.
     expect(find.textContaining('Radio test'), findsNothing);

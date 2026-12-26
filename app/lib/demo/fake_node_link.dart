@@ -95,13 +95,15 @@ class FakeNodeLink extends NodeLink {
     );
   }
 
+  String _name = '';
+
   int _txCount = 0;
   int _txAirMs = 0;
 
   @override
   bool get isDemo => true;
 
-  int get _nodeId => int.parse(board!.name.split('-').last, radix: 16);
+  int get _nodeId => int.parse(board!.id.split('-').last, radix: 16);
 
   @override
   Future<void> startScan() async {
@@ -141,6 +143,7 @@ class FakeNodeLink extends NodeLink {
         setDiscovered(const []);
         setState(LinkState.connected);
         _sendInfo();
+        _toPhone(BleNodeName(_name));
         _startWorld();
       }),
     );
@@ -290,6 +293,10 @@ class FakeNodeLink extends NodeLink {
     switch (msg) {
       case BleGetInfo():
         _sendInfo();
+        _toPhone(BleNodeName(_name));
+      case BleSetName(:final name):
+        _name = name;
+        _toPhone(BleNodeName(_name));
       case BleGetPeers():
         _sendPeers();
       case final BleSetTtl s:

@@ -28,6 +28,7 @@ class FakeTransport implements BleTransport {
   final writes = <BleMessage>[];
   bool failConnect = false;
   int connects = 0;
+  Duration? lastTimeout;
   bool hang = false;
   bool stuckWrites = false;
   Completer<void>? slowWrites;
@@ -48,8 +49,9 @@ class FakeTransport implements BleTransport {
   @override
   Stream<BleDevice> scan() => scanCtrl.stream;
   @override
-  Stream<BleConnState> connect(String id, {required Duration timeout}) {
+  Stream<BleConnState> connect(String id, {required Duration? timeout}) {
     connects++;
+    lastTimeout = timeout;
     conn = StreamController<BleConnState>(
       onListen: () {
         conn!.add(BleConnState.connecting);
@@ -390,6 +392,72 @@ void main() {
         expect(done, isFalse);
         fake.elapse(const Duration(seconds: 2));
         expect(done, isTrue);
+      });
+    });
+  });
+
+  group('waiting for the board (iPhone, DECISIONS #116)', () {
+    void waiting() {
+      t = FakeTransport();
+      link = BleNodeLink(transport: t, waitForBoard: true);
+    }
+
+    test('one open request, however long it takes', () {
+      fakeAsync((fake) {
+        waiting();
+        scanAndConnect(fake);
+        expect(link.state, LinkState.connected);
+        expect(t.lastTimeout, isNotNull, reason: 'the first one can fail');
+        t.hang = true; // out of range
+        final before = t.connects;
+        t.drop();
+        fake.elapse(const Duration(seconds: 30));
+        expect(t.connects, before + 1);
+        expect(t.lastTimeout, isNull);
+        expect(link.state, LinkState.reconnecting);
+        expect(link.boardNotFound, isFalse);
+        fake.elapse(const Duration(hours: 3));
+        expect(t.connects, before + 1, reason: 'still the same one');
+        expect(link.boardNotFound, isTrue);
+        link.onAppResumed(); // must not close it
+        expect(t.connects, before + 1);
+
+        t.conn!.add(BleConnState.connected); // back in range
+        fake.elapse(const Duration(seconds: 1));
+        expect(link.state, LinkState.connected);
+        expect(link.identified, isTrue);
+        expect(link.boardNotFound, isFalse);
+      });
+    });
+
+    test('a request that fails is made again', () {
+      fakeAsync((fake) {
+        waiting();
+        scanAndConnect(fake);
+        t.failConnect = true;
+        t.drop();
+        fake.elapse(const Duration(seconds: 10));
+        expect(link.reconnectFailures, greaterThan(1));
+        t.failConnect = false;
+        fake.elapse(const Duration(seconds: 31));
+        expect(link.state, LinkState.connected);
+      });
+    });
+
+    test('Disconnect closes it', () {
+      fakeAsync((fake) {
+        waiting();
+        scanAndConnect(fake);
+        t.hang = true;
+        t.drop();
+        fake.elapse(const Duration(seconds: 5));
+        link.disconnect();
+        fake.flushMicrotasks();
+        expect(t.conn!.isClosed, isTrue);
+        final n = t.connects;
+        fake.elapse(const Duration(minutes: 5));
+        expect(t.connects, n);
+        expect(link.state, LinkState.idle);
       });
     });
   });

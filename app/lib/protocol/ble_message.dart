@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'crc16.dart';
@@ -73,6 +74,34 @@ abstract final class TxStatus {
   static const int rateLimited = 4;
 }
 
+/// Longest board name, in bytes of UTF-8 (PROTOCOL.md §4.1).
+const int maxBoardName = 20;
+
+bool _nameOk(List<int> b) => b.every((c) => c >= 0x20 && c != 0x7F);
+
+Uint8List _nameBytes(String name) {
+  final b = utf8.encode(name);
+  if (b.length > maxBoardName || !_nameOk(b)) {
+    throw ArgumentError.value(name, 'name', 'not a board name');
+  }
+  return b;
+}
+
+/// [name] as a board can keep it: no line breaks and such, and cut between
+/// two characters if it is too long.
+String fitBoardName(String name) {
+  final out = StringBuffer();
+  var size = 0;
+  for (final r in name.trim().runes) {
+    if (r < 0x20 || r == 0x7F) continue;
+    final c = String.fromCharCode(r);
+    size += utf8.encode(c).length;
+    if (size > maxBoardName) break;
+    out.write(c);
+  }
+  return out.toString().trim();
+}
+
 sealed class BleMessage {
   const BleMessage();
 
@@ -124,6 +153,13 @@ sealed class BleMessage {
         final dbm = b[0].toSigned(8);
         field(dbm >= minTxPowerDbm && dbm <= maxTxPowerDbm);
         return BleSetPower(dbm);
+      case BleSetName.kindId || BleNodeName.kindId:
+        len(n <= maxBoardName);
+        field(_nameOk(b));
+        final name = utf8.decode(b, allowMalformed: true);
+        return buf[0] == BleSetName.kindId
+            ? BleSetName(name)
+            : BleNodeName(name);
       case BleStatus.kindId:
         len(n == 7 || n == 16);
         final stats = n == 16;
@@ -189,6 +225,17 @@ sealed class BleMessage {
 }
 
 // ---------------------------------------------------------------- phone -> node
+
+/// Names the board; empty takes the name away (DECISIONS #115).
+class BleSetName extends BleMessage {
+  const BleSetName(this.name);
+  static const int kindId = 0x08;
+  final String name;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) => out.add(_nameBytes(name));
+}
 
 class BleSend extends BleMessage {
   const BleSend({
@@ -296,6 +343,17 @@ class BleGetStatus extends BleMessage {
 }
 
 // ---------------------------------------------------------------- node -> phone
+
+/// The board's name, or empty if it has none.
+class BleNodeName extends BleMessage {
+  const BleNodeName(this.name);
+  static const int kindId = 0x87;
+  final String name;
+  @override
+  int get kind => kindId;
+  @override
+  void _encodeBody(BytesBuilder out) => out.add(_nameBytes(name));
+}
 
 /// How busy the board is and how fast its radio is (PROTOCOL.md §4.2).
 class BleStatus extends BleMessage {

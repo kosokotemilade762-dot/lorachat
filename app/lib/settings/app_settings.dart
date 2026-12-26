@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
+import '../link/background_keeper.dart';
 import '../link/switchable_node_link.dart';
 import '../notify/message_notifier.dart';
 import '../notify/screen_privacy.dart';
@@ -67,6 +68,19 @@ class AppSettings extends ChangeNotifier {
   set hideNotificationText(bool v) {
     notifier.hideText = v;
     repo.setSetting(_kHideText, '$v');
+    notifyListeners();
+  }
+
+  static const keepConnectedKey = 'keep_connected';
+
+  /// Set at start-up; null where the phone does this by itself.
+  BackgroundKeeper? keeper;
+
+  /// The board stays connected with the screen off (Android).
+  bool get keepConnected => keeper?.enabled ?? false;
+  set keepConnected(bool v) {
+    keeper?.enabled = v;
+    repo.setSetting(keepConnectedKey, '$v');
     notifyListeners();
   }
 

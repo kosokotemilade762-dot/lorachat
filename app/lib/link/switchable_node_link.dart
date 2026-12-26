@@ -201,6 +201,8 @@ class SwitchableNodeLink extends NodeLink {
   @override
   BleNodeInfo? get nodeInfo => active.nodeInfo;
   @override
+  String? get nodeName => active.nodeName;
+  @override
   bool get identified => active.identified;
   @override
   int? get lastRssi => active.lastRssi;

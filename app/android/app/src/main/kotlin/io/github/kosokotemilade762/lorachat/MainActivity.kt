@@ -60,6 +60,17 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/background")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "show" -> result.success(BoardLinkService.show(applicationContext, call.arguments as String))
+                    "hide" -> {
+                        BoardLinkService.hide(applicationContext)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         widgets = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lorachat/widgets").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -117,6 +128,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         if (isFinishing) HomeWidgets.markClosed(applicationContext)
+        // The Bluetooth link ends with this screen: nothing left to keep going.
+        BoardLinkService.hide(applicationContext)
         super.onDestroy()
     }
 

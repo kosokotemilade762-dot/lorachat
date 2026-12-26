@@ -25,6 +25,10 @@
          until it's acknowledged (DECISIONS #88). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Keeps the board connected with the screen off (DECISIONS #117). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -58,6 +62,12 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Swiping the app away stops it too: the Bluetooth link lives in the app. -->
+        <service
+            android:name=".BoardLinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
+            android:stopWithTask="true" />
         <!-- flutter_local_notifications: handles the notification Reply action. -->
         <receiver
             android:exported="false"

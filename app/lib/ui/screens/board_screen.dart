@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_store.dart';
 import '../../link/ble_node_link.dart';
+import '../../link/board_name.dart';
 import '../../link/node_link.dart';
 import '../../link/phone_mesh_link.dart';
 import '../../link/switchable_node_link.dart';
 import '../../settings/app_settings.dart';
+import '../../protocol/ble_message.dart' show fitBoardName, maxBoardName;
 import '../../theme/app_haptics.dart';
 import '../routes.dart';
 import 'phone_mode_help_screen.dart';
@@ -21,6 +24,7 @@ import '../widgets/clock_tick.dart';
 import '../widgets/tx_power_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/name_dialog.dart';
 import '../widgets/scan_pulse.dart';
 import '../widgets/signal_bars.dart';
 import '../widgets/snap_in.dart';
@@ -94,7 +98,7 @@ class _Reconnecting extends StatelessWidget {
                     ? _Idle.problemText(BleProblem.notPaired)
                     : notFound
                     ? 'Is it switched on and within a few metres? LoRaChat '
-                          'keeps trying every 30 seconds. Messages it hears '
+                          'keeps trying by itself. Messages it hears '
                           'meanwhile wait on the board.'
                     : 'Messages the board hears meanwhile wait on it and '
                           'arrive when you reconnect.',
@@ -395,6 +399,40 @@ class _Scanning extends StatelessWidget {
   }
 }
 
+/// Asks for a name and saves it on the board (DECISIONS #115).
+Future<void> _nameBoard(BuildContext context, NodeLink link) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final now = link.nodeName ?? '';
+  final nickname = context.read<ChatStore>().me.nickname;
+  final typed = await askName(
+    context,
+    title: 'Name your board',
+    hint: "Temi's board",
+    initial: now.isNotEmpty ? now : fitBoardName("$nickname's board"),
+    maxBytes: maxBoardName,
+    allowEmpty: now.isNotEmpty,
+    helper: now.isEmpty
+        ? 'Every phone that looks for boards nearby can see this.'
+        : 'Every phone that looks for boards nearby can see this. Leave it '
+              'empty to remove the name.',
+  );
+  final name = typed == null ? null : fitBoardName(typed);
+  if (name == null || name == now) return;
+  final ok = await setBoardName(link, name);
+  if (ok) AppHaptics.delivered();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        !ok
+            ? "The board didn't answer, so its name may not have changed."
+            : name.isEmpty
+            ? 'Name removed'
+            : 'Your board is now called "$name"',
+      ),
+    ),
+  );
+}
+
 class _Connected extends StatelessWidget {
   const _Connected({required this.link});
   final NodeLink link;
@@ -471,6 +509,14 @@ class _Connected extends StatelessWidget {
           textAlign: TextAlign.center,
           style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
         ),
+        if (link.nodeName case final name?)
+          Center(
+            child: TextButton.icon(
+              icon: Icon(AppIcons.edit, size: AppSizes.iconDense),
+              label: Text(name.isEmpty ? 'Name this board' : 'Rename'),
+              onPressed: () => _nameBoard(context, link),
+            ),
+          ),
         const SizedBox(height: AppSizes.gapLarge),
         Card(
           color: AppColors.surface,

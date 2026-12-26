@@ -21,7 +21,7 @@ app/                       Flutter app
   lib/protocol/            frame / BLE / payload codecs
   lib/link/                NodeLink; BleNodeLink (real board, auto-reconnect), PhoneMeshLink (Bluetooth mode,
                            no board), SwitchableNodeLink (real/demo, and phones next to it), PhoneOffer (when to
-                           ask), BoardMemory
+                           ask), BoardMemory, setBoardName, BackgroundKeeper (Android: BoardLinkService.kt)
   lib/demo/                FakeNodeLink + DemoWorld (demo mode, no hardware)
   lib/chat/                ChatStore (parts in store/), ChatService (parts in service/), models/ (one file
                            per subject). Import chat_store.dart, chat_service.dart, models.dart, not the parts

@@ -376,6 +376,44 @@ TEST_CASE("GET_INFO, SET_TTL and GET_PEERS") {
   CHECK(peers[1].ageS == 2);
 }
 
+TEST_CASE("board name: told to the phone, saved once, kept after a restart") {
+  struct Names : MeshObserver {
+    std::vector<std::string> saved;
+    void onNameChanged(const char* n) override { saved.push_back(n); }
+  } obs;
+  FakeRadio radio;
+  FakePhone phone;
+  ZeroRng rng;
+  MeshNode node(Rig::withId(Rig::plain(), 0x1A2B), radio, rng, &phone, &obs);
+  auto write = [&](const std::string& body) {
+    const Bytes raw(body.begin(), body.end());
+    node.onPhoneMessage(raw.data(), raw.size(), 0);
+  };
+  auto told = [&] { return std::string(phone.of(BleKind::NodeName).back().name); };
+  write("\x02");  // GET_INFO: NODE_INFO first, then the name
+  REQUIRE(phone.got.size() == 2);
+  CHECK(phone.got[0].kind == BleKind::NodeInfo);
+  CHECK(told().empty());
+
+  write("\x08" "Temi's board");
+  CHECK(told() == "Temi's board");
+  write("\x08" "Temi's board");  // the same again: answered, not saved again
+  CHECK(phone.of(BleKind::NodeName).size() == 3);
+  write("\x08" "this name is much too long");
+  write("\x08" "two\nlines");
+  CHECK(phone.of(BleKind::NodeName).size() == 3);
+  CHECK(std::string(node.name()) == "Temi's board");
+  write("\x08");
+  CHECK(told().empty());
+  CHECK(obs.saved == std::vector<std::string>{"Temi's board", ""});
+
+  node.loadName("Kofi");  // as at start-up: nobody is told
+  CHECK(std::string(node.name()) == "Kofi");
+  node.loadName("damaged\x01");
+  CHECK(std::string(node.name()) == "Kofi");
+  CHECK(obs.saved.size() == 2);
+}
+
 TEST_CASE("a newer announce replaces the cached one for that node") {
   Rig r;
   Bytes ann(35, 0x01);

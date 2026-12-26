@@ -81,7 +81,7 @@ class _ReactiveBle implements BleTransport {
       .map((d) => BleDevice(d.id, d.name, d.rssi));
 
   @override
-  Stream<BleConnState> connect(String id, {required Duration timeout}) => _ble
+  Stream<BleConnState> connect(String id, {required Duration? timeout}) => _ble
       .connectToDevice(
         id: id,
         servicesWithCharacteristicsToDiscover: {

@@ -10,6 +10,7 @@ namespace mesh {
 
 constexpr size_t kMaxBleMsg = 244;  // MTU 247 - 3
 constexpr size_t kMaxFwVersion = 16;
+constexpr size_t kMaxBoardName = 20;  // bytes of UTF-8
 
 enum class BleKind : uint8_t {
   // phone -> node
@@ -20,6 +21,7 @@ enum class BleKind : uint8_t {
   SetRadio = 0x05,   // air rate code (PROTOCOL.md §6.1)
   GetStatus = 0x06,
   SetPower = 0x07,   // TX power in dBm (fix 8)
+  SetName = 0x08,    // board name (DECISIONS #115)
   // node -> phone
   Recv = 0x81,
   TxDone = 0x82,
@@ -27,6 +29,7 @@ enum class BleKind : uint8_t {
   Peer = 0x84,
   Status = 0x85,     // queue + radio state, for backpressure and airtime estimates
   Stored = 0x86,     // a frame from the board inbox, heard ageS seconds ago (fix 3)
+  NodeName = 0x87,
 };
 
 // SET_POWER range (dBm), PROTOCOL.md §4.1.
@@ -74,10 +77,14 @@ struct BleMsg {
   uint32_t airS = 0;         // Status: seconds on air since power-on
   uint16_t batteryMv = 0;    // NodeInfo (0 = unknown)
   char fwVersion[kMaxFwVersion + 1] = {};  // NodeInfo, NUL-terminated
+  char name[kMaxBoardName + 1] = {};       // SetName, NodeName, NUL-terminated
   // Send: payload (0-187). Recv/Peer: whole frame bytes (13-200).
   uint8_t data[kMaxFrame] = {};
   uint8_t dataLen = 0;
 };
+
+// A board name: at most kMaxBoardName bytes, no control characters.
+bool boardNameOk(const char* name, size_t n);
 
 BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out);
 

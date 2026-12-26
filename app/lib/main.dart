@@ -14,6 +14,8 @@ import 'crypto/key_ring.dart';
 import 'crypto/mesh_cipher.dart';
 import 'demo/demo_world.dart';
 import 'demo/fake_node_link.dart';
+import 'link/background_keeper.dart';
+import 'link/background_service.dart';
 import 'link/ble_node_link.dart';
 import 'link/board_memory.dart';
 import 'link/ble_transport.dart';
@@ -51,6 +53,7 @@ class AppServices {
     required this.tiles,
     required this.profiles,
     required this.phoneOffer,
+    this.keeper,
   });
   final NodeLink link;
   final ChatStore store;
@@ -63,7 +66,11 @@ class AppServices {
   final ProfileService profiles;
   final PhoneOffer phoneOffer;
 
+  /// Android, with a real board.
+  final BackgroundKeeper? keeper;
+
   void dispose() {
+    keeper?.dispose();
     phoneOffer.dispose();
     profiles.dispose();
     location.dispose();
@@ -86,6 +93,7 @@ Future<AppServices> createServices({
   PositionSource? positions,
   HeadingSource? headings,
   TileStore? tiles,
+  BackgroundService? background,
 }) async {
   final secretStore =
       secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
@@ -123,7 +131,11 @@ Future<AppServices> createServices({
   final nodeLink =
       link ??
       SwitchableNodeLink(
-        real: BleNodeLink(transport: bluetooth),
+        real: BleNodeLink(
+          transport: bluetooth,
+          waitForBoard:
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
+        ),
         phones: kIsWeb
             ? null
             : PhoneMeshLink(
@@ -209,6 +221,20 @@ Future<AppServices> createServices({
   unawaited(notifier.start());
   unawaited(tileStore.init());
   settings.blocksBoardSwitch = () => location.blocksBoardSwitch;
+  // Tests bring their own link, and get this only if they ask.
+  final keepAlive =
+      background ??
+      (link == null && AndroidBackgroundService.supported
+          ? AndroidBackgroundService()
+          : null);
+  final keeper = keepAlive != null && nodeLink is SwitchableNodeLink
+      ? BackgroundKeeper(
+          link: nodeLink.real,
+          service: keepAlive,
+          enabled: data.settings[AppSettings.keepConnectedKey] != 'false',
+        )
+      : null;
+  settings.keeper = keeper;
   final offer = PhoneOffer(nodeLink);
   // Nothing may come between you and an SOS that's running.
   void ask() => notifier.offerPhones(offer.asking && !location.sosRunning);
@@ -226,6 +252,7 @@ Future<AppServices> createServices({
     tiles: tileStore,
     profiles: profiles,
     phoneOffer: offer,
+    keeper: keeper,
   );
 }
 

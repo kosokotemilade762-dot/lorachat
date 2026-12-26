@@ -374,6 +374,46 @@
         }
       },
       {
+        "name": "SET_NAME",
+        "hex": "0854656d69277320626f617264",
+        "msg": {
+          "kind": "SET_NAME",
+          "name": "Temi's board"
+        }
+      },
+      {
+        "name": "SET_NAME 20 bytes with emoji",
+        "hex": "085a6fc3ab20f09f8eb620626f6172642031323334",
+        "msg": {
+          "kind": "SET_NAME",
+          "name": "Zoë 🎶 board 1234"
+        }
+      },
+      {
+        "name": "SET_NAME cleared",
+        "hex": "08",
+        "msg": {
+          "kind": "SET_NAME",
+          "name": ""
+        }
+      },
+      {
+        "name": "NODE_NAME",
+        "hex": "874b6f6669",
+        "msg": {
+          "kind": "NODE_NAME",
+          "name": "Kofi"
+        }
+      },
+      {
+        "name": "NODE_NAME none",
+        "hex": "87",
+        "msg": {
+          "kind": "NODE_NAME",
+          "name": ""
+        }
+      },
+      {
         "name": "STATUS with tx stats (fw 0.6)",
         "hex": "8503000202c8013e0e0001e24000000e8d",
         "msg": {
@@ -479,9 +519,34 @@
         "error": "UNKNOWN_KIND"
       },
       {
-        "name": "kind 0x08",
-        "hex": "08",
+        "name": "kind 0x09",
+        "hex": "09",
         "error": "UNKNOWN_KIND"
+      },
+      {
+        "name": "SET_NAME 21 bytes",
+        "hex": "08616161616161616161616161616161616161616161",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_NAME with a line break",
+        "hex": "08610a62",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "SET_NAME with DEL",
+        "hex": "08617f",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "NODE_NAME 21 bytes",
+        "hex": "87616161616161616161616161616161616161616161",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "NODE_NAME with a zero byte",
+        "hex": "876100",
+        "error": "BAD_FIELD"
       },
       {
         "name": "SET_POWER empty",
@@ -514,8 +579,8 @@
         "error": "BAD_LENGTH"
       },
       {
-        "name": "kind 0x87",
-        "hex": "8700",
+        "name": "kind 0x88",
+        "hex": "8800",
         "error": "UNKNOWN_KIND"
       },
       {

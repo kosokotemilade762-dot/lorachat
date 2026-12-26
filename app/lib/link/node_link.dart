@@ -48,6 +48,11 @@ abstract class NodeLink extends ChangeNotifier {
   DiscoveredBoard? get board => _board;
   BleNodeInfo? get nodeInfo => _info;
 
+  /// The name somebody gave the board ('' if none), or null until it says so.
+  /// Firmware before 0.7 never does.
+  String? get nodeName => _nodeName;
+  String? _nodeName;
+
   /// The board said who it is on this connection; [nodeInfo] may still be
   /// from an earlier one.
   bool get identified => _identified;
@@ -146,6 +151,20 @@ abstract class NodeLink extends ChangeNotifier {
         _info = info;
         _identified = true;
         notifyListeners();
+      case BleNodeName(:final name):
+        _nodeName = name;
+        final b = _board;
+        final id = _info?.nodeId;
+        if (b != null && (name.isNotEmpty || id != null)) {
+          _board = DiscoveredBoard(
+            id: b.id,
+            name: name.isNotEmpty
+                ? name
+                : 'LoRaChat-${id!.toRadixString(16).toUpperCase().padLeft(4, '0')}',
+            rssi: b.rssi,
+          );
+        }
+        notifyListeners();
       case final BleRecv recv:
         _lastRssi = recv.rssi;
         _lastHeardAt = now();
@@ -171,6 +190,7 @@ abstract class NodeLink extends ChangeNotifier {
 
   @protected
   void setBoard(DiscoveredBoard? b) {
+    if (b?.id != _board?.id) _nodeName = null;
     _board = b;
     if (b == null) {
       _info = null;

@@ -135,6 +135,10 @@ class HowItWorksScreen extends StatelessWidget {
         'The app reconnects by itself: when you come back in range, open the '
             'app, or turn Bluetooth back on. If it can\'t find the board, tap '
             'Try now.',
+        'With the screen off: Android keeps the board connected and shows a '
+            'small notification (Settings → Notifications). An iPhone '
+            'reconnects when the board is near again. Neither works after '
+            'you swipe LoRaChat away.',
       ],
     ),
     (
@@ -178,7 +182,7 @@ class HowItWorksScreen extends StatelessWidget {
       AppIcons.advanced,
       'Your board',
       [
-        'Board tab: battery level and connection. Under Advanced: hops, air '
+        'Board tab: battery level, connection and the board\'s name. Under Advanced: hops, air '
             'rate, transmit power, and how much the board has sent.',
         'Lower transmit power saves battery but reaches less far. Every board '
             'must use the same air rate to hear each other.',

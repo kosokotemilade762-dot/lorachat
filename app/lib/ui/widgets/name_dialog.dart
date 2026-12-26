@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/app_colors.dart';
+import 'composer.dart' show Utf8LengthLimitingFormatter;
 
 /// Asks for one short name (a folder, a nickname). Returns null if cancelled.
 Future<String?> askName(
@@ -12,6 +13,8 @@ Future<String?> askName(
   String action = 'Save',
   int maxLength = 24,
   bool allowEmpty = false,
+  int? maxBytes,
+  String? helper,
 }) => showDialog<String>(
   context: context,
   builder: (_) => _NameDialog(
@@ -21,6 +24,8 @@ Future<String?> askName(
     action: action,
     maxLength: maxLength,
     allowEmpty: allowEmpty,
+    maxBytes: maxBytes,
+    helper: helper,
   ),
 );
 
@@ -32,6 +37,8 @@ class _NameDialog extends StatefulWidget {
     required this.action,
     required this.maxLength,
     required this.allowEmpty,
+    this.maxBytes,
+    this.helper,
   });
   final String title;
   final String hint;
@@ -39,6 +46,10 @@ class _NameDialog extends StatefulWidget {
   final String action;
   final int maxLength;
   final bool allowEmpty;
+
+  /// For names that go into a packet: at most this many bytes of UTF-8.
+  final int? maxBytes;
+  final String? helper;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -69,8 +80,15 @@ class _NameDialogState extends State<_NameDialog> {
       textCapitalization: TextCapitalization.words,
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => _done(),
-      inputFormatters: [LengthLimitingTextInputFormatter(widget.maxLength)],
-      decoration: InputDecoration(hintText: widget.hint),
+      inputFormatters: [
+        LengthLimitingTextInputFormatter(widget.maxLength),
+        if (widget.maxBytes case final max?) Utf8LengthLimitingFormatter(max),
+      ],
+      decoration: InputDecoration(
+        hintText: widget.hint,
+        helperText: widget.helper,
+        helperMaxLines: 3,
+      ),
     ),
     actions: [
       TextButton(

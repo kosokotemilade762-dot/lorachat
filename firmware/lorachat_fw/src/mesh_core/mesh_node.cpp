@@ -732,6 +732,29 @@ void MeshNode::sendNodeInfo() {
   toPhone(m);
 }
 
+void MeshNode::loadName(const char* name) {
+  const size_t n = strnlen(name, kMaxBoardName + 1);
+  if (!boardNameOk(name, n)) return;
+  std::memcpy(name_, name, n);
+  name_[n] = '\0';
+}
+
+bool MeshNode::setName(const char* name) {
+  if (!boardNameOk(name, strnlen(name, kMaxBoardName + 1))) return false;
+  const bool changed = std::strcmp(name, name_) != 0;
+  loadName(name);
+  if (changed && observer_ != nullptr) observer_->onNameChanged(name_);
+  sendNodeName();
+  return true;
+}
+
+void MeshNode::sendNodeName() {
+  BleMsg m;
+  m.kind = BleKind::NodeName;
+  std::memcpy(m.name, name_, sizeof(name_));
+  toPhone(m);
+}
+
 void MeshNode::sendPeers(uint32_t nowMs) {
   for (const PeerEntry& p : peers_) {
     if (!p.used) continue;
@@ -823,6 +846,7 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
     }
     case BleKind::GetInfo:
       sendNodeInfo();
+      sendNodeName();
       return;
     case BleKind::GetPeers:
       sendPeers(nowMs);
@@ -839,6 +863,9 @@ void MeshNode::onPhoneMessage(const uint8_t* data, size_t n, uint32_t nowMs) {
       return;
     case BleKind::GetStatus:
       sendStatus();
+      return;
+    case BleKind::SetName:
+      setName(m.name);
       return;
     case BleKind::SetPower:
       // A fixed-power radio (E220) ignores it; STATUS shows the real power.

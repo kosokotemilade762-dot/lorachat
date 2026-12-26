@@ -542,7 +542,8 @@ There is one GATT write (phone → node, `RX` characteristic) or notification (n
 
 ### 4.0 GATT service (Phase 4, DECISIONS #62)
 
-The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case hex).
+The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case hex), or by its
+board name if it has one (`SET_NAME`, §4.1).
 
 | What | UUID | Properties |
 |---|---|---|
@@ -579,12 +580,16 @@ Kinds `0x01–0x7F` go phone → node; kinds `0x81–0xFF` go node → phone.
 | kind | Name | Body |
 |---|---|---|
 | `0x01` | `SEND` | `type` (1), `dst` (2), `ttl` (1), `msg_id` (4), payload (0–187, the rest) |
-| `0x02` | `GET_INFO` | empty → the node replies with `NODE_INFO` |
+| `0x02` | `GET_INFO` | empty → the node replies with `NODE_INFO`, then `NODE_NAME` |
 | `0x03` | `GET_PEERS` | empty → the node replies with one `PEER` per cached announce |
 | `0x04` | `SET_TTL` | `ttl` (1), range 1–7 on the wire; the board keeps at most 4 (§6.4) |
 | `0x05` | `SET_RADIO` | `air_rate` (1): 0 = 2.4, 1 = 4.8, 2 = 9.6, 3 = 19.2 kbps. The node switches its radio, saves the choice, and answers with `STATUS`. |
 | `0x06` | `GET_STATUS` | empty → the node replies with `STATUS` |
 | `0x07` | `SET_POWER` | `tx_power` (1, dBm, 5–22). The node sets its radio's TX power, saves it, and answers with `STATUS` (fix 8, DECISIONS #80). A radio with fixed power (the E220 build: 22 dBm) keeps its power; `STATUS` shows what it really uses. |
+| `0x08` | `SET_NAME` | `name` (0–20 bytes UTF-8, the rest; empty = no name). The node saves it, advertises it, and answers with `NODE_NAME` (DECISIONS #115). |
+
+A board name has no bytes below `0x20` and no `0x7F`. Any phone that is let in (§4.0) can set it. It is
+public: every phone that scans sees it. (Codes `0x05` and `0x85` meant this on the old `phase-4` branch.)
 
 For `SEND`, the node builds the frame with `ver` = 1, `flags` = 0, and `src` = its own ID.
 It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
@@ -599,6 +604,7 @@ It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
 | `0x84` | `PEER` | `rssi` (1, signed dBm), `age_s` (2, seconds since heard, saturates at 65535), announce frame (13–200 bytes) |
 | `0x85` | `STATUS` | `queue_depth` (1), `img_queued` (1), `radio` (1), `air_rate` (1), `max_frame` (1), `airtime_ms` (2), then optionally (fix 8): `tx_power` (1, signed dBm), `tx_count` (4, frames transmitted since power-on), `air_s` (4, seconds on air since power-on) |
 | `0x86` | `STORED` | `rssi` (1, signed dBm), `age_s` (2, seconds since the board heard it, saturates at 65535), frame (13–200 bytes). Same layout as `PEER`. |
+| `0x87` | `NODE_NAME` | `name` (0–20 bytes UTF-8, the rest; empty = no name). Sent after `NODE_INFO` when the phone asks `GET_INFO`, and in answer to `SET_NAME`. |
 
 `TX_DONE.status` values:
 - 0 = `SENT` (transmitted over LoRa; sent once the radio module says it's done, not when it

@@ -104,6 +104,8 @@ void main() {
           'SET_RADIO' => BleSetRadio(m.at('air_rate')),
           'GET_STATUS' => const BleGetStatus(),
           'SET_POWER' => BleSetPower(m.at('tx_power')),
+          'SET_NAME' => BleSetName(m.at('name')),
+          'NODE_NAME' => BleNodeName(m.at('name')),
           'STATUS' => BleStatus(
             queueDepth: m.at('queue_depth'),
             imgQueued: m.at('img_queued'),
@@ -140,6 +142,8 @@ void main() {
             expect(r.airRate, m['air_rate']);
           case final BleSetPower p:
             expect(p.dbm, m['tx_power']);
+          case BleSetName(:final name) || BleNodeName(:final name):
+            expect(name, m['name']);
           case final BleStatus s:
             expect(
               [

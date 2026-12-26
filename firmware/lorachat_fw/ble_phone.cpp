@@ -10,12 +10,13 @@ const char* kPrefsLock = "lock";
 constexpr uint32_t kSaveDelayMs = 300;
 }  // namespace
 
-void BlePhone::begin(uint16_t nodeId) {
+void BlePhone::begin(uint16_t nodeId, const char* boardName) {
   char id[5];
   mesh::formatNodeId(nodeId, id);
-  const std::string name = std::string("LoRaChat-") + id;
+  idName_ = std::string("LoRaChat-") + id;
+  advertised_ = boardName[0] != '\0' ? boardName : idName_;
 
-  NimBLEDevice::init(name);
+  NimBLEDevice::init(advertised_);
   NimBLEDevice::setMTU(247);  // PROTOCOL.md §4: one message = one write/notify
   NimBLEDevice::setPower(ESP_PWR_LVL_P9);
 
@@ -49,13 +50,26 @@ void BlePhone::begin(uint16_t nodeId) {
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   adv->addServiceUUID(kServiceUuid);  // 128-bit UUID in the advertising packet ...
   adv->setScanResponse(true);         // ... and the name in the scan response
-  adv->setName(name);
+  adv->setName(advertised_);
   // Fix 8 (DECISIONS #80): advertise every 160-250 ms instead of the stack's
   // 30-60 ms default. A phone scanning in the foreground still finds the
   // board within about a second, and an idle board uses less power.
   adv->setMinInterval(256);  // x 0.625 ms = 160 ms
   adv->setMaxInterval(400);  // = 250 ms
   adv->start();
+}
+
+void BlePhone::setBoardName(const char* boardName) {
+  advertised_ = boardName[0] != '\0' ? boardName : idName_;
+  NimBLEDevice::setDeviceName(advertised_);
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->setName(advertised_);
+  // With a phone connected it isn't advertising: the new name goes out when
+  // that starts again.
+  if (adv->isAdvertising()) {
+    adv->stop();
+    adv->start();
+  }
 }
 
 void BlePhone::onConnect(NimBLEServer* s, ble_gap_conn_desc* desc) {
