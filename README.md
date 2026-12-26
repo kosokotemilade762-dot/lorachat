@@ -25,6 +25,95 @@ needed.
 - The QR scanner reads codes on the phone with a pure-Dart decoder and the standard camera
   plugin: no Google ML Kit, nothing sent anywhere (DECISIONS #82).
 
+## How it works: system architecture
+
+LoRaChat is two programs. The **phone app** does the thinking: chats, encryption, receipts and
+retries. The **board** does the carrying: it sends locked packets by radio and passes on packets
+for others.
+
+```mermaid
+flowchart LR
+  PA["Phone A<br/>locks the message"] <-->|Bluetooth| BA["Board A"]
+  BA <-->|LoRa radio| R["Relay board<br/>any other board"]
+  R <-->|LoRa radio| BB["Board B"]
+  BB <-->|Bluetooth| PB["Phone B<br/>opens the message"]
+```
+
+Every board runs the same program and relays for the others, so the mesh has no center. A relay is
+only needed when two boards can't hear each other directly.
+
+### What happens when you send a direct message
+
+1. **Phone A** saves the message in its encrypted database and shows it at once.
+2. **Phone A** locks it with a key made from A's private key and B's public key. Phone B can make
+   the same key. Boards never have it.
+3. **Bluetooth** moves the locked packet to board A. The phone chooses the destination and the hop
+   limit. The board adds its own address as the sender, and an error check.
+4. **Board A** waits for a quiet channel and sends the packet by LoRa.
+5. **Other boards** drop copies they have already seen. For a new packet they lower the hop limit
+   (it starts at 3, at most 4), wait a short time and send it on. A board that hears enough other
+   copies first stays silent.
+6. **Board B** gives the packet to phone B. If no phone is connected, it keeps up to 32 packets for
+   up to 1 hour.
+7. **Phone B** opens the message and sends a receipt back. Phone A then shows "delivered". With no
+   receipt, phone A sends the message up to 4 times and then shows "failed". If it hears phone B
+   within an hour, it starts one new round of tries for a failed text by itself.
+
+Phone A needs phone B's public key first. It arrives in B's announce, a small public packet with a
+name and a key.
+
+**Rooms** work the same way, with one key made from the room name and password. Everyone has the
+key of the open room `#mesh`, so treat it as public. Only phones one hop away send a receipt for a
+room message.
+
+### Inside the phone app (Flutter)
+
+```mermaid
+flowchart TD
+  UI["Screens<br/>ui/"] --> CHAT
+  UI --> FEAT["Feature services: location, SOS, profiles, alerts<br/>location/ profile/ notify/"]
+  FEAT --> CHAT["Chat core: ChatStore + ChatService<br/>chat/"]
+  CHAT --> CRYPTO["Encryption<br/>crypto/"]
+  CHAT --> PROTO["Message formats<br/>protocol/"]
+  CHAT --> MEDIA["Thumbnails<br/>media/"]
+  CHAT --> STORE["Encrypted database + secure key storage<br/>storage/"]
+  CRYPTO --> STORE
+  CHAT --> LINK["Board link: real or demo<br/>link/ demo/"]
+  LINK -->|Bluetooth| BOARD["Board"]
+```
+
+The folders are in `app/lib/`. `ChatStore` holds the chats, people and messages. `ChatService`
+builds and reads packets, waits for receipts and retries. The rest of the app doesn't know whether
+the board is real or the demo one.
+
+### Inside the board (ESP32-C3, C++)
+
+```mermaid
+flowchart TD
+  PHONE["Phone"] <-->|Bluetooth| BLE["Phone link<br/>ble_phone"]
+  BLE <--> NODE["Mesh node: copies, relays, send order<br/>mesh_core/mesh_node"]
+  NODE <--> INBOX["Phone inbox: kept while the phone is away<br/>mesh_core/phone_inbox"]
+  NODE --> FMT["Packet formats<br/>mesh_core/frame, ble_msg"]
+  NODE <--> RADIO["Radio driver<br/>radio_rak3172 or radio_e220"]
+  RADIO <-->|LoRa| MESH["Other boards"]
+```
+
+The code is in `firmware/lorachat_fw/`, with `mesh_core` under `src/`. `mesh_core` is plain C++
+with no hardware calls, so the same relay code also runs in the unit tests and the simulator.
+
+### Rules that hold the design together
+
+- **The board never sees message text.** Encryption happens only in the app. A board can read a
+  packet's address, but not a direct message or a private room.
+- **A packet is 200 bytes at most.** LoRa is slow and boards share one channel, so a text is limited
+  to 140 bytes.
+- **Both programs share one format.** It is written once in
+  [protocol/PROTOCOL.md](protocol/PROTOCOL.md), and the Dart and C++ code must pass the same test
+  vectors.
+
+Where each folder is: [docs/REPO_MAP.md](docs/REPO_MAP.md). What is built and what still needs a
+phone or board test: [docs/STATUS.md](docs/STATUS.md).
+
 ## Get the builds
 
 Everything builds in GitHub Actions. Open the repo's **Actions** tab, pick the latest green
