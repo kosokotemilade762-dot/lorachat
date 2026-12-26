@@ -1,0 +1,18 @@
+# Glossary
+
+Name files, screens and functions after these terms.
+
+| Term | Meaning | Not |
+|---|---|---|
+| Board | The ESP32-C3 with a LoRa radio that a phone pairs with | The word shown to users. Specs and firmware say "node" |
+| Frame | One LoRa packet, 200 bytes at most | A Bluetooth message |
+| Room | A group chat with a shared password | `#mesh`, the open room everyone is in |
+| DM | An encrypted chat between two people | A room with two members |
+| Announce | A broadcast that tells others who you are and your public key | A chat message |
+| Transmitted | The board put the message on the air | Delivered |
+| Delivered | The recipient's phone confirmed a DM | Read |
+| Room ACK | A nearby phone confirmed that it heard your room message | Everyone in the room got it |
+| Thumbnail | A tiny picture sent over LoRa in a DM | A full photo |
+| Urgent message | A message that keeps alerting until it is opened | An SOS |
+| SOS | A repeated distress call with your position, to everyone or one group | An urgent message |
+| Demo board | A fake board inside the app, for use without hardware | A real board in a test mode |

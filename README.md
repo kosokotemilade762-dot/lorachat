@@ -60,7 +60,7 @@ with `tools/make_android_keystore.sh`.
 1. Install `LoRaChat.ipa` with iloader.
 2. Turn on Developer Mode and trust your Apple ID on the phone.
 
-Full steps are in [CLAUDE.md](CLAUDE.md) under "iOS sideload testing".
+Full steps are in [docs/BUILD.md](docs/BUILD.md) under "iOS sideload testing".
 
 ## First run
 

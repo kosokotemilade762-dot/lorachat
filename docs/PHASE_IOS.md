@@ -8,7 +8,7 @@ Built in CI only: **not tested on a real iPhone yet**. Nothing here has been run
 ## What you need
 
 - The iPhone IPA from this branch: Actions → "iOS app (unsigned)" → `LoRaChat-ipa`, installed
-  with iloader (see CLAUDE.md "iOS sideload testing").
+  with iloader (see docs/BUILD.md "iOS sideload testing").
 - A second phone (Android or iPhone) and two boards of the same kind (RAK3172 or E220; both
   on the same air rate), paired as in PHASE4.md.
 

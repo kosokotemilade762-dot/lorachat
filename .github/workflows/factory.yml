@@ -1,0 +1,43 @@
+name: Workflow checks
+
+# The agent workflow's own checks (docs/factory/FACTORY.md). The app, firmware and
+# simulator tests run in test.yml.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+env:
+  # Same Flutter as the Android workflow (app.yml).
+  FLUTTER_VERSION: "3.47.9"
+
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the size and mutation checks compare with the base branch
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Boundaries, rules file, offline, PR size, mutation check
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+          # For a change that can't be split. Say why in the pull request.
+          ALLOW_LARGE_PR: ${{ contains(github.event.pull_request.labels.*.name, 'large-pr') && '1' || '' }}
+          TEST_CMD: "bash -c 'cd app && flutter pub get >/dev/null && flutter test --no-pub'"
+          # Only the tests TEST_CMD runs: a changed C++ test would fail wrongly.
+          TEST_GLOB: "app/test/**"
+        run: bash tools/factory/factory_check.sh

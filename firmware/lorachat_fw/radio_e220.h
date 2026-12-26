@@ -1,5 +1,5 @@
 // E220-900T22D driver (Arduino-specific; mesh_core only sees the mesh::Radio interface).
-// Pins and config: CLAUDE.md "Hardware facts" / PLAN.md §3. The only setting that
+// Pins and config: docs/HARDWARE.md / PLAN.md §3. The only setting that
 // may change is the air rate (REG0), chosen by the owner from the app or console
 // and saved in flash (DECISIONS #67). Default 2.4 kbps.
 #pragma once

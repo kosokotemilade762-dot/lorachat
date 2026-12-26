@@ -39,7 +39,7 @@ jobs:
           KEYSTORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PW" ]; then
-            echo "::warning::Signing secrets not set — APK is signed with a throwaway debug key and will not install over previous builds. See CLAUDE.md."
+            echo "::warning::Signing secrets not set — APK is signed with a throwaway debug key and will not install over previous builds. See docs/BUILD.md."
             exit 0
           fi
           echo "$KEYSTORE_B64" | base64 -d > android/app/release.jks
