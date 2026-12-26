@@ -554,6 +554,23 @@ void main() {
       expect(h.store.activeSos, hasLength(1));
     });
 
+    attack('a signed "I\'m safe" without a time ends no dated SOS', (
+      fake,
+      h,
+      ada,
+      _,
+    ) {
+      hear(fake, h, ada.announce(fake));
+      final old = InnerPlaintext.sos(
+        sender: ada.id.userId,
+        sentAt: 0,
+        sos: const SosBody(active: false),
+      );
+      hear(fake, h, ada.room(fake, ada.sos(), sign: true));
+      hear(fake, h, ada.room(fake, old, sign: true));
+      expect(h.store.activeSos, hasLength(1));
+    });
+
     test('also after closing the app', () async {
       final repo = MemoryChatRepository();
       late Frame recorded;

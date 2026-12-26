@@ -435,12 +435,17 @@ void main() {
     Frame ackFrom(Harness h, FakeAsync fake, int fromNode, Frame acked) {
       final key = h.keys.room(MeshCrypto.meshRoomName)!;
       late Uint8List mac;
-      MeshCrypto.roomAckMac(key, acked.src, acked.msgId).then((v) => mac = v);
+      MeshCrypto.roomAckMac(
+        key,
+        fromNode,
+        acked.src,
+        acked.msgId,
+      ).then((v) => mac = v);
       fake.flushMicrotasks();
       fake.elapse(const Duration(milliseconds: 1));
       return Frame(
         type: FrameType.roomAck,
-        ttl: 2,
+        ttl: 0,
         src: fromNode,
         dst: broadcastId,
         msgId: 0x0A000000 + fromNode,
@@ -475,6 +480,7 @@ void main() {
           late Uint8List mac;
           MeshCrypto.roomAckMac(
             h.keys.room(MeshCrypto.meshRoomName)!,
+            h.link.nodeInfo!.nodeId,
             f.src,
             f.msgId,
           ).then((v) => mac = v);

@@ -21,15 +21,18 @@ mixin _StoredLocations on _ChatStoreCore {
   /// news, and remembers it. An older one than the last is late, or was
   /// recorded and sent again. Unless the last one came from the future: then
   /// their clock was wrong and may have been put right, so an end counts, and
-  /// so does an update from about now.
+  /// so does an update from about now. An end without a time counts, or their
+  /// alarm would never stop; not if [sure], because those are signed and an old
+  /// one could be sent again.
   bool _isNews(
     String key,
     DateTime? sent,
     DateTime heard, {
     required bool end,
+    required bool sure,
   }) {
     final last = _sentMarks[key];
-    if (sent == null) return last == null;
+    if (sent == null) return last == null || end && !sure;
     final at = sent.millisecondsSinceEpoch ~/ 1000;
     if (at == last) return true;
     if (last != null && at < last) {
@@ -75,7 +78,7 @@ mixin _StoredLocations on _ChatStoreCore {
     final endsThis =
         loc.ended &&
         (began == null || !(m.sentAt?.isBefore(began) ?? false));
-    if (!_isNews(key, m.sentAt, m.at, end: endsThis)) return;
+    if (!_isNews(key, m.sentAt, m.at, end: endsThis, sure: sure)) return;
     if (loc.kind == LocationKind.sos &&
         running != null &&
         !running.location!.ended) {
