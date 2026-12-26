@@ -35,9 +35,15 @@ part 'service/rooms.dart';
 enum VerifyOutcome {
   verified,
 
+  /// You had already verified this person; the scan only refreshes their code.
+  alreadyContact,
+
   /// We haven't heard this person yet: the key is saved and they become
   /// verified as soon as their ANNOUNCE arrives (DECISIONS #88).
   savedForLater,
+
+  /// Scanned before, and still not heard.
+  alreadySaved,
   mismatch,
   yourOwn,
   notACode,
@@ -1102,15 +1108,17 @@ abstract class _ChatServiceCore {
     }
     final peer = store.peer(uid);
     if (peer == null) {
+      final again = store.isPreVerified(uid);
       store.addPreVerified(pub);
       if (profile != null) store.addPreCode(uid, base64Url.encode(profile));
-      return VerifyOutcome.savedForLater;
+      return again ? VerifyOutcome.alreadySaved : VerifyOutcome.savedForLater;
     }
     if (!ChatService._equal(peer.publicKey, pub)) return VerifyOutcome.mismatch;
+    final already = peer.verified;
     if (profile != null) peer.profileCode = base64Url.encode(profile);
     store.setVerified(uid, true);
     onPeerHeard?.call(peer); // asks for their profile
-    return VerifyOutcome.verified;
+    return already ? VerifyOutcome.alreadyContact : VerifyOutcome.verified;
   }
 
   Uint8List _randomBytes(int n) =>
