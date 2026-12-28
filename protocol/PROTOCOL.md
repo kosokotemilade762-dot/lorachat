@@ -1164,7 +1164,7 @@ A phone with a working board (connected, and it said who it is) is a **bridge**,
   ROOM_MSG, DM and DM_ACK frames. Not on a DM or DM_ACK to someone linked, and not on extra updates
   meant for phones nearby (live positions and SOS every 12 s). Relays keep `flags`.
 - **To LoRa:** a marked frame that isn't for the bridge's own user goes in an envelope (§3.10) after a
-  random **0.3–2 s** (DM_ACK **0–0.3 s**), TTL 3. Not if the same envelope is heard over LoRa meanwhile:
+  random **0.3–3 s** (DM **0.3–2 s**, DM_ACK **0–0.3 s**), TTL 3. Not if the same envelope is heard over LoRa meanwhile:
   another bridge was first. All together a burst of **8**, then **1 per 5 s**, at most 16 waiting.
 - **To phones:** only if a marked frame was heard in the last **15 min**. An envelope with a phone's frame
   is opened and the inner frame sent as it is (without the mark), unless it is for the bridge's own
@@ -1180,7 +1180,14 @@ A phone with a working board (connected, and it said who it is) is a **bridge**,
 
 **Couriers.** A phone that hears a marked DM straight from its sender keeps a copy (sealed, so it can't
 read it), and a bridge keeps DMs it passed to somebody it helps. From **60 s** on it hands the copy to each
-phone it links up with, once each, and to its own board every **10 min**, at most 3 times. A DM_ACK that
+phone it links up with, once each, and to its own board every **10 min**, at most 3 times, plus at most 5 times when
+an ANNOUNCE of its recipient comes in over LoRa. A DM_ACK that
 passes by deletes the copy; the ACK itself is then carried back to the sender the same way. At most **50** frames,
 **10** per sender, for **24 h**, saved in the phone's encrypted database. So a DM is carried by at most the 4
-phones linked to its sender.
+phones linked to its sender, plus the bridges it crossed. A copy starts over with TTL 7 and keeps its mark, so a phone
+it is handed to passes it on as usual. Somebody who gets the same copy again after more than **2 min** ACKs
+it again: the first ACK was lost. The sender shows such a DM as sent, "carried by N phones", and as failed
+after 24 h. N counts the phones that took it; one with the switch off drops it.
+
+A poll whose sealed text would be over **152 bytes** doesn't fit the envelope: a phone without a board
+refuses it.

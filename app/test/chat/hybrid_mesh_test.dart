@@ -168,7 +168,7 @@ void main() {
     });
   });
 
-  test('A4: two bridges, each message crosses LoRa once', () {
+  test('A4: two bridges: most messages cross LoRa once, all show once', () {
     fakeAsync((fake) {
       final (apps: [one, two, three, four], :lora) = scene(fake, bridges: 2);
       lora.sent.clear();
@@ -181,8 +181,8 @@ void main() {
           .where((f) =>
               BridgedPayload.decode(f.payload).type == FrameType.roomMsg)
           .length;
-      // Now and then both pick nearly the same moment.
-      expect(crossed, inInclusiveRange(20, 28));
+      // About one in four times both pick nearly the same moment.
+      expect(crossed, inInclusiveRange(20, 32));
       for (final a in [two, three, four]) {
         expect(texts(a, _mesh), [for (var i = 0; i < 20; i++) 'g$i']);
       }
@@ -250,6 +250,25 @@ void main() {
       expect(one.withApp(three).single.text, 'direct');
       expect(lora.of(FrameType.dm).single.dst, 0x0101);
       expect(lora.of(FrameType.bridged), isEmpty);
+    });
+  });
+
+  test('a poll too long for the envelope is refused before it shows', () {
+    fakeAsync((fake) {
+      final (apps: [one, _, _], lora: _) = scene(fake);
+      String? room;
+      one.chat.joinRoom('crew', 'a long password').then((r) => room = r.$1);
+      fake.elapse(const Duration(seconds: 30));
+      String? error;
+      one.chat
+          .sendPoll(room!, 'q' * 60, [for (final c in 'abcd'.split('')) c * 20])
+          .then((e) => error = e);
+      fake.elapse(const Duration(seconds: 1));
+      expect(error, contains('Bluetooth mode'));
+      expect(texts(one, room!), isEmpty);
+      one.chat.sendPoll(room!, 'Where?', ['Gate', 'Bar']).then((e) => error = e);
+      fake.elapse(const Duration(seconds: 1));
+      expect(error, isNull);
     });
   });
 

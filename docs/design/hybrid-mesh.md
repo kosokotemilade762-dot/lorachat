@@ -47,7 +47,7 @@ traffic to LoRa". Rows marked *default* were filled in by the agent and are Timm
 | `lib/link/switchable_node_link.dart` | Own the bridge, and turn it off with the demo board | |
 | `lib/chat/service/` | Open bridged frames, answer the way they came | forward others' frames |
 | `lib/chat/service/location_lists.dart` | Build and apply lists | use DM locations |
-| `lib/chat/service/couriers.dart` | Carry sealed DMs | open them |
+| `lib/link/couriers.dart` | Carry sealed DMs | open them |
 
 Main path: 1's `ChatService` → `PhoneMeshLink` (marked "needs LoRa") → 2's `PhoneMeshLink` →
 `MeshBridge` waits, wraps → 2's board → LoRa → 3's board → 3's `ChatService` unwraps, shows, ACKs →
@@ -88,9 +88,9 @@ then sealed with the room key: builder's `user_id` (4), `sent_at` (4), start poi
 - Crosses to LoRa: marked ANNOUNCE, ROOM_MSG, DM, DM_ACK. Not pictures, ROOM_ACK or PING.
 - Crosses to Bluetooth: the same types plus envelopes and lists, only if a marked frame was heard in
   the last 15 min.
-- Waits a random 0.3–3 s (an SOS and a DM_ACK 0–0.3 s). Cancels if it hears the same envelope over LoRa.
+- Waits a random 0.3–3 s (a DM 0.3–2 s, a DM_ACK 0–0.3 s). Cancels if it hears the same envelope over LoRa.
 - Remembers the last 512 frames that crossed, either way, and never sends one back.
-- At most a burst of 8 and then 1 per 5 s to LoRa. An SOS doesn't count.
+- At most a burst of 8 and then 1 per 5 s to LoRa, an SOS included.
 
 **Rules of the lists**
 
@@ -122,7 +122,7 @@ then sealed with the room key: builder's `user_id` (4), `sent_at` (4), start poi
 | `app/lib/link/mesh_bridge.dart` | new | The bridge |
 | `app/lib/link/phone_mesh_link.dart`, `switchable_node_link.dart`, `node_link.dart` | change | Mark, hand over, wire up |
 | `app/lib/chat/chat_service.dart`, `service/receiving.dart`, `announcing.dart`, `locations.dart` | change | Unwrap, answer the same way |
-| `app/lib/chat/service/location_lists.dart`, `couriers.dart` | new | Lists; carried DMs |
+| `app/lib/chat/service/location_lists.dart`, `app/lib/link/couriers.dart` | new | Lists; carried DMs |
 | `app/lib/chat/chat_store.dart`, `models/` | change | "via", "carried by" |
 | `app/lib/location/location_service.dart` | change | Movement rule, Find |
 | `app/lib/storage/sqlite_chat_repository.dart`, `chat_repository.dart` | change | Table `carried` (schema upgrade) |
@@ -200,13 +200,13 @@ ChatService._onFrame (type 10)
 **Slices.** All on the branch `hybrid-mesh`, one commit series per slice, no pull request until S7 is
 done. After each: tests green in Actions, `verify-change` table saved.
 
-- [ ] **S1: one DM across.** Protocol text, vectors, envelope codec, the bridge in one direction. 1's DM shows on 3's simulated phone.
-- [ ] **S2: the way back.** ACKs, replies, announces, "LoRa through Sam". A1, A2.
-- [ ] **S3: groups, SOS and safety.** Two bridges, loops, limits, the switch, note and reply lengths. A3 to A6.
-- [ ] **S4: location lists.** Movement rule, hops, "via Sam", simulator limit. A7, A8.
-- [ ] **S5: Find on request.** A9.
-- [ ] **S6: couriers**, with drop-off at any bridge. A10.
-- [ ] **S7: help page, demo mode, docs, Timmy's test steps.**
+- [x] **S1: one DM across.** Protocol text, vectors, envelope codec, the bridge in one direction. 1's DM shows on 3's simulated phone.
+- [x] **S2: the way back.** ACKs, replies, announces, "LoRa through Sam". A1, A2.
+- [x] **S3: groups, SOS and safety.** Two bridges, loops, limits, the switch, note and reply lengths. A3 to A6.
+- [x] **S4: location lists.** Movement rule, hops, "via Sam", simulator limit. A7, A8.
+- [x] **S5: Find on request.** A9.
+- [x] **S6: couriers**, with drop-off at any bridge. A10.
+- [x] **S7: help page, demo mode, docs, Timmy's test steps.**
 - [ ] **Review.** `review-change` and `pre-ship-security-audit` first, then CodeRabbit on pull requests
   of at most 800 lines, one per slice. Fix the findings, run everything again. Nothing is merged
   without Timmy.
@@ -217,5 +217,17 @@ done. After each: tests green in Actions, `verify-change` table saved.
   inherits it, and it will be harder to find.
 - A bridge in a pocket depends on the phone keeping the app alive. iPhones are the weak point.
 - CodeRabbit's included reviews ran into a rate limit on Dec 22 to 25. The review step may take hours.
+
+**What came out differently while building**
+
+- Couriers live in `lib/link/couriers.dart`, next to the bridge, because they only see sealed frames. A
+  DM is carried by up to 4 phones (every phone linked to its sender) instead of 3.
+- An SOS uses the same wait and limit as other room messages. It repeats every 60 s, and skipping the
+  limit would let one phone nearby fill the channel with faked SOS frames.
+- Two bridges in one spot send the same message twice about one time in four. It shows once.
+- A list covers phones linked directly to its builder, not those behind another phone.
+- A poll too long for the envelope is refused in Bluetooth mode, instead of staying nearby.
+- The tests of S3, S5 are in `hybrid_mesh_test.dart` and `location_list_test.dart`, not in files of their own.
+- The demo board doesn't show any of this: it is a fake board with nobody nearby. The help page does.
 
 **Not in this design:** history sync, "getting warmer", photos over the bridge, any change to boards.

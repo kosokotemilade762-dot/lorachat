@@ -172,6 +172,7 @@ class App {
       real: BleNodeLink(transport: board, now: now),
       demo: FakeNodeLink(world: world, now: now),
       phones: phones,
+      random: Random(name.hashCode + 2),
     );
     final keys = KeyRing(id, MemorySecretStore());
     store = ChatStore(

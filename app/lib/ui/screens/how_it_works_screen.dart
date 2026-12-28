@@ -151,6 +151,13 @@ class HowItWorksScreen extends StatelessWidget {
         'Each hop is short, but messages can go on through other LoRaChat '
             'phones in between. LoRaChat has to stay open. Friends with '
             'a working board can still get your messages when they are near.',
+        'If somebody near you has a working board, your messages also go out '
+            'over LoRa through it. They can\'t read your private messages. To '
+            'stop your own phone helping others: Settings → Help nearby '
+            'phones reach LoRa.',
+        '"Carried by 2 phones" under a private message means it hasn\'t '
+            'arrived, but phones that were near you keep a locked copy for a '
+            'day and pass it on when they can.',
         'When your board is back, LoRaChat goes back to it by itself.',
         'An SOS never waits for that question: it goes to phones near you '
             'right away, and over LoRa as soon as your board is back.',

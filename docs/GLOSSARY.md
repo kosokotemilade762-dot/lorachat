@@ -15,4 +15,8 @@ Name files, screens and functions after these terms.
 | Thumbnail | A tiny picture sent over LoRa in a DM | A full photo |
 | Urgent message | A message that keeps alerting until it is opened | An SOS |
 | SOS | A repeated distress call with your position, to everyone or one group | An urgent message |
+| Bridge | A phone with a working board that carries frames between Bluetooth and LoRa for others | A board that relays |
+| Envelope | The LoRa frame a bridge puts somebody else's frame in | Encryption: the inside is already sealed |
+| Courier | A phone that keeps a sealed DM for somebody out of reach and passes it on later | A bridge |
+| Location list | Several people's live positions in one group, sent by one bridge | A live share |
 | Demo board | A fake board inside the app, for use without hardware | A real board in a test mode |

@@ -280,6 +280,10 @@ class ChatService extends _ChatServiceCore
   static const maxInner =
       maxBridgedPayload - 4 - nonceLength - macTagLength; // 150
 
+  /// The same for a room message.
+  static const maxRoomInner =
+      maxBridgedPayload - 2 - nonceLength - macTagLength; // 152
+
   /// Couriers give up on a DM after this long (PROTOCOL.md §7.7).
   static const carriedFor = Duration(hours: 24);
 

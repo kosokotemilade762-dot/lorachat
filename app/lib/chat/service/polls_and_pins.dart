@@ -151,6 +151,9 @@ mixin _PollsAndPins on _ChatServiceCore {
     }
     final (conv, _, route, error) = _ready(conversationId);
     if (error != null) return error;
+    if (route!.phoneIds && inner.length > ChatService.maxRoomInner) {
+      return 'Too long for Bluetooth mode: shorten the question or choices';
+    }
     _lastPollAt = now;
     final msgId = randomId();
     store.addMessage(
@@ -168,7 +171,7 @@ mixin _PollsAndPins on _ChatServiceCore {
       ),
     );
     if (conv.timer != DisappearTimer.off) _watchExpiry();
-    await _queue(msgId, conv, null, route!, inner, repeat: true);
+    await _queue(msgId, conv, null, route, inner, repeat: true);
     return null;
   }
 

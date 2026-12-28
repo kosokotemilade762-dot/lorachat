@@ -20,6 +20,9 @@ class CarriedFrame {
   int boardTries = 0;
   DateTime? boardAt;
 
+  /// And this often because its recipient was heard over LoRa.
+  int heardTries = 0;
+
   String get key => Couriers.keyOf(frame);
 }
 
@@ -54,7 +57,7 @@ class Couriers {
   /// Before this, it's still on its normal way.
   static const waitFor = Duration(seconds: 60);
   static const boardEvery = Duration(minutes: 10);
-  static const maxBoardTries = 3;
+  static const maxBoardTries = 3, maxHeardTries = 5;
 
   /// At most this many to one phone at a time: it passes them all on.
   static const _perVisit = 10;
@@ -171,7 +174,7 @@ class Couriers {
         give(user, c.frame);
         given++;
         // A receipt has done its job once the sender has it.
-        if (c.frame.type == FrameType.dmAck && _isFor(user, c.frame)) {
+        if (c.frame.type == FrameType.dmAck && PhoneMeshLink.isFor(user, c.frame)) {
           _drop(c.key);
         }
       }
@@ -187,11 +190,19 @@ class Couriers {
     }
   }
 
-  static bool _isFor(int user, Frame f) {
-    try {
-      return DmAckPayload.decode(f.payload).toUser == user;
-    } on PayloadFormatException {
-      return false;
+  /// [user] was just heard over LoRa: a good moment for what we have for them.
+  void onHeard(int user) {
+    final t = now();
+    for (final c in _carried.values) {
+      if (c.heardTries >= maxHeardTries ||
+          t.difference(c.boardAt ?? c.since) < waitFor ||
+          !PhoneMeshLink.isFor(user, c.frame)) {
+        continue;
+      }
+      if (!toBoard(c.frame)) return;
+      c
+        ..heardTries += 1
+        ..boardAt = t;
     }
   }
 

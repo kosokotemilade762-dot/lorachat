@@ -12,6 +12,7 @@ import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/link/couriers.dart';
 import 'package:lorachat/protocol/frame.dart';
+import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/protocol/phone_message.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
@@ -94,6 +95,25 @@ void main() {
       expect(one.withApp(three).single.status, DeliveryStatus.delivered);
       expect([for (final a in [two, four]) carries(a)], [0, 0]);
       expect(three.withApp(one), hasLength(1));
+    });
+  });
+
+  test('its board was off for hours: it arrives once they are heard', () {
+    fakeAsync((fake) {
+      final ([one, two, three, _], air, lora) = alone(fake);
+      air.meet('One', 'Two');
+      fake.elapse(const Duration(minutes: 2));
+      lora.lost = (_, to) => to == 0x0303;
+      one.chat.sendText(one.dm(three), 'where are you?');
+      fake.elapse(const Duration(hours: 3));
+      expect(three.withApp(one), isEmpty);
+      expect(one.withApp(three).single.carriedBy, greaterThan(0));
+      lora.lost = (_, _) => false;
+      three.chat.announceNow();
+      fake.elapse(const Duration(minutes: 2));
+      expect(three.withApp(one).single.text, 'where are you?');
+      expect(one.withApp(three).single.status, DeliveryStatus.delivered);
+      expect(carries(two), 0);
     });
   });
 
@@ -202,14 +222,15 @@ void main() {
     tearDown(() => c.dispose());
 
     test('each phone gets it once, after a minute, never its sender', () {
-      c.keep(dm(phoneIdOf(5), 1));
-      near = {5, 6};
+      const [a, b, d] = [0x50000, 0x60000, 0x70000];
+      c.keep(dm(phoneIdOf(a), 1));
+      near = {a, b};
       later(const Duration(seconds: 59));
       expect(given, isEmpty);
       later(const Duration(seconds: 1));
-      near = {5, 6, 7};
+      near = {a, b, d};
       later(const Duration(minutes: 5));
-      expect(given.map((g) => g.$1), [6, 7]);
+      expect(given.map((g) => g.$1), [b, d]);
       expect(given.first.$2.ttl, 7);
       expect(given.first.$2.flags, FrameFlags.needsLora);
     });
@@ -223,6 +244,33 @@ void main() {
         later(const Duration(minutes: 1));
       }
       expect(onAir, hasLength(3));
+    });
+
+    test('it goes out when its recipient is heard, at most 5 times more', () {
+      Frame to(int user, int id) => Frame(
+        type: FrameType.dm,
+        ttl: 3,
+        flags: FrameFlags.needsLora,
+        src: 5,
+        dst: phoneIdOf(user),
+        msgId: id,
+        payload: DmPayload(
+          toUser: user,
+          nonce: Uint8List(12),
+          ciphertext: Uint8List(30),
+        ).encode(),
+      );
+      c
+        ..keep(to(0x60000, 1))
+        ..keep(to(0x70000, 2));
+      board = true;
+      c.onHeard(0x60000);
+      expect(onAir, isEmpty, reason: 'it was only just sent');
+      for (var i = 0; i < 10; i++) {
+        clock = clock.add(const Duration(minutes: 10));
+        c.onHeard(0x60000);
+      }
+      expect(onAir.map((f) => f.msgId), [1, 1, 1, 1, 1]);
     });
 
     test('limits: 10 per sender, 50 in all, a retry replaces the old one', () {

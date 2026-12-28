@@ -61,8 +61,9 @@ class MeshBridge {
   static const loraTtl = 3;
 
   /// The random wait before a frame goes on to LoRa: another bridge may be
-  /// first. Receipts hardly wait, or the sender tries again.
-  static const minWaitMs = 300, maxWaitMs = 2000, maxAckWaitMs = 300;
+  /// first. DMs wait less and receipts hardly, or the sender tries again.
+  static const minWaitMs = 300, maxWaitMs = 3000;
+  static const maxDmWaitMs = 2000, maxAckWaitMs = 300;
 
   /// Everybody's messages together: a burst, then a steady rate.
   static const burst = 8;
@@ -146,7 +147,11 @@ class MeshBridge {
     if (p == null || _waiting.length >= maxWaiting) return;
     final key = _keyOf(f);
     if (!_cross(key)) return;
-    final most = f.type == FrameType.dmAck ? maxAckWaitMs : maxWaitMs;
+    final most = switch (f.type) {
+      FrameType.dmAck => maxAckWaitMs,
+      FrameType.dm => maxDmWaitMs,
+      _ => maxWaitMs,
+    };
     final least = f.type == FrameType.dmAck ? 0 : minWaitMs;
     _later(key, least + _rng.nextInt(most - least), f.msgId, p.encode());
   }
@@ -232,6 +237,9 @@ class MeshBridge {
     } on FrameFormatException {
       return;
     }
+    if (m is BleRecv && _enabled) {
+      if (_announcer(f) case final who?) couriers.onHeard(who);
+    }
     final out = _forPhones(f);
     if (out == null) return;
     if (f.type == FrameType.announce) {
@@ -240,6 +248,20 @@ class MeshBridge {
       if (_people.length > _maxPeople) _people.remove(_people.keys.first);
     }
     if (m is BleRecv && _enabled && guests > 0) phones.pass(out);
+  }
+
+  /// Who says "I'm here" in [f], if that's what it is.
+  static int? _announcer(Frame f) {
+    try {
+      final inner = f.type == FrameType.bridged
+          ? BridgedPayload.decode(f.payload).unwrap(f)
+          : f;
+      return inner.type == FrameType.announce
+          ? AnnouncePayload.decode(inner.payload).userId
+          : null;
+    } on PayloadFormatException {
+      return null;
+    }
   }
 
   /// [f] as phones get it, or null if it isn't for them.

@@ -22,6 +22,7 @@ class SwitchableNodeLink extends NodeLink {
     this.phones,
     bool useDemo = false,
     this.demoOnly = false,
+    Random? random,
   }) : _useDemo = useDemo || demoOnly,
        super(now: demo.now) {
     real.addListener(_onRealChanged);
@@ -30,7 +31,13 @@ class SwitchableNodeLink extends NodeLink {
     final p = phones;
     bridge = p == null
         ? null
-        : MeshBridge(board: real, phones: p, userId: p.userId, now: now);
+        : MeshBridge(
+            board: real,
+            phones: p,
+            userId: p.userId,
+            now: now,
+            random: random,
+          );
     p?.needsLora = () => !_boardWorks;
     _subs = [
       real.messages.listen((m) {
