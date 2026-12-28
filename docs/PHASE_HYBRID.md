@@ -8,8 +8,8 @@ can work, and it is much easier to find there.
 
 You need three phones and two boards. **A** has no board. **B** and **C** each have one. Every phone needs
 this build: older apps don't understand the new messages. No new firmware. Keep the apps open and on
-screen. **C must be out of Bluetooth range of both A and B**: at least 100 m away, or a few walls. C's bar must
-never count A or B as "nearby". Otherwise messages take the short way and the test proves nothing.
+screen. **C must be out of Bluetooth range of both A and B**: at least 100 m away, or a few walls. To check,
+turn on Bluetooth mode on C for a minute: it must not find A or B. Then turn it off again. Otherwise messages take the short way and the test proves nothing.
 
 With two phones and two boards you can still do tests 1 to 4 if somebody lends you a phone for C.
 
