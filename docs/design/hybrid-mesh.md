@@ -206,7 +206,7 @@ done. After each: tests green in Actions, `verify-change` table saved.
 - [x] **S5: Find on request.** A9.
 - [x] **S6: couriers**, with drop-off at any bridge. A10.
 - [x] **S7: help page, demo mode, docs, Timmy's test steps.**
-- [ ] **Review.** `review-change` and `pre-ship-security-audit` first, then CodeRabbit on pull requests
+- [x] **Review.** `review-change` and `pre-ship-security-audit` first, then CodeRabbit on pull requests
   of at most 800 lines, one per slice. Fix the findings, run everything again. Nothing is merged
   without Timmy.
 

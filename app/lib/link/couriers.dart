@@ -98,6 +98,8 @@ class Couriers {
         final c = CarriedFrame(Frame.decode(s.frame), s.at)
           ..boardTries = s.boardTries
           ..heardTries = s.heardTries;
+        // When the last try was isn't saved: it may have been just now.
+        if (c.boardTries + c.heardTries > 0) c.boardAt = now();
         _carried[c.key] = c;
       } on FrameFormatException {
         // Unreadable: it isn't kept, and goes with the next clean-up.

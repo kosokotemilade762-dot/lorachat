@@ -38,7 +38,7 @@ with the screen off): built 2026-12-26, waiting for the owner's test (`docs/PHAS
 DECISIONS #115-#117. Board names need firmware 0.7.0.
 
 **Hybrid mesh** (Bluetooth and LoRa as one network, group location lists, couriers): built 2026-12-27 on
-branch `hybrid-mesh`, waiting for CodeRabbit and then the owner's test (`docs/PHASE_HYBRID.md`). Design:
+branch `hybrid-mesh`, reviewed by CodeRabbit in six parts (pull requests 22 to 27), waiting for the owner's test (`docs/PHASE_HYBRID.md`). Design:
 `docs/design/hybrid-mesh.md`, DECISIONS #118. Tested with simulated phones and boards only. Everyone must
 update the app; no new firmware.
 

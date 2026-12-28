@@ -135,7 +135,8 @@ void main() {
       final a = Walker(fake, one)..share(_mesh);
       lora.sent.clear();
       fake.elapse(const Duration(minutes: 30));
-      expect(lora.of(FrameType.locList).length, lessThanOrEqualTo(8));
+      // One about every 5 minutes, so that the pins don't go stale.
+      expect(lora.of(FrameType.locList).length, inInclusiveRange(4, 8));
       expect(crossed(lora, FrameType.roomMsg), lessThanOrEqualTo(8));
       expect(seen(three, one)!.isActive(three.link.now()), isTrue);
       a.loc.dispose();

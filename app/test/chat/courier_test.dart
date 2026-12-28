@@ -227,6 +227,7 @@ void main() {
     late Set<int> near;
     late List<(int, Frame)> given;
     late List<Frame> onAir;
+    late List<DateTime> sentAt;
     late bool board;
     late bool works;
     late Couriers c;
@@ -264,6 +265,7 @@ void main() {
       near = {};
       given = [];
       onAir = [];
+      sentAt = [];
       board = false;
       works = true;
       c = Couriers(
@@ -276,6 +278,7 @@ void main() {
         toBoard: (f) {
           if (!board) return null;
           onAir.add(f);
+          sentAt.add(clock);
           return Future.value(works);
         },
       );
@@ -305,6 +308,12 @@ void main() {
         await later(const Duration(minutes: 1));
       }
       expect(onAir, hasLength(3));
+      for (var i = 1; i < 3; i++) {
+        expect(
+          sentAt[i].difference(sentAt[i - 1]),
+          greaterThanOrEqualTo(Couriers.boardEvery),
+        );
+      }
     });
 
     test("what didn't get there doesn't count", () async {
@@ -380,10 +389,13 @@ void main() {
     });
 
     test('limits: 10 per sender, 50 in all, a retry replaces the old one', () async {
+      Frame? kept;
       c
+        ..onKept = ((x) => kept = x.frame)
         ..keep(dm(5, 1))
         ..keep(dm(5, 1, n: 1));
       expect(c.length, 1);
+      expect(kept!.payload.last, 1);
       for (var i = 0; i < 30; i++) {
         c.keep(dm(5, 100 + i));
       }
@@ -427,6 +439,56 @@ void main() {
       expect(dropped, saved.keys.single);
       b.dispose();
     });
+  });
+
+  test('a restart gives no extra tries, and none too soon', () async {
+    var clock = DateTime(2026, 12, 27, 20);
+    final sent = <int>[];
+    final c = Couriers(
+      now: () => clock,
+      near: () => const {},
+      give: (_, _) async => true,
+      toBoard: (f) {
+        sent.add(f.msgId);
+        return Future.value(true);
+      },
+    );
+    SavedCarried saved(int id, int board, int heard) => (
+      frame: Frame(
+        type: FrameType.dm,
+        ttl: 3,
+        src: 5,
+        dst: 6,
+        msgId: id,
+        payload: DmPayload(
+          toUser: 0x60000,
+          nonce: Uint8List(12),
+          ciphertext: Uint8List(30),
+        ).encode(),
+      ).encode(),
+      at: clock.subtract(const Duration(hours: 1)),
+      boardTries: board,
+      heardTries: heard,
+    );
+    c.restore([
+      saved(1, Couriers.maxBoardTries, Couriers.maxHeardTries),
+      saved(2, 2, 0),
+    ]);
+    clock = clock.add(const Duration(minutes: 9));
+    c.check();
+    await pumpEventQueue();
+    expect(sent, isEmpty);
+    clock = clock.add(const Duration(minutes: 1));
+    c.check();
+    await pumpEventQueue();
+    expect(sent, [2]);
+    clock = clock.add(const Duration(minutes: 10));
+    c
+      ..check()
+      ..onHeard(0x60000);
+    await pumpEventQueue();
+    expect(sent, [2, 2], reason: 'heard: once more for 2, never for 1');
+    c.dispose();
   });
 
   test('ChatService and Couriers give up at the same time', () {
