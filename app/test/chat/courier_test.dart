@@ -222,7 +222,7 @@ void main() {
     tearDown(() => c.dispose());
 
     test('each phone gets it once, after a minute, never its sender', () {
-      const [a, b, d] = [0x50000, 0x60000, 0x70000];
+      const a = 0x50000, b = 0x60000, d = 0x70000;
       c.keep(dm(phoneIdOf(a), 1));
       near = {a, b};
       later(const Duration(seconds: 59));

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../crypto/user_id.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/bridge_payload.dart';
 import '../protocol/crc16.dart';
@@ -257,7 +258,7 @@ class MeshBridge {
           ? BridgedPayload.decode(f.payload).unwrap(f)
           : f;
       return inner.type == FrameType.announce
-          ? AnnouncePayload.decode(inner.payload).userId
+          ? userIdFromPublicKey(AnnouncePayload.decode(inner.payload).publicKey)
           : null;
     } on PayloadFormatException {
       return null;
