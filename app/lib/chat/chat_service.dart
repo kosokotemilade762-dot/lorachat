@@ -18,6 +18,7 @@ import '../protocol/ble_message.dart';
 import '../protocol/bridge_payload.dart';
 import '../protocol/frame.dart';
 import '../protocol/image_payloads.dart';
+import '../protocol/location_list.dart';
 import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
 import 'chat_store.dart';
@@ -26,6 +27,7 @@ import 'models.dart';
 
 part 'service/announcing.dart';
 part 'service/images.dart';
+part 'service/location_lists.dart';
 part 'service/locations.dart';
 part 'service/polls_and_pins.dart';
 part 'service/receiving.dart';
@@ -164,6 +166,7 @@ class ChatService extends _ChatServiceCore
         _Rooms,
         _Announcing,
         _Images,
+        _LocationLists,
         _Locations,
         _PollsAndPins,
         _RoomConfirmations,
@@ -253,6 +256,18 @@ class ChatService extends _ChatServiceCore
   /// Someone heard through a bridge is written to that way for this long.
   /// They announce themselves at least every 36 minutes.
   static const guestFor = Duration(minutes: 40);
+
+  /// How often a position goes out over LoRa at most, also without having
+  /// moved [farMovedM] (a share without news for 10 minutes counts as ended).
+  /// A little less, so that a timer running at that pace doesn't just miss it.
+  static const farAnyway = Duration(minutes: 4, seconds: 50);
+  static const farMovedM = 25.0;
+
+  /// Location lists (PROTOCOL.md §3.11): one per room at most this often,
+  /// about people heard nearby this lately.
+  static const listEvery = Duration(minutes: 2);
+  static const listNearFor = Duration(minutes: 2);
+  static const hopsWindow = Duration(minutes: 15);
 
   /// The longest plaintext that fits a DM's envelope (PROTOCOL.md §3.10).
   static const maxInner =
@@ -369,6 +384,9 @@ abstract class _ChatServiceCore {
   void Function(Peer peer, ProfileReqBody req)? onProfileRequest;
   void Function(Peer peer, ProfileBody profile)? onProfile;
   void Function(Peer peer)? onPeerHeard;
+
+  /// Someone is looking for you, in a chat where you may be sharing live.
+  void Function(String conversationId, int userId)? onFindRequest;
 
   /// A profile picture finished loading.
   void Function(int userId, Uint8List bytes)? onProfilePicture;
@@ -1207,6 +1225,7 @@ abstract class _ChatServiceCore {
     for (final t in _repeatTimers.values) {
       t.cancel();
     }
+    _disposeLists();
   }
 
   // ------------------------------------------- what the core uses of its parts
@@ -1261,6 +1280,10 @@ abstract class _ChatServiceCore {
   void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones});
   Future<void> _onRoomAck(Frame f, {required bool viaPhones});
   Future<void> _onImgOffer(Frame f, int? rssi, DateTime at);
+  bool _listsOthers(String room);
+  void _planList(String room);
+  bool _fromOtherBoard(Frame f, int sender, {required bool viaPhones});
+  void _disposeLists();
   bool _haveDm(Conversation conv, int userId, int msgId);
   Future<void> _sendAck(
     Peer peer,

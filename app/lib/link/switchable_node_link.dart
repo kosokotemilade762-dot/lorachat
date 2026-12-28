@@ -201,6 +201,12 @@ class SwitchableNodeLink extends NodeLink {
   NodeLink? get toGuests =>
       _useDemo || _usePhones || _between ? null : bridge?.toGuests;
   @override
+  bool get helpsNearby {
+    final b = bridge;
+    return toGuests != null && _boardWorks && b!.enabled && b.guests > 0;
+  }
+
+  @override
   Set<int> get near => active.near;
   @override
   bool reaches(int userId) => active.reaches(userId);

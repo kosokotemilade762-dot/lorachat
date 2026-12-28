@@ -1,7 +1,7 @@
 part of '../chat_service.dart';
 
 /// Reading frames from the mesh into messages.
-mixin _Receiving on _ChatServiceCore {
+mixin _Receiving on _ChatServiceCore, _LocationLists {
   final Set<int> _seen = {}; // frames already handled: src * 2^32 + msgId, per network
 
   @override
@@ -44,6 +44,13 @@ mixin _Receiving on _ChatServiceCore {
         !bridged &&
         _isDirect(f, viaPhones: viaPhones)) {
       _directHeard[(viaPhones, f.src)] = at;
+    }
+    if (!isPeerReplay &&
+        !stored &&
+        !bridged &&
+        !viaPhones &&
+        (f.type == FrameType.announce || f.type == FrameType.roomMsg)) {
+      _noteHops(f);
     }
     // DMs and image offers skip this check: a retry reuses the msg_id, and
     // we must ACK it again in case our first ACK was lost (_onDm has its own
@@ -88,6 +95,8 @@ mixin _Receiving on _ChatServiceCore {
           if (!isPeerReplay && !stored) {
             await _onRoomAck(f, viaPhones: viaPhones);
           }
+        case FrameType.locList:
+          if (!viaPhones) await _onLocList(f, at);
         case FrameType.imgOffer:
           if (!isPeerReplay && !viaPhones) await _onImgOffer(f, rssi, at);
         case FrameType.imgChunk:
@@ -170,6 +179,12 @@ mixin _Receiving on _ChatServiceCore {
           conv.id,
           _incomingLocation(f, inner, rssi, at),
         );
+        // Not through a bridge, nor through other phones.
+        if (viaPhones &&
+            inner.location?.mode == LocationMode.live &&
+            _isDirect(f, viaPhones: true)) {
+          _heardLiveNearby(conv, inner.sender);
+        }
         return;
       }
       if (inner.isReaction) {
@@ -290,6 +305,7 @@ mixin _Receiving on _ChatServiceCore {
 
   /// A room message that names someone whose board we know for sure, from
   /// another board. Boards put their own id on what they send.
+  @override
   bool _fromOtherBoard(Frame f, int sender, {required bool viaPhones}) {
     final p = store.peer(sender);
     if (p == null || p.signKey == null) return false;

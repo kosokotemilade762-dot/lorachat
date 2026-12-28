@@ -196,7 +196,7 @@ void main() {
     });
   });
 
-  test('nothing from phones is passed on to LoRa', () {
+  test('from phones only sealed envelopes go on to LoRa, if you help', () {
     fakeAsync((fake) {
       final [a, b, c] = line(fake, 3);
       b.link.real.connect(_board);
@@ -208,8 +208,20 @@ void main() {
       fake.elapse(const Duration(seconds: 10));
       expect(texts(c), ['hi'], reason: 'B still helps with a working board');
       expect(a.withApp(c).single.status, DeliveryStatus.delivered);
-      final sent = b.board.writes.whereType<BleSend>().skip(before);
-      expect(sent.where((m) => m.type != FrameType.announce), isEmpty);
+      List<BleSend> sent(int from) => b.board.writes
+          .whereType<BleSend>()
+          .skip(from)
+          .where((m) => m.type != FrameType.announce)
+          .toList();
+      expect(sent(before), isNotEmpty);
+      expect(sent(before).map((m) => m.type).toSet(), {FrameType.bridged});
+
+      b.link.bridge!.enabled = false;
+      final off = b.board.writes.whereType<BleSend>().length;
+      a.chat.sendText(_mesh, 'again');
+      fake.elapse(const Duration(seconds: 10));
+      expect(texts(c), ['hi', 'again']);
+      expect(sent(off), isEmpty);
     });
   });
 

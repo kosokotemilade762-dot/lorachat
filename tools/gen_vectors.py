@@ -391,6 +391,7 @@ def ext_vectors(a: int, b: int):
           ext="profile", version=4, avatar=0x02050103, pic=9, bio="Front row or nothing ✌"),
         v("profile empty bio, no picture", b, 18, inner_ext(b, 18, 11, bytes([255, 255, 0, 0, 0, 0, 0])),
           ext="profile", version=65535, avatar=0, pic=0, bio=""),
+        v("find request", b, 19, inner_ext(b, 19, 12, a.to_bytes(4, "big")), ext="find", to_user=a),
     ]
 
 
@@ -400,7 +401,7 @@ def ext_invalid():
     pos = i32(0) + i32(0)
     return [
         {"name": "ext without sub", "frame_type": "INNER", "hex": (bytes(8) + bytes([KIND_EXT])).hex()},
-        v("sub 0", 0, b"\x00"), v("sub 12", 12, b"\x00"),
+        v("sub 0", 0, b"\x00"), v("sub 13", 13, b"\x00"), v("find 3 bytes", 12, bytes(3)),
         v("rich style 0", 1, b"\x00hi"), v("rich timer 6", 1, b"\x16hi"), v("rich no text", 1, b"\x10"),
         v("rich text 141 bytes", 1, b"\x10" + b"x" * 141), v("rich bad utf8", 1, b"\x10\xc3"),
         v("rich reply short ref", 2, b"\x10\x00\x00\x01"), v("rich reply no text", 2, b"\x10" + bytes(4)),

@@ -1467,6 +1467,17 @@
           "pic": 0,
           "bio": ""
         }
+      },
+      {
+        "name": "find request",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000013fd0c86bcbc56",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 19,
+          "ext": "find",
+          "to_user": 2260515926
+        }
       }
     ],
     "invalid": [
@@ -1807,9 +1818,15 @@
         "error": "INVALID"
       },
       {
-        "name": "ext sub 12",
+        "name": "ext sub 13",
         "frame_type": "INNER",
-        "hex": "0000000100000002fd0c00",
+        "hex": "0000000100000002fd0d00",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext find 3 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0c000000",
         "error": "INVALID"
       },
       {

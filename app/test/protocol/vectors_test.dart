@@ -434,6 +434,7 @@ void main() {
                 pic: f.at('pic'),
                 bio: f.at('bio'),
               ),
+              'find' => FindReqBody(f.at('to_user')),
               final x => fail('unknown ext $x'),
             };
             expect(p.ext!.toString(), want.toString());

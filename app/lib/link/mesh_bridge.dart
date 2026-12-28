@@ -54,6 +54,9 @@ class MeshBridge {
   /// Phones are kept up to date this long after their last marked frame.
   static const guestFor = Duration(minutes: 15);
 
+  /// One less than a phone's own: these aren't straight from their sender.
+  static const _ttl = PhoneMeshLink.phoneTtl - 1;
+
   static const _maxCrossed = 512;
   static const _maxPeople = 16;
 
@@ -216,7 +219,7 @@ class MeshBridge {
       if (!_cross(key) || PhoneMeshLink.isFor(userId, inner)) return null;
       return Frame(
         type: inner.type,
-        ttl: PhoneMeshLink.phoneTtl,
+        ttl: _ttl,
         src: inner.src,
         dst: inner.dst,
         msgId: inner.msgId,
@@ -229,7 +232,7 @@ class MeshBridge {
     // The board's own id, so two bridges make the same frame.
     return Frame(
       type: FrameType.bridged,
-      ttl: PhoneMeshLink.phoneTtl,
+      ttl: _ttl,
       src: f.src,
       dst: broadcastId,
       msgId: f.msgId,

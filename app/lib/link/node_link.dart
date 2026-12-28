@@ -88,6 +88,9 @@ abstract class NodeLink extends ChangeNotifier {
   /// board (PROTOCOL.md §7.7), or null.
   NodeLink? get toGuests => null;
 
+  /// This phone's board carries messages for phones nearby right now.
+  bool get helpsNearby => false;
+
   /// [msgId], about to be sent, is only for phones nearby: nobody should send
   /// it on over LoRa.
   void stayNearby(int msgId) {}

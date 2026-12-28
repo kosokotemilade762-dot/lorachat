@@ -134,6 +134,7 @@ mixin _StoredLocations on _ChatStoreCore {
           ..safeClaimed = false
           ..note = loc.kind == LocationKind.sos ? loc.note : r.note
           ..sosId = loc.sosId ?? r.sosId
+          ..via = null
           ..rssi = loc.rssi ?? r.rssi;
         _persist(() => repo.upsertMessage(conversationId, running));
         notifyListeners();
@@ -148,6 +149,40 @@ mixin _StoredLocations on _ChatStoreCore {
           ? ChatEventKind.sos
           : ChatEventKind.incoming,
     );
+  }
+
+  /// The live share [userId] has running in [conversationId], if any.
+  SharedLocation? liveShare(String conversationId, int userId, DateTime now) {
+    final l = _latestLocation(
+      conversationId,
+      userId,
+      LocationKind.live,
+    )?.location;
+    return l != null && l.isActive(now) ? l : null;
+  }
+
+  /// A position from a location list, written by [via]. It only moves a share
+  /// that is running, and only forward in time: it can't start or end one, and
+  /// an SOS is never touched (PROTOCOL.md §3.11).
+  void moveLive(
+    String conversationId,
+    int userId,
+    GeoPoint point,
+    DateTime at, {
+    required String via,
+  }) {
+    final m = _latestLocation(conversationId, userId, LocationKind.live);
+    final l = m?.location;
+    if (m == null || m.outgoing || l == null) return;
+    if (!l.isActive(at) || !at.isAfter(l.updatedAt)) return;
+    l
+      ..point = point
+      ..updatedAt = at
+      ..via = via
+      ..rssi = null;
+    if (l.untilStopped) l.liveUntil = at.add(SharedLocation.untilStoppedStale);
+    _persist(() => repo.upsertMessage(conversationId, m));
+    notifyListeners();
   }
 
   /// Updates one of your own location bubbles (live share / SOS) in place.
