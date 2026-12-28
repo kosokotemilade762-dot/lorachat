@@ -67,8 +67,11 @@ class _FindScreenState extends State<FindScreen> {
     });
     // Keeps "updated 2 min ago" fresh.
     _tick = Timer.periodic(AppMotion.locationTick, (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      loc.find(widget.userId);
+      setState(() {});
     });
+    loc.find(widget.userId);
   }
 
   @override
@@ -203,6 +206,7 @@ class _FindScreenState extends State<FindScreen> {
       else if (l.accuracyM > 0)
         '±${l.accuracyM} m',
       if (l.kind == LocationKind.live && l.isActive(now)) 'live',
+      if (l.via != null) 'via ${l.via}',
     ].join(' · ');
 
     return Padding(

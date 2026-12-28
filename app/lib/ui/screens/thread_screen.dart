@@ -409,6 +409,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       onPoll: isRoom && conv.id != ChatService.meshRoomId
           ? () => showPollSheet(context, conv.id)
           : null,
+      canBeUrgent: conv.id != ChatService.meshRoomId,
       onSendOptions: (t) async {
         final how = await showSendOptions(
           context,
