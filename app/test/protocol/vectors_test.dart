@@ -3,9 +3,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/protocol/ble_message.dart';
+import 'package:lorachat/protocol/bridge_payload.dart';
 import 'package:lorachat/protocol/crc16.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/image_payloads.dart';
+import 'package:lorachat/protocol/location_list.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/protocol/phone_message.dart';
 
@@ -432,6 +434,7 @@ void main() {
                 pic: f.at('pic'),
                 bio: f.at('bio'),
               ),
+              'find' => FindReqBody(f.at('to_user')),
               final x => fail('unknown ext $x'),
             };
             expect(p.ext!.toString(), want.toString());
@@ -601,6 +604,107 @@ void main() {
       final chunks = PhoneSplitter().split(whole, c.at('max_chunk'));
       expect(chunks.map(hex), c['chunks_hex']);
       expect(chunks.map(PhoneJoiner().add).toList().last, whole);
+    }
+  });
+
+  group('envelopes (§3.10)', () {
+    final v = vectors.obj('bridged');
+    for (final e in v.objs('valid')) {
+      test(e.at('name'), () {
+        final outer = Frame.decode(unhex(e.at('frame_hex')));
+        expect([outer.type, outer.dst], [FrameType.bridged, broadcastId]);
+        final p = BridgedPayload.decode(outer.payload);
+        expect(
+          [p.type, p.src, p.dst, p.fromBoard, hex(p.payload)],
+          [e['type'], e['src'], e['dst'], e['from_board'], e['payload_hex']],
+        );
+        final inner = p.unwrap(outer);
+        expect(inner.msgId, e['msg_id']);
+        expect(hex(inner.associatedData()), e['inner_ad_hex']);
+        final again = BridgedPayload.wrap(inner, fromBoard: p.fromBoard)!;
+        expect(hex(again.encode()), e['hex']);
+      });
+    }
+    for (final e in v.objs('invalid')) {
+      test('refuses ${e.at<String>('name')}', () {
+        expect(
+          () => BridgedPayload.decode(unhex(e.at('hex'))),
+          throwsA(isA<PayloadFormatException>()),
+        );
+      });
+    }
+    test("a payload that is too long doesn't cross", () {
+      final f = Frame(
+        type: FrameType.roomMsg,
+        ttl: 7,
+        src: 1,
+        dst: broadcastId,
+        msgId: 1,
+        payload: unhex(v.at('too_long_payload_hex')),
+      );
+      expect(BridgedPayload.wrap(f, fromBoard: false), isNull);
+    });
+  });
+
+  group('location lists (§3.11)', () {
+    final v = vectors.obj('crypto').obj('loc_list');
+    for (final e in v.objs('valid')) {
+      test(e.at('name'), () {
+        final people = <ListedPosition>[
+          for (final p in e.objs('people'))
+            (
+              user: p.at('user_id'),
+              latE7: p.at('lat_e7'),
+              lonE7: p.at('lon_e7'),
+              ageS: p.at('age_s'),
+            ),
+        ];
+        final list = LocationList(
+          writer: e.at('writer'),
+          sentAt: e.at('sent_at'),
+          latE7: e.at('lat_e7'),
+          lonE7: e.at('lon_e7'),
+          people: people,
+        );
+        expect(hex(list.encode()), e['plain_hex']);
+        final read = LocationList.decode(unhex(e.at('plain_hex')));
+        expect([read.writer, read.sentAt], [e['writer'], e['sent_at']]);
+        expect(read.people.map((p) => p.user), people.map((p) => p.user));
+        for (final (i, p) in read.people.indexed) {
+          expect((p.latE7 - people[i].latE7).abs(), lessThanOrEqualTo(90));
+          expect((p.lonE7 - people[i].lonE7).abs(), lessThanOrEqualTo(90));
+        }
+        expect(hex(read.encode()), e['plain_hex']);
+      });
+    }
+    for (final e in v.objs('invalid')) {
+      test('refuses ${e.at<String>('name')}', () {
+        expect(
+          () => LocationList.decode(unhex(e.at('hex'))),
+          throwsA(isA<PayloadFormatException>()),
+        );
+      });
+    }
+  });
+
+  test('location list: rounding never leaves the map', () {
+    for (final (lat, lon) in [(maxLatE7, 0), (0, maxLonE7), (0, -maxLonE7)]) {
+      final p = (user: 1, latE7: lat, lonE7: lon, ageS: 0);
+      final fromLat = lat - 100 * lat.sign, fromLon = lon - 100 * lon.sign;
+      expect(LocationList.inRange(fromLat, fromLon, p), isFalse);
+      expect(LocationList.inRange(lat, lon, p), isTrue);
+      LocationList from(int a, int b) => LocationList(
+        writer: 2,
+        sentAt: 3,
+        latE7: a,
+        lonE7: b,
+        people: [p],
+      );
+      expect(
+        () => from(fromLat, fromLon).encode(),
+        throwsA(isA<PayloadFormatException>()),
+      );
+      expect(LocationList.decode(from(lat, lon).encode()).people.single, p);
     }
   });
 }

@@ -13,6 +13,9 @@ const int nonceLength = 12;
 const int macTagLength = 16;
 const int ackMacLength = 8;
 const int maxTextBytes = 140;
+
+/// A reply also names a message. Both must fit an envelope (PROTOCOL.md §3.10).
+const int maxReplyBytes = 135;
 const int signatureLength = 64;
 
 /// `node` in a signed ANNOUNCE from a phone without a board.
@@ -308,8 +311,9 @@ const int maxLonE7 = 1800000000;
 const int positionUnknownE7 = 0x7FFFFFFF;
 const int maxSosNoteBytes = 100;
 
-/// The longest note that leaves room for the signature, in either kind of SOS.
-const int maxSignedSosNoteBytes = 67;
+/// The longest note that leaves room for the signature and the envelope
+/// (PROTOCOL.md §3.10), in either kind of SOS.
+const int maxSignedSosNoteBytes = 62;
 const int locationBodyLength = 20;
 const int sosHeaderLength = 19;
 

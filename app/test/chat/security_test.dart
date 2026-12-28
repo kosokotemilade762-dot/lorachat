@@ -602,7 +602,7 @@ void main() {
       final f = h.link.sent.firstWhere((s) => s.type == FrameType.roomMsg);
       expect(f.payload.length, lessThanOrEqualTo(187));
       final own = h.store.unfinishedOwnSos!.$2.location!.note;
-      expect(utf8.encode(own).length, lessThanOrEqualTo(67));
+      expect(utf8.encode(own).length, lessThanOrEqualTo(62));
       expect(own, startsWith('[Medical] é'));
       // And a signed announce with it, for whoever doesn't know our key.
       final a = h.link.sent.firstWhere((s) => s.type == FrameType.announce);
