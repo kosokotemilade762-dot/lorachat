@@ -3,7 +3,9 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../crypto/user_id.dart';
 import '../protocol/ble_message.dart';
+import '../protocol/bridge_payload.dart';
 import '../protocol/crc16.dart';
 import '../protocol/frame.dart';
 import '../protocol/payloads.dart';
@@ -54,8 +56,8 @@ class _Phone {
 ///
 /// To the chat code it looks like a board that is `connected` while at least
 /// one phone is linked and `scanning` otherwise. Every phone advertises and
-/// scans at once. Phones pass frames on to each other ([_relayOn]), never to a
-/// board (PROTOCOL.md §7.6).
+/// scans at once. Phones pass frames on to each other ([_relayOn]); what goes
+/// on to a board is up to [onPassing] (PROTOCOL.md §7.6, §7.7).
 class PhoneMeshLink extends NodeLink {
   PhoneMeshLink({
     required this.bluetooth,
@@ -124,6 +126,33 @@ class PhoneMeshLink extends NodeLink {
   /// Our last ANNOUNCE, for phones that link up later.
   BleSend? _announce;
 
+  /// Whether this phone has no working board, so that its frames ask a bridge
+  /// to send them on (PROTOCOL.md §7.7).
+  bool Function() needsLora = () => false;
+
+  /// Gets every new frame that isn't for this phone's user.
+  void Function(Frame f, {required bool direct})? onPassing;
+
+  /// People heard on LoRa through a bridge: user id -> when.
+  final Map<int, DateTime> _onLora = {};
+  _Phone? _bridge;
+  DateTime? _bridgeAt;
+
+  /// Whose phone brings this one LoRa messages, or null.
+  int? get loraVia {
+    final at = _bridgeAt;
+    return at == null || now().difference(at) >= reachFor || !needsLora()
+        ? null
+        : _bridge?.userId;
+  }
+
+  final Set<int> _stay = {};
+  @override
+  void stayNearby(int msgId) {
+    _stay.add(msgId);
+    if (_stay.length > 64) _stay.remove(_stay.first);
+  }
+
   BleProblem? _problem;
   BleProblem? get problem => _problem;
 
@@ -135,7 +164,10 @@ class PhoneMeshLink extends NodeLink {
   /// Linked, or heard through other phones a short while ago.
   @override
   bool reaches(int userId) =>
-      near.contains(userId) || _inReach(phoneIdOf(userId));
+      near.contains(userId) ||
+      _inReach(phoneIdOf(userId)) ||
+      loraVia != null &&
+          now().difference(_onLora[userId] ?? DateTime(0)) < reachFor;
 
   bool _inReach(int phone) =>
       _far[phone]?.values.any((at) => now().difference(at) < reachFor) ?? false;
@@ -252,6 +284,8 @@ class PhoneMeshLink extends NodeLink {
     _waiting.clear();
     _seen.clear();
     _far.clear();
+    _onLora.clear();
+    _bridge = _bridgeAt = null;
     _answerTimer?.cancel();
     _answerTimer = null;
     _answeredAt = null;
@@ -408,6 +442,7 @@ class PhoneMeshLink extends NodeLink {
       return;
     }
     final key = _keyOf(f);
+    final bridged = f.type == FrameType.bridged;
     final has = _seen[key];
     // With the TTL it was sent with: two people can share a phone id.
     final direct =
@@ -416,12 +451,28 @@ class PhoneMeshLink extends NodeLink {
         (f.ttl == phoneTtl || f.type == FrameType.roomAck);
     if (has != null) {
       has.add(p); // no need to send it there any more
-      if (!direct && f.src != phoneId) (_far[f.src] ??= {})[p] = now();
+      if (!direct && !bridged && f.src != phoneId) {
+        (_far[f.src] ??= {})[p] = now();
+      }
+      // From a courier, when our receipt was lost: the chat code answers it
+      // again, but not a copy that is seconds old. It is never passed on.
+      if (f.type == FrameType.dm && isFor(userId, f)) {
+        onBytesFromNode(BleRecv(rssi: 0, frame: raw).encode());
+      }
       return;
     }
     _remember(key).add(p);
-    if (!direct) _heardFar(p, f);
-    if (!_isFor(userId, f) && f.ttl > 0) _relayLater(p, f, key);
+    if (bridged) {
+      _heardLora(p, f);
+    } else if (!direct) {
+      _heardFar(p, f);
+    }
+    if (!isFor(userId, f)) {
+      if (f.ttl > 0) _relayLater(p, f, key);
+      onPassing?.call(f, direct: direct);
+    } else if (f.type == FrameType.dmAck) {
+      _tellCarriers(p, f);
+    }
     if (f.dst != broadcastId && f.dst != phoneId) return;
     // 0 = not measured: it came through others, or the link comes from a phone
     // we never scanned.
@@ -436,6 +487,74 @@ class PhoneMeshLink extends NodeLink {
   Set<_Phone> _remember(String key) {
     if (_seen.length >= _maxSeen) _seen.remove(_seen.keys.first);
     return _seen[key] = {};
+  }
+
+  /// Our DM arrived. Phones that took a copy may not have seen its receipt, and
+  /// would keep trying (PROTOCOL.md §7.7). They don't pass this on.
+  void _tellCarriers(_Phone from, Frame f) {
+    final int acked;
+    try {
+      acked = DmAckPayload.decode(f.payload).ackedMsgId;
+    } on PayloadFormatException {
+      return;
+    }
+    final done = Frame(
+      type: f.type,
+      ttl: 0,
+      src: f.src,
+      dst: f.dst,
+      msgId: f.msgId,
+      payload: f.payload,
+    ).encode();
+    if (_sending.containsKey(acked)) _sending[acked] = done;
+    for (final p in _phones.values.toList()) {
+      if (p != from && tookIt(acked).contains(p.userId)) {
+        unawaited(_write(p, PhoneFrame(done)));
+      }
+    }
+  }
+
+  /// Messages still being written to somebody, with the receipt if it is here
+  /// already.
+  final Map<int, Uint8List?> _sending = {};
+
+  void _heardLora(_Phone p, Frame f) {
+    _bridge = p;
+    _bridgeAt = now();
+    try {
+      final inner = BridgedPayload.decode(f.payload);
+      if (inner.type == FrameType.announce) {
+        final a = AnnouncePayload.decode(inner.payload);
+        _onLora[userIdFromPublicKey(a.publicKey)] = now();
+      }
+    } on PayloadFormatException {
+      // Not ours to judge: the chat code ignores it.
+    }
+  }
+
+  /// Sends a frame from LoRa to the linked phones, unless it is known here.
+  void pass(Frame f) {
+    if (state != LinkState.connected) return;
+    final key = _keyOf(f);
+    // The bridge lets the same DM through twice only for a courier's copy.
+    if (_seen.containsKey(key) && f.type != FrameType.dm) return;
+    _remember(key);
+    final frame = PhoneFrame(f.encode());
+    for (final p in _targets(f)) {
+      unawaited(_write(p, frame));
+    }
+  }
+
+  /// Hands [f] to one linked phone: it may know the way from there. False if it
+  /// didn't get it.
+  Future<bool> passTo(int userId, Frame f) async {
+    final p = _phones.values.where((p) => p.userId == userId).firstOrNull;
+    if (p == null) return false;
+    final key = _keyOf(f);
+    (_seen[key] ?? _remember(key)).add(p);
+    final ok = await _write(p, PhoneFrame(f.encode()));
+    if (!ok) _seen[key]?.remove(p);
+    return ok;
   }
 
   /// Someone further away. If they are new, they don't know about us either:
@@ -512,6 +631,7 @@ class PhoneMeshLink extends NodeLink {
     if (p == null) return;
     p.helloTimer?.cancel();
     _far.removeWhere((_, via) => (via..remove(p)).isEmpty);
+    if (_bridge == p) _bridge = _bridgeAt = null;
     if (state == LinkState.connected && nearby == 0) {
       setState(LinkState.scanning);
     } else {
@@ -526,6 +646,7 @@ class PhoneMeshLink extends NodeLink {
   Frame _frame(BleSend s, {int? msgId}) {
     final f = Frame(
       type: s.type,
+      flags: _marks(s) ? FrameFlags.needsLora : 0,
       ttl: s.ttl == 0 ? 0 : phoneTtl,
       src: phoneId,
       dst: s.dst,
@@ -536,18 +657,36 @@ class PhoneMeshLink extends NodeLink {
     return f;
   }
 
+  /// Whether [s] should cross to LoRa: not if its recipient is right here.
+  bool _marks(BleSend s) {
+    if (!needsLora() ||
+        !BridgedPayload.canCarry(s.type) ||
+        _stay.contains(s.msgId)) {
+      return false;
+    }
+    final f = Frame(
+      type: s.type,
+      ttl: 0,
+      src: phoneId,
+      dst: s.dst,
+      msgId: s.msgId,
+      payload: s.payload,
+    );
+    return !near.any((user) => isFor(user, f));
+  }
+
   /// Just the recipient if they are linked, otherwise everyone: somebody may
   /// know the way. A second link to the same person only lasts a moment, and
   /// their phone ignores copies.
   List<_Phone> _targets(Frame f) {
     final all = _phones.values.where((p) => p.userId != null).toList();
-    final them = all.where((p) => _isFor(p.userId!, f)).toList();
+    final them = all.where((p) => isFor(p.userId!, f)).toList();
     return them.isEmpty ? all : them;
   }
 
   /// Whether [f] is addressed to [user]. Two people can share a phone id, so
   /// the user id decides where the payload has one.
-  static bool _isFor(int user, Frame f) {
+  static bool isFor(int user, Frame f) {
     if (f.dst == broadcastId) return false;
     try {
       switch (f.type) {
@@ -602,6 +741,11 @@ class PhoneMeshLink extends NodeLink {
   @override
   Set<int> tookIt(int msgId) => _took[msgId] ?? const {};
 
+  final Set<int> _marked = {}; // of [_took]: couriers only keep marked ones
+  @override
+  Set<int> carriersOf(int msgId) =>
+      _marked.contains(msgId) ? tookIt(msgId) : const {};
+
   /// Answers like a board. False if no phone got it.
   @override
   Future<bool> submit(BleMessage message) async {
@@ -610,15 +754,32 @@ class PhoneMeshLink extends NodeLink {
     final took = <int>{};
     final frame = _frame(message);
     final raw = PhoneFrame(frame.encode());
+    final id = message.msgId;
+    _sending[id] = null;
     await Future.wait([
       for (final p in _targets(frame))
         _write(p, raw).then((ok) {
           if (ok) took.add(p.userId!);
         }),
     ]);
+    final receipt = _sending.remove(id);
+    if (receipt != null) {
+      for (final p in _phones.values.toList()) {
+        if (took.contains(p.userId)) unawaited(_write(p, PhoneFrame(receipt)));
+      }
+    }
     if (_disposed || took.isEmpty) return false;
     _took[message.msgId] = took;
-    if (_took.length > 32) _took.remove(_took.keys.first);
+    if (frame.flags & FrameFlags.needsLora != 0) {
+      _marked.add(message.msgId);
+    } else {
+      _marked.remove(message.msgId);
+    }
+    if (_took.length > 32) {
+      final oldest = _took.keys.first;
+      _took.remove(oldest);
+      _marked.remove(oldest);
+    }
     onBytesFromNode(
       BleTxDone(msgId: message.msgId, status: TxStatus.sent).encode(),
     );

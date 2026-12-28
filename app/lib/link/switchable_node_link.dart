@@ -4,6 +4,7 @@ import 'dart:math';
 import '../demo/fake_node_link.dart';
 import '../protocol/ble_message.dart';
 import 'ble_node_link.dart';
+import 'mesh_bridge.dart';
 import 'node_link.dart';
 import 'phone_mesh_link.dart';
 
@@ -21,13 +22,26 @@ class SwitchableNodeLink extends NodeLink {
     this.phones,
     bool useDemo = false,
     this.demoOnly = false,
+    Random? random,
   }) : _useDemo = useDemo || demoOnly,
        super(now: demo.now) {
     real.addListener(_onRealChanged);
     demo.addListener(notifyListeners);
     phones?.addListener(notifyListeners);
+    final p = phones;
+    bridge = p == null
+        ? null
+        : MeshBridge(
+            board: real,
+            phones: p,
+            userId: p.userId,
+            now: now,
+            random: random,
+          );
+    p?.needsLora = () => !_boardWorks;
     _subs = [
       real.messages.listen((m) {
+        if (!_useDemo) bridge?.onBoardMessage(m);
         if (active == real) {
           _hear(m);
         } else if (_usePhones && real.state == LinkState.connected) {
@@ -49,6 +63,12 @@ class SwitchableNodeLink extends NodeLink {
 
   /// Null where Bluetooth mode isn't offered.
   final PhoneMeshLink? phones;
+
+  /// Between [real] and [phones] (DECISIONS #118).
+  late final MeshBridge? bridge;
+
+  bool get _boardWorks =>
+      real.state == LinkState.connected && real.identified;
 
   /// True where there's no Bluetooth (the web preview).
   final bool demoOnly;
@@ -185,6 +205,17 @@ class SwitchableNodeLink extends NodeLink {
       ? (_useDemo ? null : this.phones)
       : (_usePhones || _between ? null : active);
   @override
+  NodeLink? get toGuests =>
+      _useDemo || _usePhones || _between ? null : bridge?.toGuests;
+  @override
+  bool get helpsNearby {
+    final b = bridge;
+    return toGuests != null && _boardWorks && b!.enabled && b.guests > 0;
+  }
+
+  @override
+  Set<int> carriersOf(int msgId) => active.carriersOf(msgId);
+  @override
   Set<int> get near => active.near;
   @override
   bool reaches(int userId) => active.reaches(userId);
@@ -261,6 +292,7 @@ class SwitchableNodeLink extends NodeLink {
     for (final s in _subs) {
       s.cancel();
     }
+    bridge?.dispose();
     real.removeListener(_onRealChanged);
     demo.removeListener(notifyListeners);
     phones?.removeListener(notifyListeners);
