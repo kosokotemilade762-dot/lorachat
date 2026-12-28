@@ -148,6 +148,25 @@ Future<AppServices> createServices({
         useDemo: data.settings[AppSettings.demoModeKey] == 'true',
         demoOnly: kIsWeb,
       );
+  // Before the board comes back: whether this phone helps others, and their
+  // sealed DMs it was carrying (DECISIONS #118).
+  final bridge = nodeLink is SwitchableNodeLink ? nodeLink.bridge : null;
+  if (bridge != null) {
+    bridge.enabled = data.settings[AppSettings.helpNearbyKey] != 'false';
+    final old = DateTime.now().subtract(Couriers.keepFor);
+    void save(Future<void> write) => unawaited(
+      write.catchError((Object e) => debugPrint('Couriers: not saved: $e')),
+    );
+    save(chatRepo.forgetCarriedBefore(old));
+    bridge.couriers
+      ..onKept = ((c) =>
+          save(chatRepo.addCarried(c.key, c.frame.encode(), c.since)))
+      ..onDropped = ((key) => save(chatRepo.removeCarried(key)))
+      ..restore([
+        for (final c in data.carried)
+          if (bridge.enabled && c.$2.isAfter(old)) c,
+      ]);
+  }
   // Come back to the last board by itself (fix 3).
   if (nodeLink is SwitchableNodeLink && !nodeLink.demoOnly) {
     BoardMemory(
@@ -155,17 +174,6 @@ Future<AppServices> createServices({
       repo: chatRepo,
       savedId: data.settings[BoardMemory.idKey],
     ).start(data.settings, resume: !nodeLink.usingDemo);
-  }
-  if (nodeLink is SwitchableNodeLink) {
-    // Other people's sealed DMs this phone was carrying (DECISIONS #118).
-    final old = DateTime.now().subtract(Couriers.keepFor);
-    await chatRepo.forgetCarriedBefore(old);
-    nodeLink.bridge?.couriers
-      ?..onKept = ((c) => unawaited(
-        chatRepo.addCarried(c.key, c.frame.encode(), c.since),
-      ))
-      ..onDropped = ((key) => unawaited(chatRepo.removeCarried(key)))
-      ..restore(data.carried.where((c) => c.$2.isAfter(old)));
   }
   final service = ChatService(
     link: nodeLink,

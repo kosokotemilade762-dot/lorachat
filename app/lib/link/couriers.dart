@@ -130,6 +130,8 @@ class Couriers {
 
   /// A receipt that passed by: its DM arrived, so nobody has to carry that any
   /// more. If we did, the sender may not hear of it, so we carry the receipt.
+  /// We can't check whether it's real (only the two of them have the key), just
+  /// whether it comes from where the DM went.
   void onAck(Frame f) {
     final DmAckPayload a;
     try {
@@ -143,7 +145,8 @@ class Couriers {
           (c) =>
               c.frame.type == FrameType.dm &&
               c.frame.msgId == a.ackedMsgId &&
-              c.frame.src == sender,
+              c.frame.src == sender &&
+              c.frame.dst == f.src,
         )
         .toList();
     if (done.isEmpty) return;

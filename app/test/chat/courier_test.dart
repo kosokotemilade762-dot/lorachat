@@ -327,10 +327,10 @@ void main() {
 
     test('a receipt stays until its sender really has it', () async {
       c.keep(to(0x60000, 1, src: phoneIdOf(0x50000)));
-      final receipt = Frame(
+      Frame receipt(int src) => Frame(
         type: FrameType.dmAck,
         ttl: 3,
-        src: 6,
+        src: src,
         dst: phoneIdOf(0x50000),
         msgId: 2,
         payload: DmAckPayload(
@@ -339,7 +339,11 @@ void main() {
           mac: Uint8List(8),
         ).encode(),
       );
-      c.onAck(receipt);
+      c.onAck(receipt(77));
+      near = {0x70000};
+      await later(const Duration(minutes: 1));
+      expect(given.single.$2.type, FrameType.dm, reason: 'not from there');
+      c.onAck(receipt(phoneIdOf(0x60000)));
       expect(c.length, 1, reason: 'the receipt instead of the DM');
       near = {0x50000};
       works = false;
