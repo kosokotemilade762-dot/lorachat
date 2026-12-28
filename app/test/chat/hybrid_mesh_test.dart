@@ -119,6 +119,18 @@ void main() {
     });
   });
 
+  test('the board is busy for a moment: it still crosses', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, three], lora: _) = scene(fake);
+      two.board.failWrites = true;
+      one.chat.sendText(_mesh, 'wait for it');
+      fake.elapse(const Duration(seconds: 6));
+      two.board.failWrites = false;
+      fake.elapse(const Duration(seconds: 15));
+      expect(texts(three, _mesh), ['wait for it']);
+    });
+  });
+
   test('A3: group messages, an SOS and its end, both ways', () {
     fakeAsync((fake) {
       final (apps: [one, two, three], lora: _) = scene(fake);

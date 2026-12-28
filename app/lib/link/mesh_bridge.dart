@@ -77,6 +77,12 @@ class MeshBridge {
   /// One less than a phone's own: these aren't straight from their sender.
   static const _ttl = PhoneMeshLink.phoneTtl - 1;
 
+  /// After this the same copy of a DM comes from a courier, not a relay.
+  static const againAfter = Duration(minutes: 2);
+
+  /// A board that is gone or busy gets this many more tries, [refill] apart.
+  static const maxRetries = 6;
+
   static const _maxCrossed = 512;
   static const _maxPeople = 16;
 
@@ -93,16 +99,18 @@ class MeshBridge {
   }
 
   void _forget() {
-    for (final t in _waiting.values) {
-      t.cancel();
+    for (final w in _waiting.values) {
+      w.cancel(sent: false);
     }
     _waiting.clear();
     _guests.clear();
   }
 
   /// Frames that crossed, either way: none ever goes back.
-  final _crossed = <String>{};
-  final Map<String, Timer> _waiting = {};
+  final _crossed = <String, DateTime>{};
+  final Map<String, _Waiting> _waiting = {};
+  bool _disposed = false;
+
   final Map<int, DateTime> _guests = {}; // phone id -> last heard
 
   /// The newest ANNOUNCE of people on LoRa, as it goes to phones: a new guest
@@ -127,8 +135,23 @@ class MeshBridge {
   static String _keyOf(Frame f) => '${f.src}:${f.msgId}:${crc16(f.payload)}';
 
   bool _cross(String key) {
-    if (!_crossed.add(key)) return false;
-    if (_crossed.length > _maxCrossed) _crossed.remove(_crossed.first);
+    if (_crossed.containsKey(key)) return false;
+    _crossed[key] = now();
+    if (_crossed.length > _maxCrossed) _crossed.remove(_crossed.keys.first);
+    return true;
+  }
+
+  /// A DM for somebody we help that a courier sends again: their first receipt
+  /// was lost, so they must get it once more to answer it.
+  bool _onceMore(String key, Frame inner) {
+    final at = _crossed[key];
+    if (at == null ||
+        inner.type != FrameType.dm ||
+        !isGuest(inner.dst) ||
+        now().difference(at) < againAfter) {
+      return false;
+    }
+    _crossed[key] = now();
     return true;
   }
 
@@ -158,22 +181,40 @@ class MeshBridge {
   }
 
   /// A carried frame, once more. Boards have forgotten the last time by now.
-  bool _again(Frame f) {
+  /// Null if there's no room for it now; otherwise whether the board took it.
+  Future<bool>? _again(Frame f) {
     final p = BridgedPayload.wrap(f, fromBoard: false);
-    if (p == null) return true; // never fits: don't keep trying
-    if (!_enabled || !_boardUp || _waiting.length >= maxWaiting) return false;
+    if (p == null) return Future.value(true); // never fits: don't keep trying
+    if (!_enabled || !_boardUp || _waiting.length >= maxWaiting) return null;
     final key = _keyOf(f);
+    if (_waiting.containsKey(key)) return Future.value(false); // on its way
     _cross(key);
-    if (!_waiting.containsKey(key)) {
-      _later(key, _rng.nextInt(maxWaitMs), f.msgId, p.encode());
-    }
-    return true;
+    final done = Completer<bool>();
+    _later(key, _rng.nextInt(maxWaitMs), f.msgId, p.encode(), done: done);
+    return done.future;
   }
 
-  void _later(String key, int ms, int msgId, Uint8List payload) {
-    _waiting[key] = Timer(Duration(milliseconds: ms), () {
+  void _later(
+    String key,
+    int ms,
+    int msgId,
+    Uint8List payload, {
+    int tries = 0,
+    Completer<bool>? done,
+  }) {
+    void retry() {
+      if (tries < maxRetries) {
+        final next = refill.inMilliseconds;
+        _later(key, next, msgId, payload, tries: tries + 1, done: done);
+      } else {
+        _crossed.remove(key); // a new copy may cross
+        done?.complete(false);
+      }
+    }
+
+    final timer = Timer(Duration(milliseconds: ms), () async {
       _waiting.remove(key);
-      if (!_boardUp) return; // the sender tries again
+      if (!_boardUp) return retry();
       final t = now();
       final passed = max(0, t.difference(_tokensAt).inMilliseconds);
       _tokensAt = t;
@@ -183,22 +224,35 @@ class MeshBridge {
       );
       if (_tokens < 1) {
         final missing = (1 - _tokens) * refill.inMilliseconds;
-        _later(key, missing.ceil() + 1, msgId, payload);
+        _later(
+          key,
+          missing.ceil() + 1,
+          msgId,
+          payload,
+          tries: tries,
+          done: done,
+        );
         return;
       }
       _tokens--;
-      unawaited(
-        board.submit(
-          BleSend(
-            type: FrameType.bridged,
-            dst: broadcastId,
-            ttl: loraTtl,
-            msgId: msgId,
-            payload: payload,
-          ),
+      final sent = await board.submit(
+        BleSend(
+          type: FrameType.bridged,
+          dst: broadcastId,
+          ttl: loraTtl,
+          msgId: msgId,
+          payload: payload,
         ),
       );
+      if (_disposed || !_enabled) {
+        done?.complete(sent);
+      } else if (sent) {
+        done?.complete(true);
+      } else {
+        retry();
+      }
     });
+    _waiting[key] = _Waiting(timer, done);
   }
 
   void _welcome(int phone) {
@@ -277,9 +331,10 @@ class MeshBridge {
       if (p.fromBoard) return null; // that kind only travels between phones
       final inner = p.unwrap(f);
       final key = _keyOf(inner);
-      _waiting.remove(key)?.cancel(); // another bridge was first
+      _waiting.remove(key)?.cancel(sent: true); // another bridge was first
       if (inner.type == FrameType.dmAck) couriers.onAck(inner);
-      if (!_cross(key) || PhoneMeshLink.isFor(userId, inner)) return null;
+      if (PhoneMeshLink.isFor(userId, inner)) return null;
+      if (!_cross(key) && !_onceMore(key, inner)) return null;
       final out = Frame(
         type: inner.type,
         ttl: _ttl,
@@ -309,12 +364,24 @@ class MeshBridge {
   }
 
   void dispose() {
+    _disposed = true;
     _forget();
     couriers.dispose();
     phones
       ..onPassing = null
       ..removeListener(_onPhones);
     toGuests.dispose();
+  }
+}
+
+/// A frame about to go out.
+class _Waiting {
+  _Waiting(this._timer, this._done);
+  final Timer _timer;
+  final Completer<bool>? _done;
+  void cancel({required bool sent}) {
+    _timer.cancel();
+    _done?.complete(sent);
   }
 }
 
