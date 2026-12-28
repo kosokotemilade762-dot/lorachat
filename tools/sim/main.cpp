@@ -1083,7 +1083,8 @@ bool parse(int argc, char** argv, Options& o) {
   // Negative times and counts would wrap around to huge ones.
   if (o.minutes < 1 || o.nodes > kMaxNodes || o.suppressAfter < 0 || o.relayMinMs < 0 ||
       o.relayMaxMs < o.relayMinMs || o.backoffMaxMs < 0 || o.relaySlots < 0 ||
-      o.imgBusyPermille < 0 || o.imgSuppress < 0 || o.imgBudget < 0) {
+      o.imgBusyPermille < 0 || o.imgSuppress < 0 || o.imgBudget < 0 ||
+      o.locPeople < 1 || o.locPeople > 16 || o.locTtl < 0 || o.locTtl > 7) {
     return false;
   }
   // Each group needs at least 2 phones.

@@ -19,7 +19,7 @@ With two phones and two boards you can still do tests 1 to 4 if somebody lends y
 | 1 | B and C connect to their boards. A: Board → **Bluetooth mode**. Put A next to B. Wait 2 minutes | A's bar says "1 phone nearby · LoRa through" and B's name. A sees C in People, and C sees A. |
 | 2 | Send 10 DMs from A to C, and 10 back | All show delivered, once each. B sees none of them. |
 | 3 | Send a #mesh message from A, and one from C | Both are on all three phones, once each. |
-| 4 | B: Settings → turn off **Help nearby phones reach LoRa**. Send a #mesh message from A | It is on B, not on C. A's bar loses "LoRa through" after a few minutes. Turn the switch on again. |
+| 4 | B: Settings → turn off **Help nearby phones reach LoRa**. Send a #mesh message from A | It is on B, not on C. A's bar can keep saying "LoRa through" for up to 15 minutes. Turn the switch on again. |
 
 ## Location
 
@@ -52,6 +52,8 @@ Please write down: phone models, how long tests 1 and 2 took, and the battery B 
 ## Known limits
 
 - B's phone has to keep the app running. An iPhone in a pocket may stop it after a while.
+- "LoRa through Sam" means: something came over LoRa through Sam's phone in the last 15 minutes. If his board dies,
+  it stays that long. If Sam only passed it on, it names Sam and not the owner of the board.
 - Pictures don't cross between Bluetooth and LoRa.
 - "heard by N" doesn't count phones on the other side of the bridge.
 - "Carried by N" counts phones that took the message. One with the switch off drops it.

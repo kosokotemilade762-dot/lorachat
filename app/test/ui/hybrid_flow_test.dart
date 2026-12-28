@@ -9,9 +9,11 @@ import 'package:lorachat/link/node_link.dart';
 import 'package:lorachat/link/phone_mesh_link.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/settings/app_settings.dart';
+import 'package:lorachat/theme/app_icons.dart';
 import 'package:lorachat/ui/screens/person_location_sheet.dart';
 import 'package:lorachat/ui/screens/phone_mode_help_screen.dart';
 import 'package:lorachat/ui/screens/thread_screen.dart';
+import 'package:lorachat/ui/widgets/composer.dart';
 
 import '../link/phone_mesh_link_test.dart' show FakeAir, FakePhone;
 import 'app_flow_test.dart' show settle;
@@ -118,6 +120,53 @@ void main() {
       200,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a draft too long for a reply can be shortened, or sent urgent', (
+    tester,
+  ) async {
+    final draft = TextEditingController(text: 'x' * 140);
+    addTearDown(draft.dispose);
+    final sent = <String>[];
+    Future<bool> send(String t) async {
+      sent.add(t);
+      return false;
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Composer(
+            enabled: true,
+            controller: draft,
+            onSend: send,
+            onSendOptions: (t) => send('options $t'),
+            replyingTo: ChatMessage(
+              msgId: 1,
+              text: 'hi',
+              outgoing: false,
+              at: DateTime.now(),
+              senderUserId: _sam,
+              senderName: 'Sam',
+            ),
+          ),
+        ),
+      ),
+    );
+    final button = find.byIcon(AppIcons.send);
+    await tester.tap(button);
+    expect(sent, isEmpty);
+    await tester.longPress(button);
+    expect(sent.single, startsWith('options'));
+    await tester.enterText(find.byType(TextField), 'x' * 139);
+    expect(draft.text, hasLength(139));
+    await tester.enterText(find.byType(TextField), 'x' * 141);
+    expect(draft.text, hasLength(139));
+    // What is sent has no space at the end.
+    await tester.enterText(find.byType(TextField), '${'x' * 135} ');
+    await tester.pump();
+    await tester.tap(button);
+    expect(sent.last, 'x' * 135);
   });
 
   test('a position from a list says who passed it on', () {

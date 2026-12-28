@@ -272,6 +272,29 @@ void main() {
     });
   });
 
+  test('Find asked without a connection: it asks again when there is one', () {
+    fakeAsync((fake) {
+      final ([one, _, three, _], lora) = scene(fake);
+      final w = Walker(fake, one)..share(_mesh);
+      final finder = Walker(fake, three);
+      fake.elapse(const Duration(seconds: 20));
+      three.link.real.disconnect();
+      fake.elapse(const Duration(seconds: 2));
+      finder.loc.find(one.userId);
+      fake.elapse(const Duration(seconds: 2));
+      lora
+        ..give(three, 0x0303)
+        ..sent.clear();
+      fake.elapse(const Duration(seconds: 5));
+      expect(w.loc.beingFound, isFalse);
+      finder.loc.find(one.userId);
+      fake.elapse(const Duration(seconds: 10));
+      expect(w.loc.beingFound, isTrue);
+      w.loc.dispose();
+      finder.loc.dispose();
+    });
+  });
+
   test('Find does nothing for someone who shares nothing', () {
     fakeAsync((fake) {
       final ([one, _, three, _], lora) = scene(fake);

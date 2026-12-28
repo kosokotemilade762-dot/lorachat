@@ -13,6 +13,7 @@ import '../../theme/app_sizes.dart';
 import 'message_extras.dart';
 
 /// Rejects edits that would exceed [maxBytes] UTF-8 bytes (LoRa packet budget).
+/// A draft that is too long already (a reply has less room) can get shorter.
 class Utf8LengthLimitingFormatter extends TextInputFormatter {
   Utf8LengthLimitingFormatter(this.maxBytes);
   final int maxBytes;
@@ -21,7 +22,12 @@ class Utf8LengthLimitingFormatter extends TextInputFormatter {
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
-  ) => utf8.encode(newValue.text).length > maxBytes ? oldValue : newValue;
+  ) {
+    final n = utf8.encode(newValue.text).length;
+    return n <= maxBytes || n < utf8.encode(oldValue.text).length
+        ? newValue
+        : oldValue;
+  }
 }
 
 /// Text field + send button. Shows a byte counter near the 140-byte limit.
@@ -85,12 +91,15 @@ class _ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
-    _bytes = utf8.encode(_controller.text).length;
+    _bytes = _length;
     _controller.addListener(_count);
   }
 
+  /// Of what would be sent.
+  int get _length => utf8.encode(_controller.text.trim()).length;
+
   void _count() {
-    final n = utf8.encode(_controller.text).length;
+    final n = _length;
     if (n != _bytes) setState(() => _bytes = n);
   }
 
@@ -288,7 +297,11 @@ class _ComposerState extends State<Composer> {
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: canSend ? _send : null,
-                onLongPress: canSend ? _sendOptions : null,
+                // Urgent drops the reply, so it has the full room.
+                onLongPress:
+                    widget.enabled && _bytes > 0 && _bytes <= maxTextBytes
+                    ? _sendOptions
+                    : null,
                 child: SizedBox.square(
                   dimension: AppSizes.minTapTarget + 4,
                   child: Icon(
