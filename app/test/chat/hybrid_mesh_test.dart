@@ -1,10 +1,12 @@
 // Bluetooth and LoRa as one network (PROTOCOL.md §7.7, DECISIONS #118).
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/chat/room_invite.dart';
 import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
@@ -257,7 +259,11 @@ void main() {
     fakeAsync((fake) {
       final (apps: [one, _, _], lora: _) = scene(fake);
       String? room;
-      one.chat.joinRoom('crew', 'a long password').then((r) => room = r.$1);
+      one.chat
+          .joinInvite(
+            RoomInvite(name: '#crew', key: Uint8List(32), protectedRoom: true),
+          )
+          .then((id) => room = id);
       fake.elapse(const Duration(seconds: 30));
       String? error;
       one.chat

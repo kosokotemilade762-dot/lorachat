@@ -103,7 +103,7 @@ void main() {
       final ([one, two, three, _], air, lora) = alone(fake);
       air.meet('One', 'Two');
       fake.elapse(const Duration(minutes: 2));
-      lora.lost = (_, to) => to == 0x0303;
+      lora.lost = (f, to) => to == 0x0303 || f.src == 0x0303;
       one.chat.sendText(one.dm(three), 'where are you?');
       fake.elapse(const Duration(hours: 3));
       expect(three.withApp(one), isEmpty);
