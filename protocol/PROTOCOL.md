@@ -1168,7 +1168,7 @@ A phone with a working board (connected, and it said who it is) is a **bridge**,
   meant for phones nearby (live positions and SOS every 12 s). Relays keep `flags`.
 - **To LoRa:** a marked frame that isn't for the bridge's own user goes in an envelope (§3.10) after a
   random **0.3–3 s** (DM **0.3–2 s**, DM_ACK **0–0.3 s**), TTL 3. Not if the same envelope is heard over LoRa meanwhile:
-  another bridge was first. If the board is gone or busy: again every 5 s, for 30 s. All together a burst of **8**, then **1 per 5 s**, at most 16 waiting.
+  another bridge was first. If the board is gone, or its queue is full (`TX_DONE`): again every 5 s, for 30 s. All together a burst of **8**, then **1 per 5 s**, at most 16 waiting.
 - **To phones:** only if a marked frame was heard in the last **15 min**. An envelope with a phone's frame
   is opened and the inner frame sent as it is (without the mark), unless it is for the bridge's own
   user. A board's ANNOUNCE, ROOM_MSG or LOC_LIST goes in an envelope with bit 7 set and the board as the

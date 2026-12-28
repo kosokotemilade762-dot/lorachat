@@ -173,10 +173,15 @@ const _added = <int, List<String>>{
     'CREATE TABLE deleted_messages(key TEXT PRIMARY KEY, at_ms INTEGER NOT NULL)',
     'CREATE TABLE blobs(key TEXT PRIMARY KEY, data BLOB NOT NULL)',
   ],
+  // Only in test builds.
+  9: [
+    'CREATE TABLE carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL)',
+    "INSERT INTO carried VALUES('old', x'00', 1)",
+  ],
 };
 
 void main() {
-  for (var version = 1; version <= 8; version++) {
+  for (var version = 1; version <= 9; version++) {
     test('a real v$version database keeps its chats when it upgrades', () async {
       sqfliteFfiInit();
       final dir = await Directory.systemTemp.createTemp('lorachat_old');

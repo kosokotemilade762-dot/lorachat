@@ -39,6 +39,7 @@ class FakeTransport implements BleTransport {
   Completer<void>? slowWrites;
   bool noInfo = false;
   bool noTxDone = false;
+  bool queueFull = false;
   Completer<BleRadioStatus>? slowStatus;
   final statusCtrl = StreamController<BleRadioStatus>.broadcast();
   int mtuAsked = 0;
@@ -106,6 +107,8 @@ class FakeTransport implements BleTransport {
             fwVersion: '0.4.0',
           ),
         );
+      case final BleSend s when queueFull:
+        toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.queueFull));
       case BleSend() when noTxDone:
         break;
       case final BleSend s:

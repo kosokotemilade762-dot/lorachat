@@ -43,8 +43,13 @@ class Composer extends StatefulWidget {
     this.onAttach,
     this.onPoll,
     required this.onSendOptions,
+    this.canBeUrgent = true,
     this.controller,
   });
+
+  /// Urgent is among the send options (not in #mesh). It drops the reply, so it
+  /// has the full room.
+  final bool canBeUrgent;
 
   /// Holds the draft; the chat keeps it while the composer is hidden.
   final TextEditingController? controller;
@@ -297,9 +302,12 @@ class _ComposerState extends State<Composer> {
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: canSend ? _send : null,
-                // Urgent drops the reply, so it has the full room.
                 onLongPress:
-                    widget.enabled && _bytes > 0 && _bytes <= maxTextBytes
+                    canSend ||
+                        widget.canBeUrgent &&
+                            widget.enabled &&
+                            _bytes > 0 &&
+                            _bytes <= maxTextBytes
                     ? _sendOptions
                     : null,
                 child: SizedBox.square(

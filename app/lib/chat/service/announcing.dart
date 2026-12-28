@@ -245,6 +245,7 @@ mixin _Announcing on _ChatServiceCore {
     // names a board isn't from somebody without: a stranger put it in an
     // envelope.
     final proven = proof != null && (!bridged || proof.node == noNode);
+    if (proof != null && proof.node != noNode) _guests.remove(uid);
     if (!fromPhones && (proven || store.peer(uid)?.signKey == null)) {
       _heardOnLora(uid, guest: bridged);
     }

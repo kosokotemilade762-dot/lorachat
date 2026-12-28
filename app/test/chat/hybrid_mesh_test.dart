@@ -132,6 +132,32 @@ void main() {
     });
   });
 
+  test("the board's queue is full for a moment: it still crosses, once", () {
+    fakeAsync((fake) {
+      final (apps: [one, two, three], :lora) = scene(fake);
+      lora.sent.clear();
+      two.board.queueFull = true;
+      one.chat.sendText(_mesh, 'wait for it');
+      fake.elapse(const Duration(seconds: 6));
+      expect(texts(three, _mesh), isEmpty);
+      two.board.queueFull = false;
+      fake.elapse(const Duration(seconds: 15));
+      expect(texts(three, _mesh), ['wait for it']);
+      expect(lora.of(FrameType.bridged), hasLength(1));
+
+      // Switched off and on meanwhile: what was waiting is forgotten.
+      two.board.queueFull = true;
+      one.chat.sendText(_mesh, 'too late');
+      fake.elapse(const Duration(seconds: 4));
+      two.link.bridge!
+        ..enabled = false
+        ..enabled = true;
+      two.board.queueFull = false;
+      fake.elapse(const Duration(seconds: 40));
+      expect(texts(three, _mesh), ['wait for it']);
+    });
+  });
+
   test('A3: group messages, an SOS and its end, both ways', () {
     fakeAsync((fake) {
       final (apps: [one, two, three], lora: _) = scene(fake);

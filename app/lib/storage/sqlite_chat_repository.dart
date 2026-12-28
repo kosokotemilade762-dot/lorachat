@@ -21,7 +21,7 @@ class SqliteChatRepository implements ChatRepository {
   @override
   final bool plaintextOnDisk;
 
-  static const _version = 9;
+  static const _version = 10;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -285,6 +285,12 @@ class SqliteChatRepository implements ChatRepository {
     }
     if (from < 9) {
       // v9 (DECISIONS #118): sealed DMs carried for other people.
+      await _createV9Tables(db);
+    }
+    if (from == 9) {
+      // v10: test builds of v9 had no try counters. What was carried only
+      // lasts a day, so start over.
+      await db.execute('DROP TABLE IF EXISTS carried');
       await _createV9Tables(db);
     }
   }

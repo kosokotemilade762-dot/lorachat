@@ -48,7 +48,18 @@ mixin _LocationLists on _ChatServiceCore {
         Geo.distanceM(last.$1, point) >= ChatService.farMovedM;
   }
 
+  final Set<String> _listing = {}; // rooms whose list is being written
+
   Future<void> _sendLists(String room) async {
+    if (!_listing.add(room)) return;
+    try {
+      await _writeLists(room);
+    } finally {
+      _listing.remove(room);
+    }
+  }
+
+  Future<void> _writeLists(String room) async {
     final conv = store.conversation(room);
     final route = _route(phones: false);
     if (conv?.roomTag == null || route == null || !_listsOthers(room)) return;

@@ -83,6 +83,8 @@ class MeshBridge {
   /// A board that is gone or busy gets this many more tries, [refill] apart.
   static const maxRetries = 6;
 
+  static const answerWithin = Duration(seconds: 60);
+
   static const _maxCrossed = 512;
   static const _maxPeople = 16;
 
@@ -100,7 +102,7 @@ class MeshBridge {
 
   void _forget() {
     for (final w in _waiting.values) {
-      w.cancel(sent: false);
+      w.finish(sent: false);
     }
     _waiting.clear();
     _guests.clear();
@@ -109,7 +111,9 @@ class MeshBridge {
   /// Frames that crossed, either way: none ever goes back.
   final _crossed = <String, DateTime>{};
   final Map<String, _Waiting> _waiting = {};
-  bool _disposed = false;
+
+  /// Boards' answers we wait for, by msg_id.
+  final Map<int, Completer<int>> _answers = {};
 
   final Map<int, DateTime> _guests = {}; // phone id -> last heard
 
@@ -177,11 +181,13 @@ class MeshBridge {
       _ => maxWaitMs,
     };
     final least = f.type == FrameType.dmAck ? 0 : minWaitMs;
-    _later(key, least + _rng.nextInt(most - least), f.msgId, p.encode());
+    unawaited(
+      _later(key, least + _rng.nextInt(most - least), f.msgId, p.encode()),
+    );
   }
 
   /// A carried frame, once more. Boards have forgotten the last time by now.
-  /// Null if there's no room for it now; otherwise whether the board took it.
+  /// Null if there's no room for it now; otherwise whether the board sent it.
   Future<bool>? _again(Frame f) {
     final p = BridgedPayload.wrap(f, fromBoard: false);
     if (p == null) return Future.value(true); // never fits: don't keep trying
@@ -189,70 +195,62 @@ class MeshBridge {
     final key = _keyOf(f);
     if (_waiting.containsKey(key)) return Future.value(false); // on its way
     _cross(key);
-    final done = Completer<bool>();
-    _later(key, _rng.nextInt(maxWaitMs), f.msgId, p.encode(), done: done);
-    return done.future;
+    return _later(key, _rng.nextInt(maxWaitMs), f.msgId, p.encode());
   }
 
-  void _later(
-    String key,
-    int ms,
-    int msgId,
-    Uint8List payload, {
-    int tries = 0,
-    Completer<bool>? done,
-  }) {
-    void retry() {
-      if (tries < maxRetries) {
-        final next = refill.inMilliseconds;
-        _later(key, next, msgId, payload, tries: tries + 1, done: done);
-      } else {
-        _crossed.remove(key); // a new copy may cross
-        done?.complete(false);
-      }
-    }
+  /// Sends [payload] after [ms]. It can be called off until the board has
+  /// answered: then nothing is tried again.
+  Future<bool> _later(String key, int ms, int msgId, Uint8List payload) {
+    final w = _waiting[key] = _Waiting(key, msgId, payload);
+    _start(w, ms);
+    return w.done.future;
+  }
 
-    final timer = Timer(Duration(milliseconds: ms), () async {
-      _waiting.remove(key);
-      if (!_boardUp) return retry();
-      final t = now();
-      final passed = max(0, t.difference(_tokensAt).inMilliseconds);
-      _tokensAt = t;
-      _tokens = min(
-        burst.toDouble(),
-        _tokens + passed / refill.inMilliseconds,
+  void _start(_Waiting w, int ms) =>
+      w.timer = Timer(Duration(milliseconds: ms), () => _try(w));
+
+  Future<void> _try(_Waiting w) async {
+    if (!_boardUp) return _retry(w);
+    final t = now();
+    final passed = max(0, t.difference(_tokensAt).inMilliseconds);
+    _tokensAt = t;
+    _tokens = min(burst.toDouble(), _tokens + passed / refill.inMilliseconds);
+    if (_tokens < 1) {
+      final missing = (1 - _tokens) * refill.inMilliseconds;
+      return _start(w, missing.ceil() + 1);
+    }
+    _tokens--;
+    // The board says later whether it went on air; its queue may be full.
+    final answer = _answers[w.msgId] = Completer<int>();
+    var ok = await board.submit(
+      BleSend(
+        type: FrameType.bridged,
+        dst: broadcastId,
+        ttl: loraTtl,
+        msgId: w.msgId,
+        payload: w.payload,
+      ),
+    );
+    if (ok && !w.over) {
+      final status = await answer.future.timeout(
+        answerWithin,
+        onTimeout: () => TxStatus.sent, // no news: rather once than twice
       );
-      if (_tokens < 1) {
-        final missing = (1 - _tokens) * refill.inMilliseconds;
-        _later(
-          key,
-          missing.ceil() + 1,
-          msgId,
-          payload,
-          tries: tries,
-          done: done,
-        );
-        return;
-      }
-      _tokens--;
-      final sent = await board.submit(
-        BleSend(
-          type: FrameType.bridged,
-          dst: broadcastId,
-          ttl: loraTtl,
-          msgId: msgId,
-          payload: payload,
-        ),
-      );
-      if (_disposed || !_enabled) {
-        done?.complete(sent);
-      } else if (sent) {
-        done?.complete(true);
-      } else {
-        retry();
-      }
-    });
-    _waiting[key] = _Waiting(timer, done);
+      // Trying again doesn't help one that is invalid.
+      ok = status == TxStatus.sent || status == TxStatus.invalid;
+    }
+    if (_answers[w.msgId] == answer) _answers.remove(w.msgId);
+    if (w.over) return;
+    if (!ok) return _retry(w);
+    _waiting.remove(w.key);
+    w.finish(sent: true);
+  }
+
+  void _retry(_Waiting w) {
+    if (w.tries++ < maxRetries) return _start(w, refill.inMilliseconds);
+    _waiting.remove(w.key);
+    _crossed.remove(w.key); // a new copy may cross
+    w.finish(sent: false);
   }
 
   void _welcome(int phone) {
@@ -280,6 +278,11 @@ class MeshBridge {
 
   /// Everything the board says.
   void onBoardMessage(BleMessage m) {
+    if (m is BleTxDone) {
+      final a = _answers.remove(m.msgId);
+      if (a != null && !a.isCompleted) a.complete(m.status);
+      return;
+    }
     final (raw, ageS) = switch (m) {
       BleRecv(:final frame) => (frame, 0),
       BlePeer(:final frame, :final ageS) => (frame, ageS),
@@ -331,10 +334,11 @@ class MeshBridge {
       if (p.fromBoard) return null; // that kind only travels between phones
       final inner = p.unwrap(f);
       final key = _keyOf(inner);
-      _waiting.remove(key)?.cancel(sent: true); // another bridge was first
+      _waiting.remove(key)?.finish(sent: true); // another bridge was first
       if (inner.type == FrameType.dmAck) couriers.onAck(inner);
       if (PhoneMeshLink.isFor(userId, inner)) return null;
-      if (!_cross(key) && !_onceMore(key, inner)) return null;
+      final first = _cross(key);
+      if (!first && !_onceMore(key, inner)) return null;
       final out = Frame(
         type: inner.type,
         ttl: _ttl,
@@ -344,7 +348,10 @@ class MeshBridge {
         payload: inner.payload,
       );
       // Someone we help, who may just have walked off.
-      if (_enabled && inner.type == FrameType.dm && isGuest(inner.dst)) {
+      if (_enabled &&
+          first &&
+          inner.type == FrameType.dm &&
+          isGuest(inner.dst)) {
         couriers.keep(out);
       }
       return out;
@@ -364,7 +371,6 @@ class MeshBridge {
   }
 
   void dispose() {
-    _disposed = true;
     _forget();
     couriers.dispose();
     phones
@@ -374,14 +380,20 @@ class MeshBridge {
   }
 }
 
-/// A frame about to go out.
+/// A frame about to go out, until the board has answered.
 class _Waiting {
-  _Waiting(this._timer, this._done);
-  final Timer _timer;
-  final Completer<bool>? _done;
-  void cancel({required bool sent}) {
-    _timer.cancel();
-    _done?.complete(sent);
+  _Waiting(this.key, this.msgId, this.payload);
+  final String key;
+  final int msgId;
+  final Uint8List payload;
+  final done = Completer<bool>();
+  Timer? timer;
+  int tries = 0;
+
+  bool get over => done.isCompleted;
+  void finish({required bool sent}) {
+    timer?.cancel();
+    if (!over) done.complete(sent);
   }
 }
 

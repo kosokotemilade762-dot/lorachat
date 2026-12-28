@@ -396,6 +396,9 @@ void main() {
         ..keep(dm(5, 1, n: 1));
       expect(c.length, 1);
       expect(kept!.payload.last, 1);
+      kept = null;
+      c.keep(dm(5, 1, n: 1));
+      expect(kept, isNull, reason: 'the same copy: its day goes on');
       for (var i = 0; i < 30; i++) {
         c.keep(dm(5, 100 + i));
       }

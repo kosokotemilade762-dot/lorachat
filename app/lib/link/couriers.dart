@@ -121,6 +121,8 @@ class Couriers {
 
   /// Keeps [f], a DM or DM_ACK.
   void keep(Frame f) {
+    // The same copy again doesn't make its day longer.
+    if (_carried.containsKey(keyOf(f))) return;
     // A retry replaces the one before it.
     for (final c in _carried.values.toList()) {
       if (c.frame.type == f.type &&
