@@ -39,7 +39,12 @@ class OfferApp {
   late final SwitchableNodeLink link;
   late final AppServices services;
 
-  Future<void> start(WidgetTester tester, {Size? size, String? theme}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    Size? size,
+    String? theme,
+    PhoneMeshLink Function(FakeTransport)? phones,
+  }) async {
     tester.view.physicalSize = (size ?? const Size(360, 780)) * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -50,11 +55,13 @@ class OfferApp {
     link = SwitchableNodeLink(
       real: BleNodeLink(transport: board),
       demo: FakeNodeLink(world: world),
-      phones: PhoneMeshLink(
-        bluetooth: board,
-        transport: FakePhone(FakeAir(), 'me'),
-        userId: 0x11110000,
-      ),
+      phones:
+          phones?.call(board) ??
+          PhoneMeshLink(
+            bluetooth: board,
+            transport: FakePhone(FakeAir(), 'me'),
+            userId: 0x11110000,
+          ),
     );
     final repo = MemoryChatRepository();
     await repo.setSetting('nickname', 'Zoë');

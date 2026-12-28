@@ -419,10 +419,13 @@ class _MessageBubbleState extends State<MessageBubble>
                 ),
                 const SizedBox(width: AppSizes.gap),
               ] else
-                Text(
-                  formatOutgoingTimes(m),
-                  style: text.labelMedium?.copyWith(
-                    color: BubbleStyle.of(context).text,
+                // Wraps: "carried by 2 phones" is long for a narrow bubble.
+                Flexible(
+                  child: Text(
+                    formatOutgoingTimes(m),
+                    style: text.labelMedium?.copyWith(
+                      color: BubbleStyle.of(context).text,
+                    ),
                   ),
                 ),
               ..._tail(context),

@@ -15,7 +15,7 @@ mixin _Images on _ChatServiceCore {
     if (link.isPhones) return noPicturesYet;
     final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
-    if (route!.phones) return noPicturesYet;
+    if (route!.phoneIds) return noPicturesYet;
     if (peer == null) return 'Thumbnails can only be sent in direct messages';
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
     final now = link.now();
@@ -122,7 +122,7 @@ mixin _Images on _ChatServiceCore {
     if (link.isPhones) return noPicturesYet;
     final (conv, p, route, error) = _ready(store.ensureDirect(peer).id);
     if (error != null) return error;
-    if (route!.phones) return noPicturesYet;
+    if (route!.phoneIds) return noPicturesYet;
     final msgId = randomId();
     final offer = await images.newOffer(
       thumb: thumb,
@@ -144,8 +144,7 @@ mixin _Images on _ChatServiceCore {
     final p = ImgOfferPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
-    if (!_seenDmCopies.add(copy)) return;
-    if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
+    if (_sameCopy(copy)) return;
     for (final peer in _maybeFrom(f, viaPhones: false)) {
       final plain = await cipher.open(
         'dm:${peer.userId}',
@@ -157,13 +156,13 @@ mixin _Images on _ChatServiceCore {
       final offer = ImageOfferInner.decode(plain);
       if (offer.sender != peer.userId) continue;
       if (peer.blocked) {
-        await _sendAck(peer, f, viaPhones: viaPhones);
+        await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
         return;
       }
       if (offer.mime == imageMimeProfile) {
         // A profile picture: loads by itself, never shows in the chat. Only
         // from someone whose code you scanned.
-        await _sendAck(peer, f, viaPhones: viaPhones);
+        await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
         if (offer.size > thumbnailBudget) return;
         if (!(wantsProfileFrom?.call(peer) ?? false)) return;
         await images.onOffer(
@@ -187,7 +186,7 @@ mixin _Images on _ChatServiceCore {
         if (img == null) return;
         // Another copy of the same offer may have got here first.
         if (_haveDm(conv, peer.userId, f.msgId)) {
-          await _sendAck(peer, f, viaPhones: viaPhones);
+          await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
           return;
         }
         store.addMessage(
@@ -215,7 +214,7 @@ mixin _Images on _ChatServiceCore {
         );
         if (conv.timer != DisappearTimer.off) _watchExpiry();
       }
-      await _sendAck(peer, f, viaPhones: viaPhones);
+      await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
       return;
     }
   }

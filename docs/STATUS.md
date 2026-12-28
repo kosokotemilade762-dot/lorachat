@@ -37,6 +37,12 @@ included). DECISIONS #112-#114. Test it with `docs/PHASE_SECURITY.md`, tests 1 t
 with the screen off): built 2026-12-26, waiting for the owner's test (`docs/PHASE_OLD_BRANCHES.md`).
 DECISIONS #115-#117. Board names need firmware 0.7.0.
 
+**Hybrid mesh** (Bluetooth and LoRa as one network, group location lists, Find on request, couriers): built
+2026-12-27, reviewed by CodeRabbit (pull requests 22 to 28), merged to `main` 2026-12-28 at the owner's request.
+**Not run on real phones or boards yet:** next is the owner's test, `docs/PHASE_BLUETOOTH.md` tests 1 to 6 and
+then `docs/PHASE_HYBRID.md`. Design: `docs/design/hybrid-mesh.md`, DECISIONS #118 and #119. Everyone must update
+the app; no new firmware.
+
 ## History
 
 **Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware

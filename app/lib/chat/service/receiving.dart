@@ -1,7 +1,7 @@
 part of '../chat_service.dart';
 
 /// Reading frames from the mesh into messages.
-mixin _Receiving on _ChatServiceCore {
+mixin _Receiving on _ChatServiceCore, _LocationLists {
   final Set<int> _seen = {}; // frames already handled: src * 2^32 + msgId, per network
 
   @override
@@ -13,9 +13,22 @@ mixin _Receiving on _ChatServiceCore {
     required bool viaPhones,
   }) async {
     final Frame f;
+    final bool bridged;
     try {
-      f = Frame.decode(raw);
+      final outer = Frame.decode(raw);
+      bridged = outer.type == FrameType.bridged;
+      if (bridged) {
+        final p = BridgedPayload.decode(outer.payload);
+        if (p.fromBoard != viaPhones) return; // only between two networks
+        f = p.unwrap(outer);
+        // From here on it's about the network it comes from.
+        viaPhones = !viaPhones;
+      } else {
+        f = outer;
+      }
     } on FrameFormatException {
+      return;
+    } on PayloadFormatException {
       return;
     }
     // What follows an announce may need the key it brings.
@@ -26,8 +39,18 @@ mixin _Receiving on _ChatServiceCore {
     }
     final stored = !isPeerReplay && ageS > 0;
     final at = link.now().subtract(Duration(seconds: ageS));
-    if (!isPeerReplay && !stored && _isDirect(f, viaPhones: viaPhones)) {
+    if (!isPeerReplay &&
+        !stored &&
+        !bridged &&
+        _isDirect(f, viaPhones: viaPhones)) {
       _directHeard[(viaPhones, f.src)] = at;
+    }
+    if (!isPeerReplay &&
+        !stored &&
+        !bridged &&
+        !viaPhones &&
+        (f.type == FrameType.announce || f.type == FrameType.roomMsg)) {
+      _noteHops(f);
     }
     // DMs and image offers skip this check: a retry reuses the msg_id, and
     // we must ACK it again in case our first ACK was lost (_onDm has its own
@@ -40,7 +63,9 @@ mixin _Receiving on _ChatServiceCore {
           f.src * 0x100000000 +
           f.msgId + // not `<< 32`: web ints are 32-bit for shifts
           // A frame from a phone must never hide one from LoRa.
-          (viaPhones ? 0x1000000000000 : 0);
+          (viaPhones ? 0x1000000000000 : 0) +
+          // Both ways somebody can be reached have to be noticed.
+          (bridged ? 0x2000000000000 : 0);
       if (!_seen.add(key)) return;
       if (_seen.length > 2048) _seen.remove(_seen.first);
     }
@@ -53,23 +78,28 @@ mixin _Receiving on _ChatServiceCore {
             ageS,
             live: !isPeerReplay,
             viaPhones: viaPhones,
+            bridged: bridged,
           );
         case FrameType.roomMsg:
           await _onRoomMsg(
             f,
             rssi,
             at,
-            stored: stored,
+            // Neither gets a ROOM_ACK: too late, or it couldn't get back.
+            confirm: !stored && !bridged,
             viaPhones: viaPhones,
+            bridged: bridged,
           );
         case FrameType.dm:
-          await _onDm(f, rssi, at, viaPhones: viaPhones);
+          await _onDm(f, rssi, at, viaPhones: viaPhones, bridged: bridged);
         case FrameType.dmAck:
           await _onDmAck(f);
         case FrameType.roomAck:
           if (!isPeerReplay && !stored) {
             await _onRoomAck(f, viaPhones: viaPhones);
           }
+        case FrameType.locList:
+          if (!viaPhones) await _onLocList(f, at, bridged: bridged);
         case FrameType.imgOffer:
           if (!isPeerReplay && !viaPhones) await _onImgOffer(f, rssi, at);
         case FrameType.imgChunk:
@@ -96,8 +126,9 @@ mixin _Receiving on _ChatServiceCore {
     Frame f,
     int? rssi,
     DateTime at, {
-    bool stored = false,
+    required bool confirm,
     required bool viaPhones,
+    required bool bridged,
   }) async {
     final p = RoomMsgPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
@@ -119,7 +150,7 @@ mixin _Receiving on _ChatServiceCore {
         if (!inner.isReaction &&
             inner.location == null &&
             inner.ext == null &&
-            !stored) {
+            confirm) {
           // So they can't tell, and don't retry.
           _scheduleRoomAck(conv, f, viaPhones: viaPhones);
         }
@@ -129,7 +160,12 @@ mixin _Receiving on _ChatServiceCore {
         await _onSos(conv, f, inner, rssi, at);
         return;
       }
-      final otherBoard = _fromOtherBoard(f, inner.sender, viaPhones: viaPhones);
+      final otherBoard = _fromOtherBoard(
+        f,
+        inner.sender,
+        viaPhones: viaPhones,
+        bridged: bridged,
+      );
       // Things that quietly change what you see: only from their own board.
       if (otherBoard &&
           (inner.location != null ||
@@ -152,6 +188,12 @@ mixin _Receiving on _ChatServiceCore {
           conv.id,
           _incomingLocation(f, inner, rssi, at),
         );
+        // Not through a bridge, nor through other phones.
+        if (viaPhones &&
+            inner.location?.mode == LocationMode.live &&
+            _isDirect(f, viaPhones: true)) {
+          _heardLiveNearby(conv, inner.sender);
+        }
         return;
       }
       if (inner.isReaction) {
@@ -169,8 +211,7 @@ mixin _Receiving on _ChatServiceCore {
         if (!already) {
           _addIncoming(conv, f, inner, rssi, at, otherBoard: otherBoard);
         }
-        // Stored: stale by now, no ACK.
-        if (!stored) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
+        if (confirm) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
       }
       return;
     }
@@ -181,14 +222,14 @@ mixin _Receiving on _ChatServiceCore {
     int? rssi,
     DateTime at, {
     required bool viaPhones,
+    required bool bridged,
   }) async {
     final p = DmPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     // The same copy arriving twice (e.g. via two relays) is ACKed once;
     // a retry has a fresh nonce, so it's ACKed again.
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
-    if (!_seenDmCopies.add(copy)) return;
-    if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
+    if (_sameCopy(copy)) return;
     // Try the keys of every peer we know on the sending node.
     for (final peer in _maybeFrom(f, viaPhones: viaPhones)) {
       final plain = await cipher.open(
@@ -201,11 +242,20 @@ mixin _Receiving on _ChatServiceCore {
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
       if (!viaPhones) _provedBoard(peer, f.src, inner.sentAt);
+      // A courier's copy says nothing about where the sender is now.
+      final written = ChatService._sentAt(inner.sentAt);
+      final fresh =
+          written == null ||
+          at.difference(written) < ChatService.guestFor;
+      if (viaPhones == bridged && fresh) {
+        _heardOnLora(peer.userId, guest: bridged);
+      }
       if (peer.blocked) {
         await _sendAck(
           peer,
           f,
           viaPhones: viaPhones,
+          bridged: bridged,
         ); // hidden here; they can't tell
         return;
       }
@@ -236,7 +286,7 @@ mixin _Receiving on _ChatServiceCore {
         final already = _haveDm(conv, peer.userId, f.msgId);
         if (!already) _addIncoming(conv, f, inner, rssi, at);
       }
-      await _sendAck(peer, f, viaPhones: viaPhones);
+      await _sendAck(peer, f, viaPhones: viaPhones, bridged: bridged);
       return;
     }
   }
@@ -270,9 +320,18 @@ mixin _Receiving on _ChatServiceCore {
 
   /// A room message that names someone whose board we know for sure, from
   /// another board. Boards put their own id on what they send.
-  bool _fromOtherBoard(Frame f, int sender, {required bool viaPhones}) {
+  @override
+  bool _fromOtherBoard(
+    Frame f,
+    int sender, {
+    required bool viaPhones,
+    required bool bridged,
+  }) {
     final p = store.peer(sender);
     if (p == null || p.signKey == null) return false;
+    // Whoever wrote the envelope chose what its `src` says. Over LoRa it only
+    // counts for somebody who proved to be without a board.
+    if (bridged && viaPhones && !_isGuest(sender)) return true;
     if (viaPhones) return f.src != phoneIdOf(sender);
     return p.nodeId != noBoardId && p.nodeId != f.src;
   }
@@ -348,10 +407,11 @@ mixin _Receiving on _ChatServiceCore {
     Peer peer,
     Frame dmFrame, {
     required bool viaPhones,
+    required bool bridged,
   }) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
     // Back the way it came: the sender may not be on the other network.
-    final out = link.on(phones: viaPhones);
+    final out = bridged ? link.toGuests : link.on(phones: viaPhones);
     if (mac == null || out == null) return;
     final payload = DmAckPayload(
       toUser: peer.userId,
@@ -375,7 +435,10 @@ mixin _Receiving on _ChatServiceCore {
     final p = _pending[a.ackedMsgId];
     // Given up already, but a copy did arrive (over the other network).
     final late = p == null ? store.findOutgoing(a.ackedMsgId) : null;
-    if (p != null ? !p.isDm : late?.$2.status != DeliveryStatus.failed) return;
+    final waiting =
+        late?.$2.status == DeliveryStatus.failed ||
+        (late?.$2.carriedBy ?? 0) > 0;
+    if (p != null ? !p.isDm : !waiting) return;
     final from = p?.peerUserId ?? late?.$1.peerUserId;
     final expected = await cipher.ackMac('dm:$from', a.ackedMsgId);
     if (expected == null || !ChatService._equal(expected, a.mac)) return;

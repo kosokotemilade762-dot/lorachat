@@ -7,6 +7,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 import 'package:sqflite_sqlcipher/sqlite_api.dart';
 
 import '../chat/models.dart';
+import '../link/couriers.dart';
 import '../protocol/image_payloads.dart';
 import 'chat_repository.dart';
 
@@ -20,7 +21,7 @@ class SqliteChatRepository implements ChatRepository {
   @override
   final bool plaintextOnDisk;
 
-  static const _version = 8;
+  static const _version = 10;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -220,7 +221,12 @@ class SqliteChatRepository implements ChatRepository {
       'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
     );
     await _createV8Tables(db);
+    await _createV9Tables(db);
   }
+
+  static Future<void> _createV9Tables(Database db) => db.execute(
+    'CREATE TABLE IF NOT EXISTS carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL, board_tries INTEGER NOT NULL, heard_tries INTEGER NOT NULL)',
+  );
 
   static Future<void> _createV8Tables(Database db) async {
     await db.execute(
@@ -276,6 +282,16 @@ class SqliteChatRepository implements ChatRepository {
         await db.execute('ALTER TABLE $t ADD COLUMN extra TEXT');
       }
       await _createV8Tables(db);
+    }
+    if (from < 9) {
+      // v9 (DECISIONS #118): sealed DMs carried for other people.
+      await _createV9Tables(db);
+    }
+    if (from == 9) {
+      // v10: test builds of v9 had no try counters. What was carried only
+      // lasts a day, so start over.
+      await db.execute('DROP TABLE IF EXISTS carried');
+      await _createV9Tables(db);
     }
   }
 
@@ -353,8 +369,18 @@ class SqliteChatRepository implements ChatRepository {
       for (final r in await _db.query('blobs'))
         r['key'] as String: Uint8List.fromList(r['data'] as List<int>),
     };
+    final carried = [
+      for (final r in await _db.query('carried', orderBy: 'at_ms ASC'))
+        (
+          frame: Uint8List.fromList(r['frame'] as List<int>),
+          at: DateTime.fromMillisecondsSinceEpoch(r['at_ms'] as int),
+          boardTries: r['board_tries'] as int,
+          heardTries: r['heard_tries'] as int,
+        ),
+    ];
     return StoredData(
       blobs: blobs,
+      carried: carried,
       conversations: convs,
       peers: peers,
       settings: settings,
@@ -389,6 +415,7 @@ class SqliteChatRepository implements ChatRepository {
     poll: x.poll,
     notice: x.notice,
     otherBoard: x.otherBoard,
+    carriedBy: x.carriedBy,
   );
   }
 
@@ -421,6 +448,27 @@ class SqliteChatRepository implements ChatRepository {
       return null; // unreadable: show the message without its location
     }
   }
+
+  @override
+  Future<void> saveCarried(String key, SavedCarried c) =>
+      _db.insert('carried', {
+        'key': key,
+        'frame': c.frame,
+        'at_ms': c.at.millisecondsSinceEpoch,
+        'board_tries': c.boardTries,
+        'heard_tries': c.heardTries,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> removeCarried(String key) =>
+      _db.delete('carried', where: 'key = ?', whereArgs: [key]);
+
+  @override
+  Future<void> forgetCarriedBefore(DateTime cutoff) => _db.delete(
+    'carried',
+    where: 'at_ms < ?',
+    whereArgs: [cutoff.millisecondsSinceEpoch],
+  );
 
   @override
   Future<void> upsertConversation(Conversation c) =>

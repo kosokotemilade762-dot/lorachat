@@ -34,6 +34,7 @@ class ChatMessage {
     this.poll,
     this.notice = false,
     this.otherBoard = false,
+    this.carriedBy = 0,
   }) : reactions = reactions ?? {};
   final int msgId;
   final String text;
@@ -99,6 +100,10 @@ class ChatMessage {
   /// somebody else in the room may have written it (PROTOCOL.md §5.14).
   final bool otherBoard;
 
+  /// Nobody confirmed this DM yet, but this many phones nearby carry a copy
+  /// (PROTOCOL.md §7.7).
+  int carriedBy;
+
   /// A hidden message nobody tapped yet on this phone.
   bool get concealed =>
       effect == MessageEffect.hidden && !effectSeen && !outgoing;
@@ -118,6 +123,7 @@ class ChatMessage {
     if (poll != null) 'po': poll!.toJson(),
     if (notice) 'no': true,
     if (otherBoard) 'ob': true,
+    if (carriedBy > 0) 'cb': carriedBy,
   });
 
   /// The fields in [encodeExtra]'s JSON, for the database.
@@ -129,6 +135,7 @@ class ChatMessage {
     PollState? poll,
     bool notice,
     bool otherBoard,
+    int carriedBy,
   })
   decodeExtra(String? s) {
     final j = decodeExtraJson(s);
@@ -141,6 +148,7 @@ class ChatMessage {
       poll: PollState.fromJson(j['po']),
       notice: j['no'] == true,
       otherBoard: j['ob'] == true,
+      carriedBy: j['cb'] as int? ?? 0,
     );
   }
 
@@ -180,5 +188,6 @@ class ChatMessage {
     poll: poll?.copy(),
     notice: notice,
     otherBoard: otherBoard,
+    carriedBy: carriedBy,
   );
 }

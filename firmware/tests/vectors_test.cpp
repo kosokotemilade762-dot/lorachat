@@ -260,3 +260,20 @@ TEST_CASE("vectors: image frames decode with image types") {
   }
   for (int t : {0, 1, 2, 3, 4, 5, 9, 15}) CHECK_FALSE(mesh::isImageType(static_cast<uint8_t>(t)));
 }
+
+// Boards carry envelopes and location lists without reading them (§3.10, §3.11).
+TEST_CASE("vectors: envelopes and location lists are valid frames") {
+  std::vector<std::pair<std::string, int>> frames;
+  for (const auto& v : vectors()["bridged"]["valid"]) frames.push_back({v["frame_hex"], 10});
+  for (const auto& v : vectors()["crypto"]["loc_list"]["valid"]) frames.push_back({v["frame_hex"], 11});
+  REQUIRE(frames.size() == 5);
+  for (const auto& [hx, type] : frames) {
+    CAPTURE(hx);
+    const auto raw = unhex(hx);
+    mesh::Frame f;
+    REQUIRE(mesh::decodeFrame(raw.data(), raw.size(), f) == mesh::FrameError::Ok);
+    CHECK(f.type == type);
+    CHECK(f.dst == 0xFFFF);
+    CHECK_FALSE(mesh::isImageType(f.type));
+  }
+}

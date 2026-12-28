@@ -123,6 +123,7 @@ mixin _Announcing on _ChatServiceCore {
     int ageS, {
     required bool live,
     required bool viaPhones,
+    required bool bridged,
   }) {
     final a = AnnouncePayload.decode(f.payload);
     final uid = userIdFromPublicKey(a.publicKey);
@@ -136,7 +137,7 @@ mixin _Announcing on _ChatServiceCore {
       if (!viaPhones && proof.node != f.src) return; // sent on by a stranger
       _proving = Future.wait([
         ?_proving,
-        _checkAnnounce(a, proof, uid, rssi, ageS, live, viaPhones),
+        _checkAnnounce(a, proof, uid, rssi, ageS, live, viaPhones, bridged),
       ]);
       return;
     }
@@ -155,6 +156,7 @@ mixin _Announcing on _ChatServiceCore {
       ageS: ageS,
       live: live,
       viaPhones: viaPhones,
+      bridged: bridged,
     );
   }
 
@@ -166,6 +168,7 @@ mixin _Announcing on _ChatServiceCore {
     int ageS,
     bool live,
     bool viaPhones,
+    bool bridged,
   ) async {
     final part = AnnouncePayload.signedPart(
       publicKey: a.publicKey,
@@ -192,6 +195,7 @@ mixin _Announcing on _ChatServiceCore {
       ageS: ageS,
       live: live,
       viaPhones: viaPhones,
+      bridged: bridged,
     );
     await _proveSos(uid);
   }
@@ -207,12 +211,15 @@ mixin _Announcing on _ChatServiceCore {
     required int ageS,
     required bool live,
     required bool viaPhones,
+    required bool bridged,
   }) {
+    // Which network it really came in on.
+    final fromPhones = viaPhones != bridged;
     // Someone new is on the air: they may have connected after our last
     // announce, so tell them about us (otherwise only one side could verify
     // the other). Phones introduce themselves when they link up, and what one
     // says never causes traffic over LoRa.
-    if (live && store.peer(uid) == null && viaPhones == link.isPhones) {
+    if (live && store.peer(uid) == null && fromPhones == link.isPhones) {
       _scheduleReplyAnnounce();
     }
     // PLAN.md §7.4: a new key using a contact's nickname or board gets a warning.
@@ -234,8 +241,16 @@ mixin _Announcing on _ChatServiceCore {
         provenAt: proof?.at ?? 0,
       ),
     );
+    // One without proof doesn't say where someone we can check is. And one that
+    // names a board isn't from somebody without: a stranger put it in an
+    // envelope.
+    final proven = proof != null && (!bridged || proof.node == noNode);
+    if (proof != null && proof.node != noNode) _guests.remove(uid);
+    if (!fromPhones && (proven || store.peer(uid)?.signKey == null)) {
+      _heardOnLora(uid, guest: bridged);
+    }
     if (ageS == 0) {
-      _onPeerHeard(uid, viaPhones: viaPhones);
+      _onPeerHeard(uid, viaPhones: fromPhones);
       final p = store.peer(uid);
       if (p != null) onPeerHeard?.call(p);
     }

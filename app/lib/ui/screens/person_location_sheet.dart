@@ -52,6 +52,7 @@ String locationWhereLine(SharedLocation l, GeoPoint? me, DateTime now) {
   }
   if (l.point == null) parts.add('position unknown');
   parts.add('updated ${formatLocationAge(l.updatedAt, now)}');
+  if (l.via != null) parts.add('via ${l.via}');
   return parts.join(' · ');
 }
 
