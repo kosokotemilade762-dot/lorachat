@@ -686,4 +686,25 @@ void main() {
       });
     }
   });
+
+  test('location list: rounding never leaves the map', () {
+    for (final (lat, lon) in [(maxLatE7, 0), (0, maxLonE7), (0, -maxLonE7)]) {
+      final p = (user: 1, latE7: lat, lonE7: lon, ageS: 0);
+      final fromLat = lat - 100 * lat.sign, fromLon = lon - 100 * lon.sign;
+      expect(LocationList.inRange(fromLat, fromLon, p), isFalse);
+      expect(LocationList.inRange(lat, lon, p), isTrue);
+      LocationList from(int a, int b) => LocationList(
+        writer: 2,
+        sentAt: 3,
+        latE7: a,
+        lonE7: b,
+        people: [p],
+      );
+      expect(
+        () => from(fromLat, fromLon).encode(),
+        throwsA(isA<PayloadFormatException>()),
+      );
+      expect(LocationList.decode(from(lat, lon).encode()).people.single, p);
+    }
+  });
 }

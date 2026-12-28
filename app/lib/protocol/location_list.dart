@@ -40,9 +40,15 @@ class LocationList {
   }
 
   /// Whether somebody there fits in a list that starts at [latE7], [lonE7].
-  static bool inRange(int latE7, int lonE7, ListedPosition p) =>
-      _steps(p.latE7 - latE7).abs() <= maxSteps &&
-      _steps(p.lonE7 - lonE7).abs() <= maxSteps;
+  static bool inRange(int latE7, int lonE7, ListedPosition p) {
+    final lat = _steps(p.latE7 - latE7);
+    final lon = _steps(p.lonE7 - lonE7);
+    return lat.abs() <= maxSteps &&
+        lon.abs() <= maxSteps &&
+        // Rounding must not carry anybody over a pole or the date line.
+        (latE7 + lat * step).abs() <= maxLatE7 &&
+        (lonE7 + lon * step).abs() <= maxLonE7;
+  }
 
   static LocationList decode(Uint8List b) {
     final n = (b.length - _head) ~/ _each;
