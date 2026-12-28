@@ -45,6 +45,10 @@ enum SosProof {
   /// Signed, but we don't know their key yet.
   unknown,
   confirmed,
+
+  /// Signed, but with another key than the one we know for them. Either could
+  /// be the real one, so it is shown apart from a [confirmed] one.
+  disputed,
 }
 
 /// A position someone shared in a conversation (PROTOCOL.md §3.6.2).
@@ -88,6 +92,9 @@ class SharedLocation {
             'Not confirmed: anyone could have sent this as $name',
           SosProof.unknown => 'Not confirmed yet that this is $name',
           SosProof.confirmed => null,
+          SosProof.disputed =>
+            'Signed with another key than the one you know for $name. '
+                'It could still be them',
         };
 
   /// Whose list the latest position came from; null = from the person.

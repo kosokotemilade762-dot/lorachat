@@ -33,9 +33,13 @@ const here = GeoPoint(51.5, -0.12);
 
 /// Someone with their own keys, sending whatever they like to [h].
 class Person {
-  Person(this.h, this.id, this.signKey);
+  Person(this.h, this.id, this.signKey, {Identity? signer})
+    : signer = signer ?? id;
   final Harness h;
   final Identity id;
+
+  /// Whose signature goes on it: a liar can use their own.
+  final Identity signer;
   final Uint8List signKey;
   static int _msg = 5000;
 
@@ -78,7 +82,7 @@ class Person {
         signKey: signKey,
         at: at ?? now,
         node: board,
-        signature: _wait(fake, id.sign(part)),
+        signature: _wait(fake, signer.sign(part)),
       );
     }
     return _frame(
@@ -135,7 +139,10 @@ class Person {
     var plain = inner.encode();
     if (sign) {
       final part = InnerPlaintext.signedPart(MeshCrypto.sha256(key), plain);
-      plain = InnerPlaintext.withSignature(plain, _wait(fake, id.sign(part)));
+      plain = InnerPlaintext.withSignature(
+        plain,
+        _wait(fake, signer.sign(part)),
+      );
     }
     return _sealed(
       fake,
@@ -365,8 +372,74 @@ void main() {
         signKey: ada.signKey,
         profileCode: Uint8List(8),
       );
-      expect(h.service.verifyScanned(code), VerifyOutcome.verified);
+      // Not by itself: a code isn't signed, so anybody can make one.
+      expect(h.service.verifyScanned(code), VerifyOutcome.otherSignKey);
+      expect(peerOf(h, ada).signKey, Uint8List(32));
+      expect(peerOf(h, ada).verified, isFalse);
+      expect(
+        h.service.verifyScanned(code, replaceSignKey: true),
+        VerifyOutcome.verified,
+      );
       expect(peerOf(h, ada).signKey, ada.signKey);
+      expect(h.service.verifyScanned(code), VerifyOutcome.alreadyContact);
+    });
+
+    attack('a forged code changes no signing key without asking', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      String code(Uint8List signKey) => VerifyCode.encode(
+        ada.id.publicKey,
+        signKey: signKey,
+        profileCode: Uint8List(8),
+      );
+      // Before we heard her, too.
+      expect(
+        h.service.verifyScanned(code(ada.signKey)),
+        VerifyOutcome.savedForLater,
+      );
+      expect(
+        h.service.verifyScanned(code(evil.signKey)),
+        VerifyOutcome.otherSignKey,
+      );
+      hear(fake, h, ada.announce(fake));
+      expect(peerOf(h, ada).signKey, ada.signKey);
+      final before = peerOf(h, ada).profileCode;
+      expect(
+        h.service.verifyScanned(code(evil.signKey)),
+        VerifyOutcome.otherSignKey,
+      );
+      expect(peerOf(h, ada).signKey, ada.signKey);
+      expect(peerOf(h, ada).profileCode, before);
+    });
+
+    attack('a second signing key for a contact is reported, once', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final liar = Person(h, adaId, evil.signKey, signer: evilId);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, liar.announce(fake, name: 'Eva', board: evilBoard));
+      expect(h.store.hasKeyDoubt(ada.id.userId), isFalse, reason: 'a stranger');
+      h.store.setVerified(ada.id.userId, true);
+      for (var i = 0; i < 2; i++) {
+        hear(fake, h, liar.announce(fake, name: 'Eva', board: evilBoard));
+      }
+      expect(h.store.hasKeyDoubt(ada.id.userId), isTrue);
+      expect(
+        h.events.where((e) => e.kind == ChatEventKind.keyChanged),
+        hasLength(1),
+      );
+      expect(peerOf(h, ada).signKey, ada.signKey);
+      expect(peerOf(h, ada).nickname, 'Ada');
+      expect(peerOf(h, ada).nodeId, adaBoard);
+      h.store.dismissKeyDoubt(ada.id.userId);
+      hear(fake, h, liar.announce(fake, name: 'Eva', board: evilBoard));
+      expect(h.store.hasKeyDoubt(ada.id.userId), isFalse);
     });
 
     attack('thousands of made-up people do not fill the phone', (
@@ -470,6 +543,58 @@ void main() {
       fake.elapse(const Duration(seconds: 5));
       hear(fake, h, ada.room(fake, ada.sos(active: false), sign: true));
       expect(h.store.activeSos, isEmpty);
+    });
+
+    attack('someone who announced as Ada first cannot hide her SOS', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final liar = Person(h, adaId, evil.signKey, signer: evilId);
+      List<SosProof> on() => [
+        for (final p in h.store.activeSos) p.location.proof,
+      ];
+      hear(fake, h, liar.announce(fake, board: evilBoard));
+      hear(fake, h, liar.room(fake, liar.sos(), src: evilBoard, sign: true));
+      expect(on(), [SosProof.confirmed]);
+      h.store.acknowledgeSos(h.store.activeSos.single.message.msgId);
+
+      // The real Ada: her SOS, and the announce that goes out with it.
+      hear(fake, h, ada.room(fake, ada.sos(note: 'real'), sign: true));
+      hear(fake, h, ada.announce(fake));
+      expect(on(), unorderedEquals([SosProof.confirmed, SosProof.disputed]));
+      final real = h.store.unacknowledgedSos.single;
+      expect(real.location.note, 'real');
+
+      // The liar, or anybody without a key, can't end or move hers.
+      hear(
+        fake,
+        h,
+        liar.room(
+          fake,
+          liar.sos(active: false),
+          src: evilBoard,
+          sign: true,
+        ),
+      );
+      hear(fake, h, evil.room(fake, ada.sos(active: false), src: evilBoard));
+      expect(on(), [SosProof.disputed]);
+      expect(h.store.activeSos.single.location.note, 'real');
+      // Repeats update it; no second alarm.
+      hear(fake, h, ada.room(fake, ada.sos(note: 'gate C'), sign: true));
+      expect(h.store.activeSos.single.location.note, 'gate C');
+
+      // Her code settles it, also for the one that is on.
+      final code = VerifyCode.encode(
+        ada.id.publicKey,
+        signKey: ada.signKey,
+        profileCode: Uint8List(8),
+      );
+      h.service.verifyScanned(code, replaceSignKey: true);
+      expect(on(), [SosProof.confirmed]);
+      hear(fake, h, ada.room(fake, ada.sos(active: false), sign: true));
+      expect(on(), isEmpty);
     });
 
     attack('before we know their key, "I\'m safe" waits for proof', (

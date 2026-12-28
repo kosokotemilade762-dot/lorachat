@@ -48,6 +48,10 @@ enum VerifyOutcome {
   /// Scanned before, and still not heard.
   alreadySaved,
   mismatch,
+
+  /// Their key, but with another signing key than the one we know. Nothing
+  /// changed: ask, because anybody can make such a code.
+  otherSignKey,
   yourOwn,
   notACode,
 }
@@ -1263,8 +1267,14 @@ abstract class _ChatServiceCore {
   Uint8List? profileCode;
 
   /// Checks a scanned QR code. With [expectUserId], the code must belong to
-  /// that contact; otherwise any known person is accepted.
-  VerifyOutcome verifyScanned(String code, {int? expectUserId}) {
+  /// that contact; otherwise any known person is accepted. A code isn't signed
+  /// (PROTOCOL.md §5.7), so it only replaces a signing key we have with
+  /// [replaceSignKey]: when you said it came from their own phone.
+  VerifyOutcome verifyScanned(
+    String code, {
+    int? expectUserId,
+    bool replaceSignKey = false,
+  }) {
     final scanned = VerifyCode.read(code);
     if (scanned == null) return VerifyOutcome.notACode;
     final pub = scanned.publicKey;
@@ -1275,13 +1285,23 @@ abstract class _ChatServiceCore {
       return VerifyOutcome.mismatch;
     }
     final peer = store.peer(uid);
+    if (peer != null && !ChatService._equal(peer.publicKey, pub)) {
+      return VerifyOutcome.mismatch;
+    }
+    final signKey = scanned.signKey;
+    final known = peer == null ? store.preSignKey(uid) : peer.signKey;
+    if (signKey != null &&
+        known != null &&
+        !replaceSignKey &&
+        !ChatService._equal(known, signKey)) {
+      return VerifyOutcome.otherSignKey;
+    }
     if (peer == null) {
       final again = store.isPreVerified(uid);
-      store.addPreVerified(pub, signKey: scanned.signKey);
+      store.addPreVerified(pub, signKey: signKey);
       if (profile != null) store.addPreCode(uid, base64Url.encode(profile));
       return again ? VerifyOutcome.alreadySaved : VerifyOutcome.savedForLater;
     }
-    if (!ChatService._equal(peer.publicKey, pub)) return VerifyOutcome.mismatch;
     final already = peer.verified;
     if (profile != null) {
       final code = base64Url.encode(profile);
@@ -1289,15 +1309,7 @@ abstract class _ChatServiceCore {
       if (peer.profileCode != code) peer.profileVersion = 0;
       peer.profileCode = code;
     }
-    final signKey = scanned.signKey;
-    if (signKey != null &&
-        !ChatService._equal(peer.signKey ?? const [], signKey)) {
-      // From their own screen, so this one counts; what we had was someone
-      // else's, and so was what it told us.
-      peer
-        ..signKey = signKey
-        ..provenAt = 0;
-    }
+    if (signKey != null) store.settleSignKey(peer, signKey);
     store.setVerified(uid, true);
     onPeerHeard?.call(peer); // asks for their profile
     return already ? VerifyOutcome.alreadyContact : VerifyOutcome.verified;

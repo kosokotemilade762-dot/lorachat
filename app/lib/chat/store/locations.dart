@@ -3,16 +3,20 @@ part of '../chat_store.dart';
 /// Pins, live positions and SOS alerts.
 mixin _StoredLocations on _ChatStoreCore {
   /// The newest message in [conversationId] from [senderUserId] carrying a
-  /// location of [kind].
+  /// location of [kind]. An SOS signed with a second key ([disputed]) and a
+  /// confirmed one never touch each other.
   ChatMessage? _latestLocation(
     String conversationId,
     int senderUserId,
-    LocationKind kind,
-  ) {
+    LocationKind kind, {
+    bool disputed = false,
+  }) {
+    final other = disputed ? SosProof.confirmed : SosProof.disputed;
     final c = _conversations[conversationId];
     if (c == null) return null;
     for (final m in c.messages.reversed) {
-      if (m.senderUserId == senderUserId && m.location?.kind == kind) return m;
+      if (m.senderUserId != senderUserId || m.location?.kind != kind) continue;
+      if (kind != LocationKind.sos || m.location!.proof != other) return m;
     }
     return null;
   }
@@ -22,7 +26,7 @@ mixin _StoredLocations on _ChatStoreCore {
   /// recorded and sent again. Unless the last one came from the future: then
   /// their clock was wrong and may have been put right, so an end counts, and
   /// so does an update from about now. An end without a time counts, or their
-  /// alarm would never stop; not if [sure], because those are signed and an old
+  /// alarm would never stop; not if [signed], because those are signed and an old
   /// one could be sent again. One from the very second of the last is a copy:
   /// if that one is [over], it must not start again.
   bool _isNews(
@@ -30,11 +34,11 @@ mixin _StoredLocations on _ChatStoreCore {
     DateTime? sent,
     DateTime heard, {
     required bool end,
-    required bool sure,
+    required bool signed,
     required bool over,
   }) {
     final last = _sentMarks[key];
-    if (sent == null) return last == null || end && !sure;
+    if (sent == null) return last == null || end && !signed;
     final at = sent.millisecondsSinceEpoch ~/ 1000;
     if (at == last) return end || !over;
     if (last != null && at < last) {
@@ -55,15 +59,15 @@ mixin _StoredLocations on _ChatStoreCore {
   /// proof: made-up people in #mesh can't push out anybody's confirmed mark, nor
   /// one of another chat. Contacts' go last.
   void _limitMarks(String added) {
-    (String, bool) groupOf(String key) => (
+    (String, String) groupOf(String key) => (
       key.substring(0, key.lastIndexOf('|', key.lastIndexOf('|') - 1)),
-      key.endsWith('+'),
+      key.endsWith('+') || key.endsWith('~') ? key[key.length - 1] : '',
     );
     final group = groupOf(added);
     final same = _sentMarks.keys.where((k) => groupOf(k) == group).toList();
-    final most = group.$2
-        ? _ChatStoreCore._maxSureMarks
-        : _ChatStoreCore._maxSentMarks;
+    final most = group.$2.isEmpty
+        ? _ChatStoreCore._maxSentMarks
+        : _ChatStoreCore._maxSureMarks;
     if (same.length <= most) return;
     bool stranger(String key) {
       final [..., user, _] = key.split('|');
@@ -86,7 +90,14 @@ mixin _StoredLocations on _ChatStoreCore {
       return;
     }
     final sure = loc.proof == SosProof.confirmed;
-    final running = _latestLocation(conversationId, m.senderUserId, loc.kind);
+    final disputed = loc.proof == SosProof.disputed;
+    final signed = sure || disputed;
+    final running = _latestLocation(
+      conversationId,
+      m.senderUserId,
+      loc.kind,
+      disputed: disputed,
+    );
     if (loc.kind == LocationKind.sos &&
         running != null &&
         !running.location!.ended &&
@@ -94,9 +105,13 @@ mixin _StoredLocations on _ChatStoreCore {
         !sure) {
       return; // can't change an SOS we know is really theirs
     }
-    // Confirmed ones count apart, so a forged date can't shut out real ones.
-    final key =
-        '$conversationId|${m.senderUserId}|${loc.kind.name}${sure ? '+' : ''}';
+    // Signed ones count apart, so a forged date can't shut out real ones.
+    final by = sure
+        ? '+'
+        : disputed
+        ? '~'
+        : '';
+    final key = '$conversationId|${m.senderUserId}|${loc.kind.name}$by';
     // An end from before this one began was for the one before it.
     final began = running?.sentAt;
     final endsThis =
@@ -107,7 +122,7 @@ mixin _StoredLocations on _ChatStoreCore {
       m.sentAt,
       m.at,
       end: endsThis,
-      sure: sure,
+      signed: signed,
       over: running?.location!.ended ?? true,
     )) {
       return;
@@ -123,9 +138,9 @@ mixin _StoredLocations on _ChatStoreCore {
         notifyListeners();
         return;
       }
-      if (sure &&
+      if (signed &&
           !loc.ended &&
-          r.proof != SosProof.confirmed &&
+          r.proof != loc.proof &&
           isSosAcknowledged(running.msgId)) {
         // You put away one that could have been anybody's. This is really
         // them, so it alarms again.

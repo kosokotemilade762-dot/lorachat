@@ -336,18 +336,21 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     return p.nodeId != noBoardId && p.nodeId != f.src;
   }
 
-  /// An SOS whose signer we don't know yet, by sender: their ANNOUNCE may
-  /// still come.
-  final Map<int, (Conversation, Frame, InnerPlaintext, int?, DateTime)>
+  /// A signed SOS we can't check yet, by sender: their ANNOUNCE may still
+  /// come. With what we made of it so far.
+  final Map<
+    int,
+    (Conversation, Frame, InnerPlaintext, int?, DateTime, SosProof)
+  >
   _unproven = {};
 
   @override
   Future<void> _proveSos(int userId) async {
     final u = _unproven.remove(userId);
     if (u == null) return;
-    final (conv, f, inner, rssi, at) = u;
+    final (conv, f, inner, rssi, at, was) = u;
     if (!identical(store.conversation(conv.id), conv)) return;
-    await _onSos(conv, f, inner, rssi, at);
+    await _onSos(conv, f, inner, rssi, at, was: was);
   }
 
   Future<void> _onSos(
@@ -355,18 +358,23 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     Frame f,
     InnerPlaintext inner,
     int? rssi,
-    DateTime at,
-  ) async {
+    DateTime at, {
+    SosProof? was,
+  }) async {
     // A public SOS only counts in #mesh, where everyone can read it; a
     // private one only in a group.
     if ((inner.sos != null) != (conv.id == ChatService.meshRoomId)) return;
     final proof = await _proofOf(conv, inner);
-    if (proof == SosProof.unknown) {
+    // Also if the signature doesn't fit the key we know: that one could be
+    // somebody else's.
+    if (proof == SosProof.unknown ||
+        proof == SosProof.none && inner.signed != null) {
       _unproven
         ..remove(inner.sender)
-        ..[inner.sender] = (conv, f, inner, rssi, at);
+        ..[inner.sender] = (conv, f, inner, rssi, at, proof);
       if (_unproven.length > 32) _unproven.remove(_unproven.keys.first);
     }
+    if (proof == was) return; // nothing new
     final m = inner.sos != null
         ? _incomingLocation(f, inner, rssi, at)
         : _incomingGroupSos(f, inner, rssi, at);
@@ -384,8 +392,13 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       MeshCrypto.sha256(roomKey),
       signed.plain,
     );
-    return await MeshCrypto.verify(signKey, part, signed.signature)
-        ? SosProof.confirmed
+    if (await MeshCrypto.verify(signKey, part, signed.signature)) {
+      return SosProof.confirmed;
+    }
+    final rival = store.rivalSignKey(inner.sender);
+    return rival != null &&
+            await MeshCrypto.verify(rival, part, signed.signature)
+        ? SosProof.disputed
         : SosProof.none;
   }
 
