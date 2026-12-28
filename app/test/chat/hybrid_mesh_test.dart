@@ -274,8 +274,8 @@ void main() {
         fake.elapse(const Duration(milliseconds: 200));
       }
       fake.elapse(const Duration(minutes: 2));
-      // 60 s at 1 per 5 s, a burst of 8 and 16 waiting.
-      expect(lora.of(FrameType.bridged).length, lessThanOrEqualTo(40));
+      // Never more than the burst of 8 and 1 per 5 s, over these 3 minutes.
+      expect(lora.of(FrameType.bridged).length, lessThanOrEqualTo(8 + 180 ~/ 5));
       expect(two.link.bridge!.couriers.length, lessThanOrEqualTo(10));
       expect(two.store.conversation(_mesh)!.messages, isEmpty);
     });
