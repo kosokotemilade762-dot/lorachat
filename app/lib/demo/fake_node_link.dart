@@ -49,7 +49,9 @@ class FakeNodeLink extends NodeLink {
     Random? random,
     super.now,
     this.demoLocations = false,
-  }) : _rng = random ?? Random();
+  }) : _rng = random ?? Random() {
+    world.now = now;
+  }
 
   /// The demo people share locations on their own: Kofi pins one in #mesh
   /// and Ada shares her live location with you while walking over.

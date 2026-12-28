@@ -117,6 +117,9 @@ class DemoWorld {
     );
   }
 
+  /// The demo board's clock, so that votes aren't from another day.
+  DateTime Function() now = DateTime.now;
+
   final double ackLossRate;
   final double imageLossRate;
 
@@ -472,7 +475,7 @@ class DemoWorld {
 
   Uint8List _extInner(DemoPeer p, ExtBody ext) => InnerPlaintext.extended(
     sender: p.userId,
-    sentAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    sentAt: now().millisecondsSinceEpoch ~/ 1000,
     ext: ext,
   ).encode();
 

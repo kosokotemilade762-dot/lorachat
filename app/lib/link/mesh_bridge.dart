@@ -85,6 +85,11 @@ class MeshBridge {
 
   static const answerWithin = Duration(seconds: 60);
 
+  /// Anybody can make up new people, and everyone linked hears a welcome: not
+  /// more often than this. One counts for all who came meanwhile.
+  static const welcomeGap = Duration(seconds: 15);
+  static const maxGuests = 64;
+
   static const _maxCrossed = 512;
   static const _maxPeople = 16;
 
@@ -106,6 +111,7 @@ class MeshBridge {
     }
     _waiting.clear();
     _guests.clear();
+    _welcomeTimer?.cancel();
   }
 
   /// Frames that crossed, either way: none ever goes back.
@@ -253,10 +259,38 @@ class MeshBridge {
     w.finish(sent: false);
   }
 
+  Timer? _welcomeTimer;
+  DateTime? _welcomedAt;
+
   void _welcome(int phone) {
     final known = isGuest(phone);
+    _guests.remove(phone); // the newest go last
     _guests[phone] = now();
     if (known) return;
+    if (_guests.length > maxGuests) {
+      // Those linked to us are really there; the others may be made up.
+      final linked = phones.near.map(phoneIdOf).toSet();
+      final others = _guests.keys.where((g) => g != phone);
+      _guests.remove(
+        others.firstWhere(
+          (g) => !linked.contains(g),
+          orElse: () => others.first,
+        ),
+      );
+    }
+    if (_welcomeTimer?.isActive ?? false) return;
+    final last = _welcomedAt;
+    final wait = last == null
+        ? Duration.zero
+        : welcomeGap - now().difference(last);
+    if (wait <= Duration.zero) return _introduce();
+    // The clock may have been set back.
+    _welcomeTimer = Timer(wait < welcomeGap ? wait : welcomeGap, _introduce);
+  }
+
+  /// Tells the phones nearby who is on LoRa.
+  void _introduce() {
+    _welcomedAt = now();
     final since = now().subtract(guestFor);
     _people.removeWhere((_, p) => p.$2.isBefore(since));
     for (final (f, _) in _people.values) {

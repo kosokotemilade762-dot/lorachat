@@ -62,7 +62,7 @@ mixin _PollsAndPins on _ChatServiceCore {
       msgId: id,
     );
     if (error != null) return error;
-    if (store.setTimer(conversationId, t, at)) {
+    if (store.setTimer(conversationId, t, at, now: at)) {
       _timerNotice(conversationId, t, store.me.userId, 'You', id, link.now());
     }
     return null;
@@ -113,6 +113,7 @@ mixin _PollsAndPins on _ChatServiceCore {
     store.setPin(
       conversationId,
       MessagePin(msgId: msgId, at: at, on: on, by: store.me.userId),
+      now: at,
     );
     return null;
   }
@@ -186,7 +187,14 @@ mixin _PollsAndPins on _ChatServiceCore {
       sentAt: at,
     );
     if (error != null) return error;
-    store.addVote(conversationId, pollId, store.me.userId, choice, at);
+    store.addVote(
+      conversationId,
+      pollId,
+      store.me.userId,
+      choice,
+      at,
+      now: at,
+    );
     return null;
   }
 
@@ -253,10 +261,11 @@ mixin _PollsAndPins on _ChatServiceCore {
             on: ext.on,
             by: inner.sender,
           ),
+          now: _nowS(),
         );
       case TimerBody():
         final t = DisappearTimer.of(ext.timer);
-        if (store.setTimer(conv.id, t, inner.sentAt)) {
+        if (store.setTimer(conv.id, t, inner.sentAt, now: _nowS())) {
           _timerNotice(
             conv.id,
             t,
@@ -316,7 +325,14 @@ mixin _PollsAndPins on _ChatServiceCore {
     final (poll, known) = switch (e) {
       VoteBody() => (
         e.poll,
-        store.addVote(conv, e.poll, sender, e.choice, sentAt),
+        store.addVote(
+          conv,
+          e.poll,
+          sender,
+          e.choice,
+          sentAt,
+          now: _nowS(),
+        ),
       ),
       PollCloseBody() => (
         e.poll,

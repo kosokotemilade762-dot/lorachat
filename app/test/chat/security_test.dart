@@ -554,6 +554,74 @@ void main() {
       expect(h.store.activeSos, hasLength(1));
     });
 
+    attack('a copy from the very second it ended does not start it again', (
+      fake,
+      h,
+      ada,
+      _,
+    ) {
+      hear(fake, h, ada.announce(fake));
+      final start = ada.room(fake, ada.sos(), sign: true);
+      final end = ada.room(fake, ada.sos(active: false), sign: true);
+      hear(fake, h, start);
+      hear(fake, h, end);
+      expect(h.store.activeSos, isEmpty);
+      hear(fake, h, reframed(start));
+      expect(h.store.activeSos, isEmpty);
+      expect(h.events.where((e) => e.kind == ChatEventKind.sos), hasLength(1));
+      // One that heard the end first.
+      final next = ada.room(fake, ada.sos(), sign: true);
+      hear(fake, h, ada.room(fake, ada.sos(active: false), sign: true));
+      hear(fake, h, next);
+      expect(h.store.activeSos, isEmpty);
+    });
+
+    attack('made-up people do not make us forget what is over', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      hear(fake, h, ada.announce(fake));
+      h.service.joinRoom('crew', 'backstage');
+      final recorded = ada.room(fake, ada.sos(), sign: true);
+      final old = ada.room(fake, ada.live(0), conv: crew);
+      hear(fake, h, recorded);
+      hear(fake, h, old);
+      fake.elapse(const Duration(minutes: 1));
+      hear(fake, h, ada.room(fake, ada.sos(active: false), sign: true));
+      hear(fake, h, ada.room(fake, ada.live(500), conv: crew));
+      for (var i = 0; i < 450; i++) {
+        h.link.hearFrame(
+          evil.room(
+            fake,
+            InnerPlaintext.location(
+              sender: 0x1000 + i,
+              sentAt: evil.now,
+              location: LocationBody(
+                latE7: here.latE7,
+                lonE7: here.lonE7,
+                mode: LocationMode.live,
+                minutesLeft: 60,
+              ),
+            ),
+            src: evilBoard,
+          ),
+        );
+        fake.flushMicrotasks();
+      }
+      fake.elapse(const Duration(seconds: 1));
+      expect(
+        h.store.conversation(ChatService.meshRoomId)!.messages.length,
+        greaterThan(400),
+      );
+      hear(fake, h, reframed(recorded));
+      hear(fake, h, reframed(old));
+      expect(h.store.activeSos, isEmpty);
+      final l = h.store.liveShare(crew, ada.id.userId, h.link.now())!;
+      expect(Geo.distanceM(here, l.point!), closeTo(500, 1));
+    });
+
     attack('a signed "I\'m safe" without a time ends no dated SOS', (
       fake,
       h,

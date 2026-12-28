@@ -409,8 +409,9 @@ abstract class _ChatServiceCore {
   /// A profile picture finished loading.
   void Function(int userId, Uint8List bytes)? onProfilePicture;
 
-  /// Whether to accept a profile picture from someone (you scanned them).
-  bool Function(Peer peer)? wantsProfileFrom;
+  /// Whether to accept a profile picture from someone (you scanned them, and
+  /// asked for it). [written]: when they offered it, by their clock.
+  bool Function(Peer peer, DateTime? written)? wantsProfileFrom;
   final Map<int, _Pending> _pending = {};
 
   /// Our pending ROOM_ACKs (random delay running), by "src:msgId".
@@ -1282,7 +1283,12 @@ abstract class _ChatServiceCore {
     }
     if (!ChatService._equal(peer.publicKey, pub)) return VerifyOutcome.mismatch;
     final already = peer.verified;
-    if (profile != null) peer.profileCode = base64Url.encode(profile);
+    if (profile != null) {
+      final code = base64Url.encode(profile);
+      // A new code can come with counts that start over.
+      if (peer.profileCode != code) peer.profileVersion = 0;
+      peer.profileCode = code;
+    }
     final signKey = scanned.signKey;
     if (signKey != null &&
         !ChatService._equal(peer.signKey ?? const [], signKey)) {

@@ -20,12 +20,21 @@ class _Phone {
   final String linkId;
   final String deviceId;
   final bool outgoing;
+
+  /// Came in while every place was taken: only stays if it's a contact.
+  bool extra = false;
   final splitter = PhoneSplitter();
   final joiner = PhoneJoiner();
   Timer? helloTimer;
 
+  /// Runs while this is a second link to the same person.
+  Timer? twinTimer;
+
   /// Known once their HELLO is in; only then does anything else flow.
   int? userId;
+
+  /// When something last came in.
+  DateTime? heardAt;
 
   /// The last write, so messages never mix their pieces.
   Future<void> tail = Future.value();
@@ -78,6 +87,9 @@ class PhoneMeshLink extends NodeLink {
   static const helloTimeout = Duration(seconds: 10);
   static const retryAfter = Duration(seconds: 5);
   static const byeTimeout = Duration(seconds: 2);
+
+  /// The other phone closes the second link it made to us in much less.
+  static const twinTimeout = Duration(seconds: 10);
   static const writeTimeout = Duration(seconds: 10);
 
   /// Hops a frame from here may take; the most the header can carry.
@@ -129,6 +141,10 @@ class PhoneMeshLink extends NodeLink {
   /// Whether this phone has no working board, so that its frames ask a bridge
   /// to send them on (PROTOCOL.md §7.7).
   bool Function() needsLora = () => false;
+
+  /// Whether [userId] is a contact. They get a stranger's place when all are
+  /// taken. A HELLO isn't proven, so somebody can still pose as one.
+  bool Function(int userId) knows = (_) => false;
 
   /// Gets every new frame that isn't for this phone's user.
   void Function(Frame f, {required bool direct})? onPassing;
@@ -275,6 +291,7 @@ class PhoneMeshLink extends NodeLink {
     _connecting.clear();
     for (final p in _phones.values) {
       p.helloTimer?.cancel();
+      p.twinTimer?.cancel();
     }
     _phones.clear();
     _retryAt.clear();
@@ -328,6 +345,7 @@ class PhoneMeshLink extends NodeLink {
         _remove(c.linkId);
       case final PhoneData d:
         final p = _phones[d.linkId];
+        p?.heardAt = now();
         final whole = p?.joiner.add(d.chunk);
         final m = whole == null ? null : PhoneMessage.decode(whole);
         if (m != null) _onMessage(p!, m);
@@ -370,8 +388,12 @@ class PhoneMeshLink extends NodeLink {
     _newest[o.linkId] = p;
     _connecting.remove(o.deviceId)?.cancel();
     if (_phones.length >= maxLinks) {
-      unawaited(_close(p));
-      return;
+      // One more may say who it is.
+      if (o.outgoing || _phones.length > maxLinks) {
+        unawaited(_close(p));
+        return;
+      }
+      p.extra = true;
     }
     _phones[o.linkId] = p;
     p.helloTimer = Timer(helloTimeout, () => _close(p));
@@ -394,6 +416,11 @@ class PhoneMeshLink extends NodeLink {
       unawaited(_close(p)); // our own key on another phone
       return;
     }
+    if (p.extra && _phones.length > maxLinks && !_makeRoom(p, user)) {
+      unawaited(_close(p));
+      return;
+    }
+    p.extra = false;
     p.helloTimer?.cancel();
     if (!p.outgoing) unawaited(_write(p, PhoneHello(userId)));
     final other = _phones.values
@@ -408,7 +435,13 @@ class PhoneMeshLink extends NodeLink {
       final extra = other.outgoing != p.outgoing && p.outgoing == keepOutgoing
           ? other
           : p;
-      if (extra.outgoing) unawaited(_close(extra));
+      if (extra.outgoing) {
+        unawaited(_close(extra));
+      } else {
+        // Theirs to close. If they don't, it still can't keep the place: the
+        // one they last used stays, the other may be dead.
+        p.twinTimer = Timer(twinTimeout, () => _closeTwin(p, other));
+      }
       return;
     }
     if (state == LinkState.connected) {
@@ -430,6 +463,27 @@ class PhoneMeshLink extends NodeLink {
       ).encode(),
     );
     setState(LinkState.connected); // ChatService announces us now
+  }
+
+  /// Lets go of the stranger not heard for longest, if [user] is a contact who
+  /// has no link yet.
+  bool _makeRoom(_Phone p, int user) {
+    if (!knows(user) || near.contains(user)) return false;
+    DateTime last(_Phone x) => x.heardAt ?? DateTime(0);
+    final strangers =
+        _phones.values
+            .where((x) => x != p && !(x.userId != null && knows(x.userId!)))
+            .toList()
+          ..sort((a, b) => last(a).compareTo(last(b)));
+    if (strangers.isEmpty) return false;
+    unawaited(_close(strangers.first));
+    return true;
+  }
+
+  void _closeTwin(_Phone a, _Phone b) {
+    if (_phones[a.linkId] != a || _phones[b.linkId] != b) return;
+    final aLast = a.heardAt ?? DateTime(0), bLast = b.heardAt ?? DateTime(0);
+    unawaited(_close(aLast.isBefore(bLast) ? a : b));
   }
 
   int _newId() => _rng.nextInt(0xFFFFFFFF) + 1;
@@ -630,6 +684,7 @@ class PhoneMeshLink extends NodeLink {
     final p = _phones.remove(linkId);
     if (p == null) return;
     p.helloTimer?.cancel();
+    p.twinTimer?.cancel();
     _far.removeWhere((_, via) => (via..remove(p)).isEmpty);
     if (_bridge == p) _bridge = _bridgeAt = null;
     if (state == LinkState.connected && nearby == 0) {

@@ -104,7 +104,10 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   /// per chat: an older one is late, or a recording (PROTOCOL.md §3.6.2).
   final Map<String, int> _sentMarks = {};
   static const _kSentMarks = 'sent_marks';
+
+  /// Per chat; confirmed ones need a signature, so they get more room.
   static const _maxSentMarks = 400;
+  static const _maxSureMarks = 2000;
 
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;

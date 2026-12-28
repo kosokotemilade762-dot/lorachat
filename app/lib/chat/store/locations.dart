@@ -23,18 +23,20 @@ mixin _StoredLocations on _ChatStoreCore {
   /// their clock was wrong and may have been put right, so an end counts, and
   /// so does an update from about now. An end without a time counts, or their
   /// alarm would never stop; not if [sure], because those are signed and an old
-  /// one could be sent again.
+  /// one could be sent again. One from the very second of the last is a copy:
+  /// if that one is [over], it must not start again.
   bool _isNews(
     String key,
     DateTime? sent,
     DateTime heard, {
     required bool end,
     required bool sure,
+    required bool over,
   }) {
     final last = _sentMarks[key];
     if (sent == null) return last == null || end && !sure;
     final at = sent.millisecondsSinceEpoch ~/ 1000;
-    if (at == last) return true;
+    if (at == last) return end || !over;
     if (last != null && at < last) {
       final now = heard.millisecondsSinceEpoch ~/ 1000;
       if (last <= now) return false;
@@ -43,12 +45,34 @@ mixin _StoredLocations on _ChatStoreCore {
     }
     _sentMarks.remove(key); // the newest go last
     _sentMarks[key] = at;
-    if (_sentMarks.length > _ChatStoreCore._maxSentMarks) {
-      _sentMarks.remove(_sentMarks.keys.first);
-    }
+    if (last == null) _limitMarks(key);
     final v = _sentMarks.entries.map((e) => '${e.key}=${e.value}').join('\n');
     _persist(() => repo.setSetting(_ChatStoreCore._kSentMarks, v));
     return true;
+  }
+
+  /// Makes room after [added], among the marks of the same chat and kind of
+  /// proof: made-up people in #mesh can't push out anybody's confirmed mark, nor
+  /// one of another chat. Contacts' go last.
+  void _limitMarks(String added) {
+    (String, bool) groupOf(String key) => (
+      key.substring(0, key.lastIndexOf('|', key.lastIndexOf('|') - 1)),
+      key.endsWith('+'),
+    );
+    final group = groupOf(added);
+    final same = _sentMarks.keys.where((k) => groupOf(k) == group).toList();
+    final most = group.$2
+        ? _ChatStoreCore._maxSureMarks
+        : _ChatStoreCore._maxSentMarks;
+    if (same.length <= most) return;
+    bool stranger(String key) {
+      final [..., user, _] = key.split('|');
+      final p = _peers[int.parse(user)];
+      return p == null || !isContact(p);
+    }
+
+    final old = same.where((k) => k != added);
+    _sentMarks.remove(old.firstWhere(stranger, orElse: () => old.first));
   }
 
   /// An incoming location or SOS (PROTOCOL.md §3.6.2). Pins add a bubble.
@@ -78,7 +102,16 @@ mixin _StoredLocations on _ChatStoreCore {
     final endsThis =
         loc.ended &&
         (began == null || !(m.sentAt?.isBefore(began) ?? false));
-    if (!_isNews(key, m.sentAt, m.at, end: endsThis, sure: sure)) return;
+    if (!_isNews(
+      key,
+      m.sentAt,
+      m.at,
+      end: endsThis,
+      sure: sure,
+      over: running?.location!.ended ?? true,
+    )) {
+      return;
+    }
     if (loc.kind == LocationKind.sos &&
         running != null &&
         !running.location!.ended) {

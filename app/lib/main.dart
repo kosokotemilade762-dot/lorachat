@@ -148,6 +148,12 @@ Future<AppServices> createServices({
         useDemo: data.settings[AppSettings.demoModeKey] == 'true',
         demoOnly: kIsWeb,
       );
+  if (nodeLink is SwitchableNodeLink) {
+    nodeLink.phones?.knows = (user) {
+      final p = store.peer(user);
+      return p != null && !p.blocked && store.isContact(p);
+    };
+  }
   // Before the board comes back: whether this phone helps others, and their
   // sealed DMs it was carrying (DECISIONS #118).
   final bridge = nodeLink is SwitchableNodeLink ? nodeLink.bridge : null;
