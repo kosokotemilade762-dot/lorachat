@@ -8,7 +8,8 @@ can work, and it is much easier to find there.
 
 You need three phones and two boards. **A** has no board. **B** and **C** each have one. Every phone needs
 this build: older apps don't understand the new messages. No new firmware. Keep the apps open and on
-screen. A and C must not reach each other over Bluetooth: put C at least 100 m away, or a few walls.
+screen. **C must be out of Bluetooth range of both A and B**: at least 100 m away, or a few walls. C's bar must
+never count A or B as "nearby". Otherwise messages take the short way and the test proves nothing.
 
 With two phones and two boards you can still do tests 1 to 4 if somebody lends you a phone for C.
 
@@ -17,7 +18,7 @@ With two phones and two boards you can still do tests 1 to 4 if somebody lends y
 | # | Do this | Pass looks like |
 |---|---|---|
 | 1 | B and C connect to their boards. A: Board → **Bluetooth mode**. Put A next to B. Wait 2 minutes | A's bar says "1 phone nearby · LoRa through" and B's name. A sees C in People, and C sees A. |
-| 2 | Send 10 DMs from A to C, and 10 back | All show delivered, once each. B sees none of them. |
+| 2 | Send 50 DMs from A to C, and 50 back, about one every 15 s | At least 48 of 50 each way show delivered within 30 s, and none shows twice. B sees none of them. (Short of time: 10 each way, all delivered.) |
 | 3 | Send a #mesh message from A, and one from C | Both are on all three phones, once each. |
 | 4 | B: Settings → turn off **Help nearby phones reach LoRa**. Send a #mesh message from A | It is on B, not on C. A's bar can keep saying "LoRa through" for up to 15 minutes. Turn the switch on again. |
 

@@ -75,8 +75,8 @@ It costs 5 bytes. `flags` bit 0 of a phone frame means "needs LoRa". It is outsi
 and the relays keep it.
 
 **Limits that follow.** SOS notes 67 → **62** bytes. Replies 140 → **135** bytes. A signed ANNOUNCE
-fits (150 of 182 bytes). S3 checks polls and profiles: one that is too long for the envelope stays on
-Bluetooth, and the app says so before sending.
+fits (150 of 182 bytes). A poll that is too long for the envelope is refused in Bluetooth mode, and the
+app says so before sending.
 
 **The list (contract change, §3.11).** Frame type **11**, `LOC_LIST`: `room_tag` (2), `nonce` (12),
 then sealed with the room key: builder's `user_id` (4), `sent_at` (4), start point (8), and per person
@@ -150,14 +150,15 @@ class MeshBridge {
       required DateTime Function() now, Random? random});
   bool enabled;
   int get guests;
-  void onPhoneFrame(Frame f);   // passing by on Bluetooth
-  void onBoardFrame(Frame f);   // heard over LoRa
+  void onPhoneFrame(Frame f, {required bool direct});   // passing by on Bluetooth
+  void onBoardMessage(BleMessage m);                    // everything the board says
   void dispose();
 }
 
 class LocationList {
-  const LocationList({required this.builder, required this.sentAt, required this.entries});
-  final List<({int user, GeoPoint point, int ageS})> entries;
+  const LocationList({required this.writer, required this.sentAt, required this.latE7,
+      required this.lonE7, required this.people});
+  final List<({int user, int latE7, int lonE7, int ageS})> people;
 }
 ```
 
@@ -177,10 +178,8 @@ ChatService._onFrame (type 10)
 | Test file | Proves | Kind |
 |---|---|---|
 | `app/test/protocol/vectors_test.dart` | Envelope and list codecs match the vectors | golden |
-| `app/test/link/mesh_bridge_test.dart` | A4, A5, A6 | unit |
-| `app/test/chat/hybrid_mesh_test.dart` | A1, A2, A3 with three simulated phones and two boards | unit |
-| `app/test/chat/location_list_test.dart` | A8, and the list part of A7 | unit |
-| `app/test/chat/find_request_test.dart` | A9 | unit |
+| `app/test/chat/hybrid_mesh_test.dart` | A1 to A6 with up to four simulated phones and three boards | unit |
+| `app/test/chat/location_list_test.dart` | A8, A9, and the list part of A7 | unit |
 | `app/test/chat/courier_test.dart`, `storage/persistence_test.dart` | A10, and opening an older database | unit |
 | `app/test/ui/hybrid_flow_test.dart` | Status text, switch, "via", "carried by" | UI |
 | `firmware/tests/` | Boards treat types 10 and 11 as planned | unit |
@@ -227,7 +226,6 @@ done. After each: tests green in Actions, `verify-change` table saved.
 - Two bridges in one spot send the same message twice about one time in four. It shows once.
 - A list covers phones linked directly to its builder, not those behind another phone.
 - A poll too long for the envelope is refused in Bluetooth mode, instead of staying nearby.
-- The tests of S3, S5 are in `hybrid_mesh_test.dart` and `location_list_test.dart`, not in files of their own.
 - The demo board doesn't show any of this: it is a fake board with nobody nearby. The help page does.
 
 **Not in this design:** history sync, "getting warmer", photos over the bridge, any change to boards.
