@@ -28,6 +28,10 @@ abstract final class FrameType {
   static const int imgReq = 8;
   // Room delivery receipt (PROTOCOL.md §3.9).
   static const int roomAck = 9;
+  // Between the two networks (PROTOCOL.md §3.10, §3.11). Boards don't know
+  // these; they pass them on like any other frame.
+  static const int bridged = 10;
+  static const int locList = 11;
 }
 
 /// Names match the `error` strings in protocol/vectors.json.

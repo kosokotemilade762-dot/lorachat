@@ -86,7 +86,9 @@ The encoder refuses `len` > 187, `ttl` > 7, `type` > 15, and `flags` > 15.
 | 7 | `IMG_CHUNK` | recipient's node | §3.8.3 |
 | 8 | `IMG_REQ` | the image sender's node | §3.8.4 |
 | 9 | `ROOM_ACK` | `0xFFFF` | §3.9 (DECISIONS #76) |
-| 10–14 | reserved | | |
+| 10 | `BRIDGED` | `0xFFFF` | §3.10 (DECISIONS #118) |
+| 11 | `LOC_LIST` | `0xFFFF` | §3.11 (DECISIONS #118) |
+| 12–14 | reserved | | |
 | 15 | `DEBUG` | `0xFFFF` | Plain ASCII text from a node's serial console (Phase 3 radio tests, DECISIONS #51). Not encrypted. Apps ignore it. |
 
 ---
@@ -405,6 +407,55 @@ sender counts distinct ones ("heard by 3"). Apps send it with **TTL 0**, so it g
 (the ACKer heard the message straight from the sender's board, §5.11) and is never relayed;
 a board that gets one with a higher TTL relays it like any frame (priority ACK, §6.4), and
 apps ignore it.
+
+### 3.10 BRIDGED (type 10, DECISIONS #118)
+
+A frame from one network (LoRa boards, or phone links, §7) carried over the other. A board writes its
+own node ID into what its phone sends and AD covers it (§3.7), so the frame can't be passed on as it
+is. The outer frame has the inner frame's `msg_id` and `dst` = broadcast.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | bit 7: the inner `src` is a board (1) or a phone ID (0); bits 6–4: 0; bits 3–0: inner type |
+| 1 | 2 | inner `src` |
+| 3 | 2 | inner `dst` |
+| 5 | 0–182 | inner payload, unchanged |
+
+Invalid if: shorter than 5 bytes; bits 6–4 aren't 0; the inner type isn't 1, 2, 3, 4 or 11.
+
+The receiver rebuilds the inner frame with the outer `msg_id` and handles it as if it had come over
+the inner network. AD is that of the inner frame. An inner payload over 182 bytes can't cross.
+
+### 3.11 LOC_LIST (type 11, DECISIONS #118)
+
+The live positions of several members of one room in one frame, written by a member.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `room_tag` |
+| 2 | 12 | `nonce` |
+| 14 | ≥ 40 | `ciphertext ‖ tag`, sealed like a ROOM_MSG |
+
+Plaintext:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | the writer's `user_id` |
+| 4 | 4 | `sent_at` (Unix seconds) |
+| 8 | 8 | start point: latitude, longitude (§3.6.2) |
+| 16 | 8 × n | n = 1–16 people |
+
+Each person: `user_id` (4), offset (3), `age` (1, in steps of 5 s before `sent_at`, 255 = 1275 s or more).
+The offset is two signed 12-bit numbers, latitude first, in steps of 180 × 10⁻⁷ degrees from the start
+point (about 2 m north-south), rounded to the nearest step, halves away from 0. Somebody out of range
+(−2047 … 2047) goes in another list.
+
+Invalid if: the plaintext isn't 16 + 8 × n bytes with n = 1–16; the start point is out of range or
+unknown; an offset is −2048; a position is out of range; a `user_id` is there twice.
+
+A receiver only uses an entry to move a live share that it already has in that room, from that person,
+with an older position. A list never starts or ends a share and never touches an SOS. Positions from
+DMs never go in a list.
 
 ### 3.7 Associated data (AD) for encryption
 

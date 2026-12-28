@@ -20,7 +20,7 @@ MAX_FRAME = 200
 MAX_PAYLOAD = MAX_FRAME - FRAME_OVERHEAD  # 187
 BROADCAST = 0xFFFF
 TYPES = {"ANNOUNCE": 1, "ROOM_MSG": 2, "DM": 3, "DM_ACK": 4, "PING": 5,
-         "IMG_OFFER": 6, "IMG_CHUNK": 7, "IMG_REQ": 8, "ROOM_ACK": 9}
+         "IMG_OFFER": 6, "IMG_CHUNK": 7, "IMG_REQ": 8, "ROOM_ACK": 9, "BRIDGED": 10, "LOC_LIST": 11}
 
 # Images (PROTOCOL.md §3.8)
 IMG_MAX_BYTES = 3072
@@ -143,6 +143,93 @@ def room_ack(room_tag: int, acked_src: int, acked: int, mac: bytes) -> bytes:
     assert len(mac) == 8
     return (room_tag.to_bytes(2, "big") + acked_src.to_bytes(2, "big") + acked.to_bytes(4, "big")
             + mac)
+
+
+def bridged(type_: int, src: int, dst: int, payload: bytes, from_board: bool) -> bytes:
+    assert len(payload) <= MAX_PAYLOAD - 5
+    return bytes([(0x80 if from_board else 0) | type_]) + src.to_bytes(2, "big") + \
+        dst.to_bytes(2, "big") + payload
+
+
+LIST_STEP = 180  # 1e-7 degrees
+
+
+def loc_list_plain(writer: int, sent_at: int, lat: int, lon: int, people) -> bytes:
+    """people: (user_id, lat, lon, age in seconds)."""
+    def steps(d):
+        n = (abs(d) + LIST_STEP // 2) // LIST_STEP
+        assert n <= 2047
+        return (n if d >= 0 else -n) & 0xFFF
+    out = writer.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + i32(lat) + i32(lon)
+    for user, plat, plon, age in people:
+        out += user.to_bytes(4, "big")
+        out += ((steps(plat - lat) << 12) | steps(plon - lon)).to_bytes(3, "big")
+        out += bytes([min(age // 5, 255)])
+    return out
+
+
+def loc_list_vectors(key: bytes):
+    """Location lists (PROTOCOL.md section 3.11)."""
+    lat, lon = e7(33.8003), e7(-117.8827)
+    near = [(0x01020304, lat, lon, 0), (0xCAFEBABE, lat + 89, lon - 90, 14),
+            (0xFFFFFFFF, lat + 2047 * 180, lon - 2047 * 180, 5000)]
+    full = [(0x1000 + i, lat + i * 180, lon - i * 180, i * 5) for i in range(16)]
+    valid = []
+    for name, people in (("three people, rounding and limits", near), ("sixteen people", full)):
+        plain = loc_list_plain(0x01020304, 1767225600, lat, lon, people)
+        nonce = det_bytes("list-nonce:" + name, 12)
+        body = room_tag(key).to_bytes(2, "big") + nonce
+        head = frame(TYPES["LOC_LIST"], 0, 0x2E11, BROADCAST, 0x0B0C0D0E,
+                     body + bytes(len(plain) + 16))
+        raw = frame(TYPES["LOC_LIST"], 0, 0x2E11, BROADCAST, 0x0B0C0D0E,
+                    body + aead_seal(key, nonce, plain, associated_data(head)))
+        valid.append({"name": name, "writer": 0x01020304, "sent_at": 1767225600,
+                      "lat_e7": lat, "lon_e7": lon,
+                      "people": [{"user_id": u, "lat_e7": a, "lon_e7": o, "age_s": s}
+                                 for u, a, o, s in people],
+                      "plain_hex": plain.hex(), "frame_hex": raw.hex()})
+    head, one = bytes.fromhex(valid[0]["plain_hex"])[:16], bytes.fromhex("0102030400000000")
+    invalid = [
+        {"name": "nobody", "hex": head.hex()},
+        {"name": "half a person", "hex": (head + one[:7]).hex()},
+        {"name": "seventeen people", "hex": (head + b"".join(
+            i.to_bytes(4, "big") + bytes(4) for i in range(17))).hex()},
+        {"name": "the same person twice", "hex": (head + one + one).hex()},
+        {"name": "offset -2048", "hex": (head + bytes.fromhex("0102030480000000")).hex()},
+        {"name": "start point unknown", "hex": (head[:8] + i32(POS_UNKNOWN) * 2 + one).hex()},
+        {"name": "start point out of range",
+         "hex": (head[:8] + i32(900000001) + i32(0) + one).hex()},
+        {"name": "person out of range",
+         "hex": (head[:8] + i32(900000000) + i32(0) + bytes.fromhex("0102030400100000")).hex()},
+    ]
+    return {"room_key_hex": key.hex(), "valid": valid, "invalid": invalid}
+
+
+def bridged_vectors():
+    """Envelopes between the two networks (PROTOCOL.md section 3.10)."""
+    inner_dm = dm(user_id(PUBKEY_B), det_bytes("nonce-1", 12), det_bytes("ciphertext-1", 40))
+    cases = [
+        ("DM from a phone", TYPES["DM"], 0x0C0D, 0x1234, inner_dm, False),
+        ("room message from a board", TYPES["ROOM_MSG"], 0x2E11, BROADCAST,
+         room_msg(0xBEEF, det_bytes("nonce-1", 12), det_bytes("ciphertext-1", 40)), True),
+        ("the longest payload", TYPES["ROOM_MSG"], 0x0C0D, BROADCAST, det_bytes("bridge", 182), False),
+    ]
+    return {
+        "valid": [{"name": n, "type": t, "src": s, "dst": d, "from_board": b, "msg_id": 0x0A0B0C0D,
+                   "payload_hex": p.hex(), "hex": bridged(t, s, d, p, b).hex(),
+                   "inner_ad_hex": associated_data(frame(t, 0, s, d, 0x0A0B0C0D, p)).hex(),
+                   "frame_hex": frame(TYPES["BRIDGED"], 3, 0x5A0C, BROADCAST, 0x0A0B0C0D,
+                                      bridged(t, s, d, p, b)).hex()}
+                  for n, t, s, d, p, b in cases],
+        "invalid": [
+            {"name": "4 bytes", "hex": "030c0d12"},
+            {"name": "a reserved bit", "hex": "130c0d1234"},
+            {"name": "an envelope in an envelope", "hex": "0a0c0dffff"},
+            {"name": "a picture", "hex": "070c0d1234"},
+            {"name": "a room ack", "hex": "090c0dffff"},
+        ],
+        "too_long_payload_hex": det_bytes("bridge", 183).hex(),
+    }
 
 
 def img_chunk_count(size: int) -> int:
@@ -1010,6 +1097,7 @@ def crypto_vectors():
                                                  room_ack_mac(crew, 0x5A0C, 0x2E11, 0x0A0B0C0D))).hex()},
         "image": image_vectors(k_ab, uid_a, uid_b),
         "signatures": signature_vectors(alice_priv, alice_pub, uid_a, crew),
+        "loc_list": loc_list_vectors(crew),
     }
 
 
@@ -1061,6 +1149,7 @@ def build():
         "payloads": payload_vectors(),
         "crypto": crypto_vectors(),
         "phone": phone_vectors(),
+        "bridged": bridged_vectors(),
     }
 
 

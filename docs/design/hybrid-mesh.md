@@ -1,6 +1,6 @@
 # Hybrid mesh: Bluetooth and LoRa as one network
 
-Status: draft · Approved by: — · Date: 2026-12-27
+Status: approved · Approved by: Timmy ("Go", to U1 to U3) · Date: 2026-12-27
 
 Builds on `bluetooth-phone-mesh.md` (S1 to S4) and reverses one of its rules: "never pass Bluetooth
 traffic to LoRa". Rows marked *default* were filled in by the agent and are Timmy's to change.
@@ -80,7 +80,7 @@ Bluetooth, and the app says so before sending.
 
 **The list (contract change, §3.11).** Frame type **11**, `LOC_LIST`: `room_tag` (2), `nonce` (12),
 then sealed with the room key: builder's `user_id` (4), `sent_at` (4), start point (8), and per person
-`user_id` (4), offset (3: 12 bits each way, 2 m steps, about ±4 km), age (1, in 5 s steps). At most
+`user_id` (4), offset (3: 12 bits each way, steps of 180 × 10⁻⁷ degrees: 2 m and ±4 km north-south, less east-west), age (1, in 5 s steps). At most
 16 people per list. Boards already send unknown types after text.
 
 **Rules of the bridge**
@@ -190,9 +190,9 @@ ChatService._onFrame (type 10)
 
 | # | Choice | Option A | Option B | Recommendation | Decision |
 |---|---|---|---|---|---|
-| U1 | Change the message format (types 10 and 11, flag bit 0, SOS note 62, replies 135) | Yes, everyone updates | No bridge possible | A | |
-| U2 | "Help nearby phones reach LoRa" | On, with a switch | Off until asked | A | |
-| U3 | Couriers in this build | Yes, as the last slice; one new database table | Later | A | |
+| U1 | Change the message format (types 10 and 11, flag bit 0, SOS note 62, replies 135) | Yes, everyone updates | No bridge possible | A | **Timmy, 2026-12-27: A** |
+| U2 | "Help nearby phones reach LoRa" | On, with a switch | Off until asked | A | **Timmy, 2026-12-27: A** |
+| U3 | Couriers in this build | Yes, as the last slice; one new database table | Later | A | **Timmy, 2026-12-27: A** |
 | U4 | Where envelopes go | To every board | To the last known board, then every board | A: also works when people move, and needs no routing table. Costs about 1 extra relay per DM with 3 boards; the simulator checks it | *default:* A |
 | U5 | Who may build a location list | Group members; never for private chats | | | **Timmy, 2026-12-27: yes** |
 | U6 | When to stop | Build S1 to S7, then CodeRabbit, then his phone test | Stop after each slice | | **Timmy, 2026-12-27: A** |
