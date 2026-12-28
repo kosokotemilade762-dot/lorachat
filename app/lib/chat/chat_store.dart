@@ -157,12 +157,21 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     }
     for (final c in data.conversations) {
       for (final m in c.messages) {
+        if (m.outgoing &&
+            m.carriedBy > 0 &&
+            (m.status == DeliveryStatus.queued ||
+                m.status == DeliveryStatus.handed)) {
+          // Sent once more, but others were carrying it anyway.
+          m.status = DeliveryStatus.transmitted;
+        }
         final stuck =
             m.outgoing &&
             (m.status == DeliveryStatus.queued ||
                 // Handed to the board, but nobody waits for its answer now.
                 m.status == DeliveryStatus.handed ||
+                // Unless other phones carry it on (PROTOCOL.md §7.7).
                 (m.status == DeliveryStatus.transmitted &&
+                    m.carriedBy == 0 &&
                     c.kind == ConversationKind.direct));
         if (stuck) {
           m.status = DeliveryStatus.failed;
@@ -604,6 +613,16 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   }
 
   /// A room message of yours was ACKed by [count] members (ROOM_ACK).
+  /// [count] phones carry this DM, because nobody confirmed it.
+  void setCarriedBy(int msgId, int count) {
+    final found = findOutgoing(msgId);
+    if (found == null || found.$2.carriedBy == count) return;
+    final (c, m) = found;
+    m.carriedBy = count;
+    _persist(() => repo.upsertMessage(c.id, m));
+    notifyListeners();
+  }
+
   void setHeardBy(int msgId, int count) {
     final found = findOutgoing(msgId);
     if (found == null) return;

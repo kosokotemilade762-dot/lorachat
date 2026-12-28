@@ -42,9 +42,14 @@ mixin _Locations on _ChatServiceCore {
     return null;
   }
 
+  /// Running shares: what last went out over LoRa, and when.
+  final Map<int, (GeoPoint, DateTime)> _wentFar = {};
+
   /// Starts a live share ([bubbleId] null: adds a bubble) or sends the next
   /// update of one. Returns the bubble's msg_id, or a user-facing error.
   /// [phonesOnly]: an extra update of [bubbleId], just for phones nearby.
+  /// Otherwise it only uses LoRa when it helps: after moving 25 m, or after
+  /// 5 minutes, or with [always].
   Future<(int?, String?)> sendLive(
     String conversationId,
     GeoFix fix, {
@@ -53,6 +58,7 @@ mixin _Locations on _ChatServiceCore {
     bool approximate = false,
     bool untilStopped = false,
     bool phonesOnly = false,
+    bool always = false,
   }) async {
     final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return (null, error);
@@ -86,6 +92,7 @@ mixin _Locations on _ChatServiceCore {
         ),
       );
       _latestFrame[id] = id;
+      _wentFar[id] = (fix.point, now);
       await _queue(id, conv!, peer, route!, inner, repeat: true);
       return (id, null);
     }
@@ -98,10 +105,36 @@ mixin _Locations on _ChatServiceCore {
         ..updatedAt = now;
     });
     if (near != null) {
-      final ok = await _sendOnce(near, conv!, peer, randomId(), inner, ttl);
+      final id = randomId();
+      near.link.stayNearby(id);
+      final ok = await _sendOnce(near, conv!, peer, id, inner, ttl);
       return (bubbleId, ok ? null : ChatService.notHandedToPhone);
     }
-    await _queueUpdate(bubbleId, conv!, peer, route!, inner, repeat: true);
+    final last = _wentFar[bubbleId];
+    final lately =
+        !always &&
+        last != null &&
+        now.difference(last.$2) < ChatService.farAnyway;
+    if (lately && !route!.phones) {
+      if (peer == null && _listsOthers(conversationId)) {
+        _planList(conversationId); // in there, with the people we help
+        return (bubbleId, null);
+      }
+      final moved = Geo.distanceM(last.$1, fix.point) >= ChatService.farMovedM;
+      if (!moved || route.toGuest) return (bubbleId, null);
+    }
+    // In Bluetooth mode somebody else's board has to do the work.
+    final nearbyOnly = lately && route!.phones;
+    if (!nearbyOnly) _wentFar[bubbleId] = (fix.point, now);
+    await _queueUpdate(
+      bubbleId,
+      conv!,
+      peer,
+      route!,
+      inner,
+      repeat: true,
+      nearbyOnly: nearbyOnly,
+    );
     return (bubbleId, null);
   }
 
@@ -133,6 +166,7 @@ mixin _Locations on _ChatServiceCore {
       repeat: true,
     );
     _latestFrame.remove(bubbleId);
+    _wentFar.remove(bubbleId);
     return null;
   }
 
@@ -222,6 +256,7 @@ mixin _Locations on _ChatServiceCore {
       final near = _route(phones: true);
       if (near == null) return (id, 'No phones nearby');
       final frameId = randomId();
+      near.link.stayNearby(frameId);
       final ok = await _sendOnce(
         near,
         conv,
@@ -304,6 +339,7 @@ mixin _Locations on _ChatServiceCore {
     Uint8List inner, {
     int? ttl,
     bool repeat = false,
+    bool nearbyOnly = false,
     SendResult? onResult,
   }) async {
     final prev = _latestFrame[bubbleId];
@@ -312,6 +348,7 @@ mixin _Locations on _ChatServiceCore {
     _repeatTimers.remove(bubbleId)?.cancel();
     final frameId = _rng.nextInt(0xFFFFFFFF) + 1;
     _latestFrame[bubbleId] = frameId;
+    if (nearbyOnly) route.link.stayNearby(frameId);
     return _queue(
       frameId,
       conv,

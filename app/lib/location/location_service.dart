@@ -135,7 +135,9 @@ class LocationService extends ChangeNotifier {
     this.cancelRepeatAfter = const Duration(seconds: 15),
     this.demoPosition,
     this._history = LocationHistory.fallback,
-  }) : _now = now ?? DateTime.now;
+  }) : _now = now ?? DateTime.now {
+    service.onFindRequest = _onFindRequest;
+  }
 
   final ChatService service;
   final ChatStore store;
@@ -371,7 +373,72 @@ class LocationService extends ChangeNotifier {
     );
   }
 
-  Future<void> _liveTick() async {
+  // ------------------------------------------------------------------ find
+
+  /// While somebody is looking for you, over LoRa: positions this often, for
+  /// this long. Then they have to ask again.
+  static const findEvery = Duration(seconds: 20);
+  static const findFor = Duration(minutes: 5);
+  Timer? _findTimer;
+  DateTime? _findUntil;
+
+  /// Somebody is looking for you right now.
+  bool get beingFound => _findTimer != null;
+
+  void _onFindRequest(String conversationId, int from) {
+    final l = _live;
+    // Only where you share live already. A ~1 km grid doesn't get better with
+    // more updates, and phones nearby get one every few seconds anyway.
+    if (l == null ||
+        l.conversationId != conversationId ||
+        l.approximate ||
+        _findTimer != null ||
+        _near.contains(from)) {
+      return;
+    }
+    _findUntil = _now().add(findFor);
+    _findTimer = Timer.periodic(findEvery, (_) {
+      if (_live != l || !_now().isBefore(_findUntil!)) {
+        _stopFind();
+      } else {
+        _liveTick(always: true);
+      }
+    });
+    _liveTick(always: true);
+    notifyListeners();
+  }
+
+  void _stopFind() {
+    _findTimer?.cancel();
+    _findTimer = null;
+    notifyListeners();
+  }
+
+  final Map<int, DateTime> _askedToFind = {};
+
+  /// You opened the arrow to [userId]: ask their phone for more positions, if
+  /// they share live and aren't right here. Again every [findFor].
+  void find(int userId) {
+    final p = store.locationOf(userId);
+    final now = _now();
+    if (p == null ||
+        p.location.kind != LocationKind.live ||
+        !p.location.isActive(now) ||
+        _near.contains(userId)) {
+      return;
+    }
+    final last = _askedToFind[userId];
+    if (last != null && now.difference(last) < findFor) return;
+    _askedToFind[userId] = now;
+    unawaited(
+      service.askToFind(p.conversationId, userId).then((error) {
+        // It didn't go out: ask again at the next chance.
+        if (error != null) _askedToFind.remove(userId);
+      }),
+    );
+  }
+
+  Future<void> _liveTick({bool always = false}) async {
     final l = _live;
     final f = fix;
     if (l == null) return;
@@ -389,6 +456,7 @@ class LocationService extends ChangeNotifier {
       until: l.until,
       bubbleId: l.bubbleId,
       untilStopped: l.untilStopped,
+      always: always,
     );
   }
 
@@ -408,6 +476,7 @@ class LocationService extends ChangeNotifier {
         l.approximate ? f.approximate() : f,
         until: until,
         bubbleId: l.bubbleId,
+        always: true, // they need the new end time
       );
     }
   }
@@ -418,6 +487,7 @@ class LocationService extends ChangeNotifier {
     _liveTimer?.cancel();
     _liveTimer = null;
     _live = null;
+    _stopFind();
     _changed();
     await service.endLive(l.conversationId, l.bubbleId);
   }
@@ -913,6 +983,7 @@ class LocationService extends ChangeNotifier {
     _gpsRetry?.cancel();
     _liveTimer?.cancel();
     _phoneTimer?.cancel();
+    _findTimer?.cancel();
     _stopListening?.call();
     _sos?._timer?.cancel();
     _groupSos?._timer?.cancel();
