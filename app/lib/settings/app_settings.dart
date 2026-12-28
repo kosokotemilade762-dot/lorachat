@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
 import '../link/background_keeper.dart';
+import '../link/mesh_bridge.dart';
 import '../link/switchable_node_link.dart';
 import '../notify/message_notifier.dart';
 import '../notify/screen_privacy.dart';
@@ -84,6 +85,24 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const helpNearbyKey = 'help_nearby';
+
+  /// Phones without a board reach LoRa through this one (DECISIONS #118).
+  bool get helpNearby => _bridge?.enabled ?? false;
+  set helpNearby(bool v) {
+    _bridge?.enabled = v;
+    repo.setSetting(helpNearbyKey, '$v');
+    notifyListeners();
+  }
+
+  MeshBridge? get _bridge => switch (service.link) {
+    final SwitchableNodeLink l => l.bridge,
+    _ => null,
+  };
+
+  /// Whether this phone can do that at all (not in the web preview).
+  bool get canHelpNearby => _bridge != null;
+
   bool _privateScreen = false;
 
   /// No screenshots, and blank in the app switcher (Android).
@@ -158,6 +177,7 @@ class AppSettings extends ChangeNotifier {
     notifier.hideText = saved[_kHideText] == 'true';
     _privateScreen = saved[_kPrivateScreen] == 'true';
     if (_privateScreen) ScreenPrivacy.set(private: true);
+    _bridge?.enabled = saved[helpNearbyKey] != 'false';
   }
 
   bool get notifications => notifier.enabled;

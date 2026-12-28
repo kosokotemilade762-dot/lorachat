@@ -15,7 +15,7 @@ mixin _Images on _ChatServiceCore {
     if (link.isPhones) return noPicturesYet;
     final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
-    if (route!.phones) return noPicturesYet;
+    if (route!.phoneIds) return noPicturesYet;
     if (peer == null) return 'Thumbnails can only be sent in direct messages';
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
     final now = link.now();
@@ -122,7 +122,7 @@ mixin _Images on _ChatServiceCore {
     if (link.isPhones) return noPicturesYet;
     final (conv, p, route, error) = _ready(store.ensureDirect(peer).id);
     if (error != null) return error;
-    if (route!.phones) return noPicturesYet;
+    if (route!.phoneIds) return noPicturesYet;
     final msgId = randomId();
     final offer = await images.newOffer(
       thumb: thumb,

@@ -49,11 +49,17 @@ class _StatusBarState extends State<StatusBar> {
     final connected = state == LinkState.connected;
 
     final phones = phoneLinkOf(link);
+    final bridge = phones?.loraVia;
+    final via = bridge == null
+        ? null
+        : context.read<ChatStore?>()?.peer(bridge)?.displayName ?? 'a friend';
     final (IconData btIcon, Color btColor, String label) = switch (state) {
       LinkState.connected when phones != null => (
         AppIcons.bluetoothConnected,
         AppColors.accent,
-        'Bluetooth mode · ${phonesNearby(phones.nearby)}',
+        via == null
+            ? 'Bluetooth mode · ${phonesNearby(phones.nearby)}'
+            : '${phonesNearby(phones.nearby)} · LoRa through $via',
       ),
       LinkState.scanning when phones != null => (
         AppIcons.bluetooth,

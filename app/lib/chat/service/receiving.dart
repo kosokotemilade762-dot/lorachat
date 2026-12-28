@@ -13,9 +13,22 @@ mixin _Receiving on _ChatServiceCore {
     required bool viaPhones,
   }) async {
     final Frame f;
+    final bool bridged;
     try {
-      f = Frame.decode(raw);
+      final outer = Frame.decode(raw);
+      bridged = outer.type == FrameType.bridged;
+      if (bridged) {
+        final p = BridgedPayload.decode(outer.payload);
+        if (p.fromBoard != viaPhones) return; // only between two networks
+        f = p.unwrap(outer);
+        // From here on it's about the network it comes from.
+        viaPhones = !viaPhones;
+      } else {
+        f = outer;
+      }
     } on FrameFormatException {
+      return;
+    } on PayloadFormatException {
       return;
     }
     // What follows an announce may need the key it brings.
@@ -26,7 +39,10 @@ mixin _Receiving on _ChatServiceCore {
     }
     final stored = !isPeerReplay && ageS > 0;
     final at = link.now().subtract(Duration(seconds: ageS));
-    if (!isPeerReplay && !stored && _isDirect(f, viaPhones: viaPhones)) {
+    if (!isPeerReplay &&
+        !stored &&
+        !bridged &&
+        _isDirect(f, viaPhones: viaPhones)) {
       _directHeard[(viaPhones, f.src)] = at;
     }
     // DMs and image offers skip this check: a retry reuses the msg_id, and
@@ -53,17 +69,19 @@ mixin _Receiving on _ChatServiceCore {
             ageS,
             live: !isPeerReplay,
             viaPhones: viaPhones,
+            bridged: bridged,
           );
         case FrameType.roomMsg:
           await _onRoomMsg(
             f,
             rssi,
             at,
-            stored: stored,
+            // Neither gets a ROOM_ACK: too late, or it couldn't get back.
+            confirm: !stored && !bridged,
             viaPhones: viaPhones,
           );
         case FrameType.dm:
-          await _onDm(f, rssi, at, viaPhones: viaPhones);
+          await _onDm(f, rssi, at, viaPhones: viaPhones, bridged: bridged);
         case FrameType.dmAck:
           await _onDmAck(f);
         case FrameType.roomAck:
@@ -96,7 +114,7 @@ mixin _Receiving on _ChatServiceCore {
     Frame f,
     int? rssi,
     DateTime at, {
-    bool stored = false,
+    required bool confirm,
     required bool viaPhones,
   }) async {
     final p = RoomMsgPayload.decode(f.payload);
@@ -119,7 +137,7 @@ mixin _Receiving on _ChatServiceCore {
         if (!inner.isReaction &&
             inner.location == null &&
             inner.ext == null &&
-            !stored) {
+            confirm) {
           // So they can't tell, and don't retry.
           _scheduleRoomAck(conv, f, viaPhones: viaPhones);
         }
@@ -169,8 +187,7 @@ mixin _Receiving on _ChatServiceCore {
         if (!already) {
           _addIncoming(conv, f, inner, rssi, at, otherBoard: otherBoard);
         }
-        // Stored: stale by now, no ACK.
-        if (!stored) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
+        if (confirm) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
       }
       return;
     }
@@ -181,6 +198,7 @@ mixin _Receiving on _ChatServiceCore {
     int? rssi,
     DateTime at, {
     required bool viaPhones,
+    required bool bridged,
   }) async {
     final p = DmPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
@@ -201,11 +219,13 @@ mixin _Receiving on _ChatServiceCore {
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
       if (!viaPhones) _provedBoard(peer, f.src, inner.sentAt);
+      if (viaPhones == bridged) _heardOnLora(peer.userId, guest: bridged);
       if (peer.blocked) {
         await _sendAck(
           peer,
           f,
           viaPhones: viaPhones,
+          bridged: bridged,
         ); // hidden here; they can't tell
         return;
       }
@@ -236,7 +256,7 @@ mixin _Receiving on _ChatServiceCore {
         final already = _haveDm(conv, peer.userId, f.msgId);
         if (!already) _addIncoming(conv, f, inner, rssi, at);
       }
-      await _sendAck(peer, f, viaPhones: viaPhones);
+      await _sendAck(peer, f, viaPhones: viaPhones, bridged: bridged);
       return;
     }
   }
@@ -348,10 +368,11 @@ mixin _Receiving on _ChatServiceCore {
     Peer peer,
     Frame dmFrame, {
     required bool viaPhones,
+    bool bridged = false,
   }) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
     // Back the way it came: the sender may not be on the other network.
-    final out = link.on(phones: viaPhones);
+    final out = bridged ? link.toGuests : link.on(phones: viaPhones);
     if (mac == null || out == null) return;
     final payload = DmAckPayload(
       toUser: peer.userId,

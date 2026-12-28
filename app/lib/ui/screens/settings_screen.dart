@@ -228,6 +228,21 @@ class SettingsScreen extends StatelessWidget {
             AppHaptics.selection();
           },
         ),
+      if (settings.canHelpNearby)
+        SwitchListTile(
+          secondary: Icon(AppIcons.broadcast, size: AppSizes.icon),
+          title: Text('Help nearby phones reach LoRa', style: text.bodyLarge),
+          subtitle: Text(
+            "People near you without a board can message through yours. You "
+            "can't read their private messages. It uses a little battery.",
+            style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+          ),
+          value: settings.helpNearby,
+          onChanged: (v) {
+            settings.helpNearby = v;
+            AppHaptics.selection();
+          },
+        ),
       const _SosPermissionTile(),
     ];
   }

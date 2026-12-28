@@ -1,0 +1,265 @@
+// Bluetooth and LoRa as one network (PROTOCOL.md §7.7, DECISIONS #118).
+import 'dart:math';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/chat/chat_service.dart';
+import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/crypto/identity.dart';
+import 'package:lorachat/crypto/mesh_crypto.dart';
+import 'package:lorachat/demo/demo_world.dart';
+import 'package:lorachat/protocol/bridge_payload.dart';
+import 'package:lorachat/protocol/frame.dart';
+import 'package:lorachat/protocol/payloads.dart';
+import 'package:lorachat/storage/secret_store.dart';
+
+import '../link/phone_mesh_link_test.dart' show App, FakeAir;
+import '../support/lora_air.dart';
+import 'location_test.dart' show fixAt, here;
+
+const _mesh = ChatService.meshRoomId;
+
+void main() {
+  late DemoWorld world;
+  late List<Identity> ids;
+  const names = ['One', 'Two', 'Three', 'Four'];
+
+  setUpAll(() async {
+    world = await DemoWorld.create(random: Random(1), ackLossRate: 0);
+    ids = [
+      for (var i = 0; i < names.length; i++)
+        await IdentityStore(MemorySecretStore())
+            .loadOrCreate(random: Random(60 + i)),
+    ];
+    await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+  });
+
+  /// One has no board and is near everyone in [near]; those and Three have
+  /// boards. Three is only in LoRa range.
+  ({List<App> apps, LoraAir lora}) scene(
+    FakeAsync fake, {
+    int bridges = 1,
+    bool help = true,
+  }) {
+    final air = FakeAir();
+    final lora = LoraAir();
+    final one = App(fake, air, 'One', ids[0], world);
+    final two = App(fake, air, 'Two', ids[1], world);
+    final three = App(fake, air, 'Three', ids[2], world);
+    final four = bridges > 1 ? App(fake, air, 'Four', ids[3], world) : null;
+    for (final n in ['One', 'Two', 'Four']) {
+      air.tooFar.add({'Three', n});
+    }
+    final near = [two, ?four];
+    for (final b in near) {
+      b.link.bridge!.enabled = help;
+    }
+    lora
+      ..give(two, 0x0202)
+      ..give(three, 0x0303);
+    if (four != null) lora.give(four, 0x0404);
+    one.link.setUsePhones(true);
+    fake.elapse(const Duration(minutes: 2));
+    return (apps: [one, two, three, ?four], lora: lora);
+  }
+
+  List<String> texts(App a, String chat) =>
+      a.store.conversation(chat)?.messages.map((m) => m.text).toList() ??
+      const [];
+
+  test('A1, A2: DMs both ways through a stranger, who sees nothing', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, three], :lora) = scene(fake);
+      expect(one.store.peer(three.userId)?.nickname, 'Three');
+      expect(three.store.peer(one.userId)?.nickname, 'One');
+      expect(one.phones.loraVia, two.userId);
+      expect(one.phones.reaches(three.userId), isTrue);
+      expect(two.link.bridge!.guests, 1);
+
+      for (var i = 0; i < 50; i++) {
+        one.chat.sendText(one.dm(three), 'to three $i');
+        fake.elapse(const Duration(seconds: 15));
+        three.chat.sendText(three.dm(one), 'to one $i');
+        fake.elapse(const Duration(seconds: 15));
+      }
+      fake.elapse(const Duration(minutes: 1));
+      for (final (me, other) in [(one, three), (three, one)]) {
+        final all = me.withApp(other);
+        final out = all.where((m) => m.outgoing);
+        expect(out, hasLength(50));
+        expect(out.every((m) => m.status == DeliveryStatus.delivered), isTrue);
+        final got = all.where((m) => !m.outgoing).map((m) => m.text).toList();
+        expect(got, hasLength(50));
+        expect(got.toSet(), hasLength(50));
+      }
+      expect(two.store.conversation('dm:${one.userId}')?.messages ?? [], isEmpty);
+      expect(two.store.conversation('dm:${three.userId}')?.messages ?? [], isEmpty);
+      // Nothing had to be sent twice.
+      final dms = lora.of(FrameType.bridged).where((f) =>
+          BridgedPayload.decode(f.payload).type == FrameType.dm);
+      expect(dms, hasLength(100));
+    });
+  });
+
+  test('a lost envelope: the normal retry crosses again', () {
+    fakeAsync((fake) {
+      final (apps: [one, _, three], :lora) = scene(fake);
+      var drop = true;
+      lora.lost = (f, _) => drop && f.type == FrameType.bridged;
+      one.chat.sendText(one.dm(three), 'hello?');
+      fake.elapse(const Duration(seconds: 6));
+      expect(three.withApp(one), isEmpty);
+      drop = false;
+      fake.elapse(const Duration(seconds: 20));
+      expect(three.withApp(one).single.text, 'hello?');
+      expect(one.withApp(three).single.status, DeliveryStatus.delivered);
+    });
+  });
+
+  test('A3: group messages, an SOS and its end, both ways', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, three], lora: _) = scene(fake);
+      one.chat.sendText(_mesh, 'from one');
+      three.chat.sendText(_mesh, 'from three');
+      fake.elapse(const Duration(seconds: 10));
+      for (final a in [one, two, three]) {
+        expect(texts(a, _mesh).toSet(), {'from one', 'from three'});
+        expect(texts(a, _mesh), hasLength(2));
+      }
+      for (final (from, to) in [(one, three), (three, one)]) {
+        int? id;
+        from.chat
+            .sendSos(active: true, fix: fixAt(here), note: 'n' * 90)
+            .then((r) => id = r.$1);
+        fake.elapse(const Duration(seconds: 10));
+        SharedLocation sos() => to.store
+            .conversation(_mesh)!
+            .messages
+            .lastWhere((m) => m.senderUserId == from.userId)
+            .location!;
+        expect(sos().kind, LocationKind.sos);
+        expect(sos().note, 'n' * maxSignedSosNoteBytes);
+        expect(sos().ended, isFalse);
+        expect(sos().proof, SosProof.confirmed);
+        from.chat.sendSos(active: false, bubbleId: id);
+        fake.elapse(const Duration(seconds: 10));
+        expect(sos().ended, isTrue);
+      }
+    });
+  });
+
+  test('the longest reply crosses; a longer one is refused', () {
+    fakeAsync((fake) {
+      final (apps: [one, _, three], lora: _) = scene(fake);
+      three.chat.sendText(three.dm(one), 'question');
+      fake.elapse(const Duration(seconds: 10));
+      final about = one.withApp(three).single.msgId;
+      final chat = one.dm(three);
+      String? error;
+      one.chat
+          .sendText(chat, 'x' * (maxReplyBytes + 1), replyTo: about)
+          .then((e) => error = e);
+      fake.flushMicrotasks();
+      expect(error, 'Message is too long');
+      one.chat.sendText(chat, 'y' * maxReplyBytes, replyTo: about);
+      one.chat.sendText(chat, 'z' * maxTextBytes);
+      fake.elapse(const Duration(seconds: 15));
+      expect(three.withApp(one).where((m) => !m.outgoing), hasLength(2));
+    });
+  });
+
+  test('A4: two bridges, each message crosses LoRa once', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, three, four], :lora) = scene(fake, bridges: 2);
+      lora.sent.clear();
+      for (var i = 0; i < 20; i++) {
+        one.chat.sendText(_mesh, 'g$i');
+        fake.elapse(const Duration(seconds: 30));
+      }
+      final crossed = lora
+          .of(FrameType.bridged)
+          .where((f) =>
+              BridgedPayload.decode(f.payload).type == FrameType.roomMsg)
+          .length;
+      // Now and then both pick nearly the same moment.
+      expect(crossed, inInclusiveRange(20, 28));
+      for (final a in [two, three, four]) {
+        expect(texts(a, _mesh), [for (var i = 0; i < 20; i++) 'g$i']);
+      }
+    });
+  });
+
+  test('A5: nothing goes back to the network it came from', () {
+    fakeAsync((fake) {
+      final (apps: [one, _, three, _], :lora) = scene(fake, bridges: 2);
+      lora.sent.clear();
+      one.chat.sendText(_mesh, 'hi');
+      three.chat.sendText(_mesh, 'ho');
+      fake.elapse(const Duration(minutes: 5));
+      final inner = [
+        for (final f in lora.of(FrameType.bridged))
+          BridgedPayload.decode(f.payload),
+      ];
+      expect(inner.where((p) => p.fromBoard), isEmpty);
+      final rooms = inner.where((p) => p.type == FrameType.roomMsg);
+      expect(rooms.length, inInclusiveRange(1, 2));
+    });
+  });
+
+  test('A6: with the switch off nothing crosses', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, three], :lora) = scene(fake, help: false);
+      one.chat.sendText(_mesh, 'near only');
+      three.chat.sendText(_mesh, 'far only');
+      fake.elapse(const Duration(minutes: 1));
+      expect(lora.of(FrameType.bridged), isEmpty);
+      expect(texts(one, _mesh), ['near only']);
+      expect(texts(three, _mesh), ['far only']);
+      expect(texts(two, _mesh).toSet(), {'near only', 'far only'});
+      expect(one.phones.loraVia, isNull);
+    });
+  });
+
+  test('someone with a working board is never sent on by a neighbour', () {
+    fakeAsync((fake) {
+      final (apps: [_, two, three, four], :lora) = scene(fake, bridges: 2);
+      lora.sent.clear();
+      four.chat.sendText(_mesh, 'mine');
+      two.chat.sendText(_mesh, 'also mine');
+      fake.elapse(const Duration(seconds: 20));
+      expect(texts(three, _mesh), hasLength(2));
+      expect(
+        lora
+            .of(FrameType.bridged)
+            .where((f) =>
+                BridgedPayload.decode(f.payload).type == FrameType.roomMsg),
+        isEmpty,
+      );
+    });
+  });
+
+  test('a new board of their own: DMs stop going through the bridge', () {
+    fakeAsync((fake) {
+      final (apps: [one, _, three], :lora) = scene(fake);
+      lora.give(one, 0x0101);
+      fake.elapse(const Duration(minutes: 1));
+      expect(one.link.usingPhones, isFalse);
+      lora.sent.clear();
+      three.chat.sendText(three.dm(one), 'direct');
+      fake.elapse(const Duration(seconds: 10));
+      expect(one.withApp(three).single.text, 'direct');
+      expect(lora.of(FrameType.dm).single.dst, 0x0101);
+      expect(lora.of(FrameType.bridged), isEmpty);
+    });
+  });
+
+  test('the bridge walks away: "LoRa through" goes, and DMs say so', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, three], lora: _) = scene(fake);
+      two.radio.walkAway();
+      fake.elapse(const Duration(seconds: 2));
+      expect(one.phones.loraVia, isNull);
+      expect(one.phones.reaches(three.userId), isFalse);
+    });
+  });
+}

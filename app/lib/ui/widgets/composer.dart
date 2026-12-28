@@ -124,7 +124,8 @@ class _ComposerState extends State<Composer> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final canSend = widget.enabled && _bytes > 0;
+    final most = widget.replyingTo == null ? maxTextBytes : maxReplyBytes;
+    final canSend = widget.enabled && _bytes > 0 && _bytes <= most;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       child: SafeArea(
@@ -255,15 +256,15 @@ class _ComposerState extends State<Composer> {
             style: text.bodyLarge,
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _send(),
-            inputFormatters: [Utf8LengthLimitingFormatter(maxTextBytes)],
+            inputFormatters: [Utf8LengthLimitingFormatter(most)],
             decoration: InputDecoration(
               hintText: widget.enabled ? 'Message' : widget.disabledHint,
               counterText: '',
-              suffixText: _bytes > maxTextBytes - 40
-                  ? '$_bytes/$maxTextBytes'
+              suffixText: _bytes > most - 40
+                  ? '$_bytes/$most'
                   : null,
               suffixStyle: text.labelMedium?.copyWith(
-                color: _bytes >= maxTextBytes
+                color: _bytes >= most
                     ? AppColors.warning
                     : AppColors.textSecondary,
               ),

@@ -1,0 +1,307 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+import '../protocol/ble_message.dart';
+import '../protocol/bridge_payload.dart';
+import '../protocol/crc16.dart';
+import '../protocol/frame.dart';
+import '../protocol/payloads.dart';
+import '../protocol/phone_message.dart';
+import 'node_link.dart';
+import 'phone_mesh_link.dart';
+
+/// Carries frames between phones nearby and the LoRa mesh, for people whose
+/// own board is missing or dead (PROTOCOL.md §7.7, DECISIONS #118). It can't
+/// read them.
+///
+/// Towards LoRa it only takes what a phone marked as needing it
+/// ([FrameFlags.needsLora]); everybody with a working board sends their own.
+class MeshBridge {
+  MeshBridge({
+    required this.board,
+    required this.phones,
+    required this.userId,
+    required this.now,
+    Random? random,
+  }) : _rng = random ?? Random() {
+    phones.onPassing = onPhoneFrame;
+    toGuests = GuestLink(board, phoneIdOf(userId), now: now);
+  }
+
+  final NodeLink board;
+  final PhoneMeshLink phones;
+  final int userId;
+  final DateTime Function() now;
+  final Random _rng;
+
+  /// To people who are behind somebody else's bridge.
+  late final GuestLink toGuests;
+
+  /// Like the app's own messages.
+  static const loraTtl = 3;
+
+  /// The random wait before a frame goes on to LoRa: another bridge may be
+  /// first. Receipts hardly wait, or the sender tries again.
+  static const minWaitMs = 300, maxWaitMs = 2000, maxAckWaitMs = 300;
+
+  /// Everybody's messages together: a burst, then a steady rate.
+  static const burst = 8;
+  static const refill = Duration(seconds: 5);
+  static const maxWaiting = 16;
+
+  /// Phones are kept up to date this long after their last marked frame.
+  static const guestFor = Duration(minutes: 15);
+
+  static const _maxCrossed = 512;
+  static const _maxPeople = 16;
+
+  bool _enabled = true;
+
+  /// Settings: "Help nearby phones reach LoRa".
+  bool get enabled => _enabled;
+  set enabled(bool v) {
+    _enabled = v;
+    if (!v) _forget();
+  }
+
+  void _forget() {
+    for (final t in _waiting.values) {
+      t.cancel();
+    }
+    _waiting.clear();
+    _guests.clear();
+  }
+
+  /// Frames that crossed, either way: none ever goes back.
+  final _crossed = <String>{};
+  final Map<String, Timer> _waiting = {};
+  final Map<int, DateTime> _guests = {}; // phone id -> last heard
+
+  /// The newest ANNOUNCE of people on LoRa, as it goes to phones: a new guest
+  /// would otherwise wait up to 10 minutes for the next one.
+  final Map<int, (Frame, DateTime)> _people = {};
+
+  double _tokens = burst.toDouble();
+  late DateTime _tokensAt = now();
+
+  bool get _boardUp =>
+      board.state == LinkState.connected && board.identified;
+
+  /// How many phones without a board this one is helping.
+  int get guests {
+    final since = now().subtract(guestFor);
+    _guests.removeWhere((_, at) => at.isBefore(since));
+    return _guests.length;
+  }
+
+  bool isGuest(int phoneId) => guests > 0 && _guests.containsKey(phoneId);
+
+  static String _keyOf(Frame f) => '${f.src}:${f.msgId}:${crc16(f.payload)}';
+
+  bool _cross(String key) {
+    if (!_crossed.add(key)) return false;
+    if (_crossed.length > _maxCrossed) _crossed.remove(_crossed.first);
+    return true;
+  }
+
+  // ------------------------------------------------------- phones -> LoRa
+
+  /// A frame passing by on Bluetooth, not for this phone's user.
+  void onPhoneFrame(Frame f) {
+    if (!_enabled || !_boardUp || f.flags & FrameFlags.needsLora == 0) return;
+    if (f.type == FrameType.locList) return; // only boards' owners write those
+    _welcome(f.src);
+    final p = BridgedPayload.wrap(f, fromBoard: false);
+    if (p == null || _waiting.length >= maxWaiting) return;
+    final key = _keyOf(f);
+    if (!_cross(key)) return;
+    final most = f.type == FrameType.dmAck ? maxAckWaitMs : maxWaitMs;
+    final least = f.type == FrameType.dmAck ? 0 : minWaitMs;
+    _later(key, least + _rng.nextInt(most - least), f.msgId, p.encode());
+  }
+
+  void _later(String key, int ms, int msgId, Uint8List payload) {
+    _waiting[key] = Timer(Duration(milliseconds: ms), () {
+      _waiting.remove(key);
+      if (!_boardUp) return; // the sender tries again
+      final t = now();
+      final passed = max(0, t.difference(_tokensAt).inMilliseconds);
+      _tokensAt = t;
+      _tokens = min(
+        burst.toDouble(),
+        _tokens + passed / refill.inMilliseconds,
+      );
+      if (_tokens < 1) {
+        final missing = (1 - _tokens) * refill.inMilliseconds;
+        _later(key, missing.ceil() + 1, msgId, payload);
+        return;
+      }
+      _tokens--;
+      unawaited(
+        board.submit(
+          BleSend(
+            type: FrameType.bridged,
+            dst: broadcastId,
+            ttl: loraTtl,
+            msgId: msgId,
+            payload: payload,
+          ),
+        ),
+      );
+    });
+  }
+
+  void _welcome(int phone) {
+    final known = isGuest(phone);
+    _guests[phone] = now();
+    if (known) return;
+    final since = now().subtract(guestFor);
+    _people.removeWhere((_, p) => p.$2.isBefore(since));
+    for (final (f, _) in _people.values) {
+      // A new id: phones that had it before drop the old one.
+      phones.pass(_copy(f, msgId: _rng.nextInt(0xFFFFFFFF) + 1));
+    }
+  }
+
+  static Frame _copy(Frame f, {required int msgId}) => Frame(
+    type: f.type,
+    ttl: f.ttl,
+    src: f.src,
+    dst: f.dst,
+    msgId: msgId,
+    payload: f.payload,
+  );
+
+  // ------------------------------------------------------- LoRa -> phones
+
+  /// Everything the board says.
+  void onBoardMessage(BleMessage m) {
+    final (raw, ageS) = switch (m) {
+      BleRecv(:final frame) => (frame, 0),
+      BlePeer(:final frame, :final ageS) => (frame, ageS),
+      _ => (null, 0),
+    };
+    if (raw == null) return;
+    final Frame f;
+    try {
+      f = Frame.decode(raw);
+    } on FrameFormatException {
+      return;
+    }
+    final out = _forPhones(f);
+    if (out == null) return;
+    if (f.type == FrameType.announce) {
+      _people.remove(f.src);
+      _people[f.src] = (out, now().subtract(Duration(seconds: ageS)));
+      if (_people.length > _maxPeople) _people.remove(_people.keys.first);
+    }
+    if (m is BleRecv && _enabled && guests > 0) phones.pass(out);
+  }
+
+  /// [f] as phones get it, or null if it isn't for them.
+  Frame? _forPhones(Frame f) {
+    if (f.type == FrameType.bridged) {
+      final BridgedPayload p;
+      try {
+        p = BridgedPayload.decode(f.payload);
+      } on PayloadFormatException {
+        return null;
+      }
+      if (p.fromBoard) return null; // that kind only travels between phones
+      final inner = p.unwrap(f);
+      final key = _keyOf(inner);
+      _waiting.remove(key)?.cancel(); // another bridge was first
+      if (!_cross(key) || PhoneMeshLink.isFor(userId, inner)) return null;
+      return Frame(
+        type: inner.type,
+        ttl: PhoneMeshLink.phoneTtl,
+        src: inner.src,
+        dst: inner.dst,
+        msgId: inner.msgId,
+        payload: inner.payload,
+      );
+    }
+    if (f.dst != broadcastId) return null; // for this board's owner
+    final p = BridgedPayload.wrap(f, fromBoard: true);
+    if (p == null) return null;
+    // The board's own id, so two bridges make the same frame.
+    return Frame(
+      type: FrameType.bridged,
+      ttl: PhoneMeshLink.phoneTtl,
+      src: f.src,
+      dst: broadcastId,
+      msgId: f.msgId,
+      payload: p.encode(),
+    );
+  }
+
+  void dispose() {
+    _forget();
+    phones.onPassing = null;
+    toGuests.dispose();
+  }
+}
+
+/// This phone's own messages for people who have no board: sealed as between
+/// phones, sent by its board in an envelope (PROTOCOL.md §7.7).
+class GuestLink extends NodeLink {
+  GuestLink(this._board, int phoneId, {super.now})
+    : _info = BleNodeInfo(
+        nodeId: phoneId,
+        protoVer: protocolVersion,
+        defaultTtl: 0,
+        queueDepth: 0,
+        batteryMv: 0,
+        fwVersion: 'guest',
+      );
+  final NodeLink _board;
+  final BleNodeInfo _info;
+
+  @override
+  LinkState get state => _board.state;
+  @override
+  BleNodeInfo? get nodeInfo => _info;
+  @override
+  bool get isDemo => false;
+
+  @override
+  Future<bool> submit(BleMessage message) async {
+    if (message is! BleSend) return false;
+    final p = BridgedPayload.wrap(
+      Frame(
+        type: message.type,
+        ttl: 0,
+        src: _info.nodeId,
+        dst: message.dst,
+        msgId: message.msgId,
+        payload: message.payload,
+      ),
+      fromBoard: false,
+    );
+    if (p == null) return false;
+    return _board.submit(
+      BleSend(
+        type: FrameType.bridged,
+        dst: broadcastId,
+        ttl: message.ttl,
+        msgId: message.msgId,
+        payload: p.encode(),
+      ),
+    );
+  }
+
+  @override
+  Future<void> send(BleMessage message) => submit(message);
+  @override
+  Future<void> writeBytes(Uint8List bytes) async {}
+  @override
+  Future<void> startScan() async {}
+  @override
+  Future<void> stopScan() async {}
+  @override
+  Future<void> connect(DiscoveredBoard board) async {}
+  @override
+  Future<void> disconnect() async {}
+}

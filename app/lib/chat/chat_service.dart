@@ -15,6 +15,7 @@ import '../link/node_link.dart';
 import '../media/image_shrink.dart';
 import '../media/image_transfer.dart';
 import '../protocol/ble_message.dart';
+import '../protocol/bridge_payload.dart';
 import '../protocol/frame.dart';
 import '../protocol/image_payloads.dart';
 import '../protocol/payloads.dart';
@@ -51,10 +52,18 @@ enum VerifyOutcome {
 
 /// Where a message goes out, and our own address there.
 class _Route {
-  const _Route(this.link, this.nodeId);
+  const _Route(this.link, this.nodeId, {this.toGuest = false});
   final NodeLink link;
   final int nodeId;
+
+  /// Over LoRa to someone behind a bridge (PROTOCOL.md §7.7).
+  final bool toGuest;
+
+  /// Over Bluetooth, straight to phones nearby.
   bool get phones => link.isPhones;
+
+  /// Addresses are phone IDs instead of boards'.
+  bool get phoneIds => phones || toGuest;
 }
 
 /// How far a message got: the board (or a phone) took it, it went out, or it
@@ -241,6 +250,14 @@ class ChatService extends _ChatServiceCore
   /// One new poll per 5 minutes.
   static const pollEvery = Duration(minutes: 5);
 
+  /// Someone heard through a bridge is written to that way for this long.
+  /// They announce themselves at least every 36 minutes.
+  static const guestFor = Duration(minutes: 40);
+
+  /// The longest plaintext that fits a DM's envelope (PROTOCOL.md §3.10).
+  static const maxInner =
+      maxBridgedPayload - 4 - nonceLength - macTagLength; // 150
+
   static const notHanded = 'Your board did not take the message';
   static const notHandedToPhone = 'No phone nearby took the message';
 
@@ -399,9 +416,8 @@ abstract class _ChatServiceCore {
       return "Full-screen effects don't work in #mesh";
     }
     if (urgent) replyTo = null;
-    if (utf8.encode(trimmed).length > maxTextBytes) {
-      return 'Message is too long';
-    }
+    final most = replyTo == null ? maxTextBytes : maxReplyBytes;
+    if (utf8.encode(trimmed).length > most) return 'Message is too long';
     final (conv, peer, route, error) = _ready(conversationId);
     // The board is gone for a moment: the message waits for it.
     final hold = error != null && link.boardGone && conv != null;
@@ -409,6 +425,18 @@ abstract class _ChatServiceCore {
 
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
     final now = link.now();
+    final inner = InnerPlaintext(
+      sender: store.me.userId,
+      sentAt: now.millisecondsSinceEpoch ~/ 1000,
+      text: trimmed,
+      replyTo: replyTo,
+      urgent: urgent,
+      effect: effect.code,
+      timer: conv!.timer.index,
+    ).encode();
+    if (inner.length > ChatService.maxInner && (route?.phoneIds ?? false)) {
+      return 'Message is too long';
+    }
     store.addMessage(
       conversationId,
       ChatMessage(
@@ -421,21 +449,12 @@ abstract class _ChatServiceCore {
         replyTo: replyTo,
         urgent: urgent,
         effect: effect,
-        timer: conv!.timer,
+        timer: conv.timer,
         readAt: now, // you wrote it: your copy counts down from now
       ),
     );
     if (conv.timer != DisappearTimer.off) _watchExpiry();
 
-    final inner = InnerPlaintext(
-      sender: store.me.userId,
-      sentAt: now.millisecondsSinceEpoch ~/ 1000,
-      text: trimmed,
-      replyTo: replyTo,
-      urgent: urgent,
-      effect: effect.code,
-      timer: conv.timer.index,
-    ).encode();
     if (hold) {
       _held[msgId] = (conv: conv, inner: inner);
       return null;
@@ -538,12 +557,36 @@ abstract class _ChatServiceCore {
   /// was never heard is reached phone to phone if they are near.
   _Route? _routeTo(Peer? peer) {
     final r = _route(phones: link.isPhones);
-    if (r == null || peer == null || _addressOf(peer, r) != noBoardId) return r;
+    if (r == null || peer == null || r.phones) return r;
+    final guest = _isGuest(peer.userId);
+    if (peer.nodeId != noBoardId && !guest) return r;
     final near = _route(phones: true);
-    return near != null && near.link.reaches(peer.userId) ? near : r;
+    if (near != null && near.link.reaches(peer.userId)) return near;
+    final out = guest ? link.toGuests : null;
+    return out == null
+        ? r
+        : _Route(out, phoneIdOf(store.me.userId), toGuest: true);
   }
 
-  int _addressOf(Peer p, _Route r) => r.phones ? phoneIdOf(p.userId) : p.nodeId;
+  /// People heard over LoRa through somebody's bridge: user id -> when.
+  final Map<int, DateTime> _guests = {};
+
+  bool _isGuest(int userId) {
+    final at = _guests[userId];
+    return at != null && link.now().difference(at) < ChatService.guestFor;
+  }
+
+  /// Somebody proved who they are: over LoRa, on their own board or as a guest.
+  void _heardOnLora(int userId, {required bool guest}) {
+    if (guest) {
+      _guests[userId] = link.now();
+    } else {
+      _guests.remove(userId);
+    }
+  }
+
+  int _addressOf(Peer p, _Route r) =>
+      r.phoneIds ? phoneIdOf(p.userId) : p.nodeId;
 
   /// Checks that [conversationId] can be sent to right now. The conversation
   /// also comes back when only the way out is missing. An [sos] takes any way
@@ -626,8 +669,8 @@ abstract class _ChatServiceCore {
     Conversation conv,
     _Route route,
   ) async {
-    if (p.imageOffer && route.phones) {
-      _fail(msgId); // offered over LoRa; pictures don't go over Bluetooth yet
+    if (p.imageOffer && route.phoneIds) {
+      _fail(msgId); // pictures only go from board to board
       return false;
     }
     p.viaPhones = route.phones;
@@ -1210,6 +1253,7 @@ abstract class _ChatServiceCore {
     int ageS, {
     required bool live,
     required bool viaPhones,
+    required bool bridged,
   });
   Future<void> _announceOn(NodeLink out);
   Future<void> _proveSos(int userId);
@@ -1218,7 +1262,12 @@ abstract class _ChatServiceCore {
   Future<void> _onRoomAck(Frame f, {required bool viaPhones});
   Future<void> _onImgOffer(Frame f, int? rssi, DateTime at);
   bool _haveDm(Conversation conv, int userId, int msgId);
-  Future<void> _sendAck(Peer peer, Frame dmFrame, {required bool viaPhones});
+  Future<void> _sendAck(
+    Peer peer,
+    Frame dmFrame, {
+    required bool viaPhones,
+    bool bridged,
+  });
   ChatMessage _incoming(Frame f, InnerPlaintext inner, int? rssi, DateTime at);
   ChatMessage _incomingLocation(
     Frame f,

@@ -26,6 +26,10 @@ class FakeTransport implements BleTransport {
   StreamController<BleConnState>? conn;
   StreamController<List<int>>? notifyCtrl;
   final writes = <BleMessage>[];
+  int nodeId = 0x1A2B;
+
+  /// What the board puts on the air.
+  void Function(BleSend)? onAir;
   bool failConnect = false;
   int connects = 0;
   Duration? lastTimeout;
@@ -91,8 +95,8 @@ class FakeTransport implements BleTransport {
         break;
       case BleGetInfo():
         toPhone(
-          const BleNodeInfo(
-            nodeId: 0x1A2B,
+          BleNodeInfo(
+            nodeId: nodeId,
             protoVer: 1,
             defaultTtl: 3,
             queueDepth: 0,
@@ -104,6 +108,7 @@ class FakeTransport implements BleTransport {
         break;
       case final BleSend s:
         toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.sent));
+        onAir?.call(s);
       default:
         break;
     }
