@@ -43,6 +43,17 @@ class FakeAir {
       a.up &&
       b.up &&
       !tooFar.any((p) => p.contains(a.name) && p.contains(b.name));
+
+  /// These two walk out of each other's range, and [meet] again.
+  void part(String a, String b) {
+    tooFar.add({a, b});
+    for (final l in links.toList()) {
+      if ({l.$1.name, l.$2.name}.containsAll({a, b})) l.$1._cut(l);
+    }
+  }
+
+  void meet(String a, String b) =>
+      tooFar.removeWhere((p) => p.containsAll({a, b}));
 }
 
 class FakePhone implements PhoneTransport {
@@ -161,6 +172,7 @@ class App {
       real: BleNodeLink(transport: board, now: now),
       demo: FakeNodeLink(world: world, now: now),
       phones: phones,
+      random: Random(name.hashCode + 2),
     );
     final keys = KeyRing(id, MemorySecretStore());
     store = ChatStore(
@@ -281,7 +293,8 @@ void main() {
     });
   });
 
-  test('out of range: the DM fails, then goes out when they are back', () {
+  test('out of range: a friend carries the DM; it arrives when they are back',
+      () {
     fakeAsync((fake) {
       final [ada, kofi, _] = linked(fake, people: 3);
       final chat = ada.dm(kofi);
@@ -291,7 +304,8 @@ void main() {
       ada.chat.sendText(chat, 'where are you?');
       // The third phone might know the way, so it is tried a few times.
       fake.elapse(const Duration(minutes: 4));
-      expect(ada.withApp(kofi).single.status, DeliveryStatus.failed);
+      expect(ada.withApp(kofi).single.status, DeliveryStatus.transmitted);
+      expect(ada.withApp(kofi).single.carriedBy, 1);
 
       kofi.radio.inRange = true;
       fake.elapse(settle);

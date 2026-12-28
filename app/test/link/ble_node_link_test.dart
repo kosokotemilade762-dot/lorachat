@@ -26,14 +26,20 @@ class FakeTransport implements BleTransport {
   StreamController<BleConnState>? conn;
   StreamController<List<int>>? notifyCtrl;
   final writes = <BleMessage>[];
+  int nodeId = 0x1A2B;
+
+  /// What the board puts on the air.
+  void Function(BleSend)? onAir;
   bool failConnect = false;
   int connects = 0;
   Duration? lastTimeout;
   bool hang = false;
   bool stuckWrites = false;
+  bool failWrites = false;
   Completer<void>? slowWrites;
   bool noInfo = false;
   bool noTxDone = false;
+  bool queueFull = false;
   Completer<BleRadioStatus>? slowStatus;
   final statusCtrl = StreamController<BleRadioStatus>.broadcast();
   int mtuAsked = 0;
@@ -83,6 +89,7 @@ class FakeTransport implements BleTransport {
   @override
   Future<void> write(String id, List<int> data) async {
     if (stuckWrites) return Completer<void>().future;
+    if (failWrites) throw StateError('write failed');
     if (slowWrites != null) await slowWrites!.future;
     final m = BleMessage.decode(Uint8List.fromList(data));
     writes.add(m);
@@ -91,8 +98,8 @@ class FakeTransport implements BleTransport {
         break;
       case BleGetInfo():
         toPhone(
-          const BleNodeInfo(
-            nodeId: 0x1A2B,
+          BleNodeInfo(
+            nodeId: nodeId,
             protoVer: 1,
             defaultTtl: 3,
             queueDepth: 0,
@@ -100,10 +107,13 @@ class FakeTransport implements BleTransport {
             fwVersion: '0.4.0',
           ),
         );
+      case final BleSend s when queueFull:
+        toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.queueFull));
       case BleSend() when noTxDone:
         break;
       case final BleSend s:
         toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.sent));
+        onAir?.call(s);
       default:
         break;
     }

@@ -29,6 +29,11 @@ mixin _PollsAndPins on _ChatServiceCore {
     return null;
   }
 
+  /// Asks [userId], who shares live in [conversationId], for more frequent
+  /// positions for a while.
+  Future<String?> askToFind(String conversationId, int userId) =>
+      _sendExt(conversationId, FindReqBody(userId));
+
   /// For ProfileService: an EXTENDED body straight to one person.
   /// [onDelivered] runs once their phone confirmed it.
   Future<String?> sendExtTo(
@@ -146,6 +151,9 @@ mixin _PollsAndPins on _ChatServiceCore {
     }
     final (conv, _, route, error) = _ready(conversationId);
     if (error != null) return error;
+    if (route!.phoneIds && inner.length > ChatService.maxRoomInner) {
+      return 'Too long for Bluetooth mode: shorten the question or choices';
+    }
     _lastPollAt = now;
     final msgId = randomId();
     store.addMessage(
@@ -163,7 +171,7 @@ mixin _PollsAndPins on _ChatServiceCore {
       ),
     );
     if (conv.timer != DisappearTimer.off) _watchExpiry();
-    await _queue(msgId, conv, null, route!, inner, repeat: true);
+    await _queue(msgId, conv, null, route, inner, repeat: true);
     return null;
   }
 
@@ -218,11 +226,24 @@ mixin _PollsAndPins on _ChatServiceCore {
   }) {
     final ext = inner.ext!;
     final isRoom = conv.kind == ConversationKind.room;
+    if (ext is FindReqBody) {
+      // An old one is from someone who found them, or gave up.
+      if (ext.toUser == store.me.userId &&
+          !(ChatService._sentAt(inner.sentAt)?.isBefore(
+                link.now().subtract(ChatMessage.delayedAfter),
+              ) ??
+              true)) {
+        onFindRequest?.call(conv.id, inner.sender);
+      }
+      return;
+    }
     if (conv.id == ChatService.meshRoomId) {
       return; // none of these belong in #mesh
     }
     final peer = store.peer(inner.sender);
     switch (ext) {
+      case FindReqBody():
+        break; // above: also in #mesh
       case PinBody():
         store.setPin(
           conv.id,

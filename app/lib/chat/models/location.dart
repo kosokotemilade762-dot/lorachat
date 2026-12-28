@@ -65,6 +65,7 @@ class SharedLocation {
     this.safeOwed = false,
     this.proof = SosProof.none,
     this.safeClaimed = false,
+    this.via,
     Set<int>? seenBy,
   }) : seenBy = seenBy ?? {};
 
@@ -88,6 +89,9 @@ class SharedLocation {
           SosProof.unknown => 'Not confirmed yet that this is $name',
           SosProof.confirmed => null,
         };
+
+  /// Whose list the latest position came from; null = from the person.
+  String? via;
 
   /// Your own SOS: "I'm safe" hasn't gone out twice yet. Saved, so closing
   /// the app can't leave others looking for you.
@@ -186,6 +190,7 @@ class SharedLocation {
     safeOwed: safeOwed,
     proof: proof,
     safeClaimed: safeClaimed,
+    via: via,
     seenBy: Set.of(seenBy),
   );
 
@@ -206,6 +211,7 @@ class SharedLocation {
     if (safeOwed) 'so': true,
     if (proof != SosProof.none) 'pf': proof.name,
     if (safeClaimed) 'sc': true,
+    if (via != null) 'v': via,
     if (seenBy.isNotEmpty) 'sb': seenBy.toList(),
   };
 
@@ -233,6 +239,7 @@ class SharedLocation {
       safeOwed: j['so'] == true,
       proof: SosProof.values.asNameMap()[j['pf']] ?? SosProof.none,
       safeClaimed: j['sc'] == true,
+      via: j['v'] as String?,
       seenBy: (j['sb'] as List?)?.cast<int>().toSet(),
     );
   }

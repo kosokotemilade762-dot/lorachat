@@ -19,6 +19,7 @@ import 'link/background_service.dart';
 import 'link/ble_node_link.dart';
 import 'link/board_memory.dart';
 import 'link/ble_transport.dart';
+import 'link/couriers.dart';
 import 'link/node_link.dart';
 import 'link/phone_mesh_link.dart';
 import 'link/phone_offer.dart';
@@ -147,6 +148,27 @@ Future<AppServices> createServices({
         useDemo: data.settings[AppSettings.demoModeKey] == 'true',
         demoOnly: kIsWeb,
       );
+  // Before the board comes back: whether this phone helps others, and their
+  // sealed DMs it was carrying (DECISIONS #118).
+  final bridge = nodeLink is SwitchableNodeLink ? nodeLink.bridge : null;
+  if (bridge != null) {
+    bridge.enabled = data.settings[AppSettings.helpNearbyKey] != 'false';
+    final old = DateTime.now().subtract(Couriers.keepFor);
+    void save(Future<void> write) => unawaited(
+      write.catchError((Object e) => debugPrint('Couriers: not saved: $e')),
+    );
+    // Switched off: nothing may be left, also if deleting it failed then.
+    final all = DateTime.now().add(const Duration(days: 3650));
+    save(chatRepo.forgetCarriedBefore(bridge.enabled ? old : all));
+    bridge.couriers
+      ..onKept = ((c) =>
+          save(chatRepo.saveCarried(c.key, c.saved)))
+      ..onDropped = ((key) => save(chatRepo.removeCarried(key)))
+      ..restore([
+        for (final c in data.carried)
+          if (bridge.enabled && c.at.isAfter(old)) c,
+      ]);
+  }
   // Come back to the last board by itself (fix 3).
   if (nodeLink is SwitchableNodeLink && !nodeLink.demoOnly) {
     BoardMemory(

@@ -15,8 +15,10 @@ import '../link/node_link.dart';
 import '../media/image_shrink.dart';
 import '../media/image_transfer.dart';
 import '../protocol/ble_message.dart';
+import '../protocol/bridge_payload.dart';
 import '../protocol/frame.dart';
 import '../protocol/image_payloads.dart';
+import '../protocol/location_list.dart';
 import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
 import 'chat_store.dart';
@@ -25,6 +27,7 @@ import 'models.dart';
 
 part 'service/announcing.dart';
 part 'service/images.dart';
+part 'service/location_lists.dart';
 part 'service/locations.dart';
 part 'service/polls_and_pins.dart';
 part 'service/receiving.dart';
@@ -51,10 +54,18 @@ enum VerifyOutcome {
 
 /// Where a message goes out, and our own address there.
 class _Route {
-  const _Route(this.link, this.nodeId);
+  const _Route(this.link, this.nodeId, {this.toGuest = false});
   final NodeLink link;
   final int nodeId;
+
+  /// Over LoRa to someone behind a bridge (PROTOCOL.md §7.7).
+  final bool toGuest;
+
+  /// Over Bluetooth, straight to phones nearby.
   bool get phones => link.isPhones;
+
+  /// Addresses are phone IDs instead of boards'.
+  bool get phoneIds => phones || toGuest;
 }
 
 /// How far a message got: the board (or a phone) took it, it went out, or it
@@ -94,6 +105,12 @@ class _Pending {
 
   /// Sent over LoRa, and a phone nearby took a copy.
   bool copied = false;
+
+  /// Phones that took a DM meant for somebody else. They carry it on.
+  final Set<int> carriers = {};
+
+  /// This many had it before the app sent it once more.
+  int carriedBefore = 0;
 
   /// Told how the first try went.
   SendResult? onResult;
@@ -155,6 +172,7 @@ class ChatService extends _ChatServiceCore
         _Rooms,
         _Announcing,
         _Images,
+        _LocationLists,
         _Locations,
         _PollsAndPins,
         _RoomConfirmations,
@@ -222,6 +240,10 @@ class ChatService extends _ChatServiceCore
   /// A failed DM is sent again when its recipient announces within this time.
   static const resendFailedWithin = Duration(hours: 1);
 
+  /// The same copy of a DM again within this time came over another relay. Later
+  /// it is from a courier, so our ACK was lost: send it again.
+  static const sameCopyFor = Duration(minutes: 2);
+
   static const weakLinkDbm = -110;
 
   static const weakLinkWaitFactor = 1.5;
@@ -240,6 +262,33 @@ class ChatService extends _ChatServiceCore
 
   /// One new poll per 5 minutes.
   static const pollEvery = Duration(minutes: 5);
+
+  /// Someone heard through a bridge is written to that way for this long.
+  /// They announce themselves at least every 36 minutes.
+  static const guestFor = Duration(minutes: 40);
+
+  /// How often a position goes out over LoRa at most, also without having
+  /// moved [farMovedM] (a share without news for 10 minutes counts as ended).
+  /// A little less, so that a timer running at that pace doesn't just miss it.
+  static const farAnyway = Duration(minutes: 4, seconds: 50);
+  static const farMovedM = 25.0;
+
+  /// Location lists (PROTOCOL.md §3.11): one per room at most this often,
+  /// about people heard nearby this lately.
+  static const listEvery = Duration(minutes: 2);
+  static const listNearFor = Duration(minutes: 2);
+  static const hopsWindow = Duration(minutes: 15);
+
+  /// The longest plaintext that fits a DM's envelope (PROTOCOL.md §3.10).
+  static const maxInner =
+      maxBridgedPayload - 4 - nonceLength - macTagLength; // 150
+
+  /// The same for a room message.
+  static const maxRoomInner =
+      maxBridgedPayload - 2 - nonceLength - macTagLength; // 152
+
+  /// Couriers give up on a DM after this long (PROTOCOL.md §7.7).
+  static const carriedFor = Duration(hours: 24);
 
   static const notHanded = 'Your board did not take the message';
   static const notHandedToPhone = 'No phone nearby took the message';
@@ -300,6 +349,7 @@ abstract class _ChatServiceCore {
       if (e.kind == ChatEventKind.sosSeen) _tellSosSeen(e);
     });
     if (store.hasTimedMessages) _watchExpiry();
+    _watchCarried();
     link.addListener(_onLinkChanged);
   }
 
@@ -353,6 +403,9 @@ abstract class _ChatServiceCore {
   void Function(Peer peer, ProfileBody profile)? onProfile;
   void Function(Peer peer)? onPeerHeard;
 
+  /// Someone is looking for you, in a chat where you may be sharing live.
+  void Function(String conversationId, int userId)? onFindRequest;
+
   /// A profile picture finished loading.
   void Function(int userId, Uint8List bytes)? onProfilePicture;
 
@@ -371,8 +424,24 @@ abstract class _ChatServiceCore {
   final Set<int> _autoResent = {};
   /// Signed announces being checked right now.
   Future<void>? _proving;
-  final Set<String> _seenDmCopies =
-      {}; // "src:msgId:nonce" of DMs already ACKed
+  /// "src:msgId:nonce" of DMs already ACKed -> when.
+  final Map<String, DateTime> _seenDmCopies = {};
+
+  /// Whether this copy of a DM was here a moment ago.
+  bool _sameCopy(String copy) {
+    final now = link.now();
+    final before = _seenDmCopies[copy];
+    if (before != null && now.difference(before) < ChatService.sameCopyFor) {
+      return true;
+    }
+    _seenDmCopies
+      ..remove(copy)
+      ..[copy] = now;
+    if (_seenDmCopies.length > 512) {
+      _seenDmCopies.remove(_seenDmCopies.keys.first);
+    }
+    return false;
+  }
   LinkState _lastState = LinkState.idle;
 
   // ---------------------------------------------------------------- announce
@@ -399,9 +468,8 @@ abstract class _ChatServiceCore {
       return "Full-screen effects don't work in #mesh";
     }
     if (urgent) replyTo = null;
-    if (utf8.encode(trimmed).length > maxTextBytes) {
-      return 'Message is too long';
-    }
+    final most = replyTo == null ? maxTextBytes : maxReplyBytes;
+    if (utf8.encode(trimmed).length > most) return 'Message is too long';
     final (conv, peer, route, error) = _ready(conversationId);
     // The board is gone for a moment: the message waits for it.
     final hold = error != null && link.boardGone && conv != null;
@@ -409,6 +477,19 @@ abstract class _ChatServiceCore {
 
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
     final now = link.now();
+    final inner = InnerPlaintext(
+      sender: store.me.userId,
+      sentAt: now.millisecondsSinceEpoch ~/ 1000,
+      text: trimmed,
+      replyTo: replyTo,
+      urgent: urgent,
+      effect: effect.code,
+      timer: conv!.timer.index,
+    ).encode();
+    final fits = peer == null ? ChatService.maxRoomInner : ChatService.maxInner;
+    if (inner.length > fits && (route?.phoneIds ?? false)) {
+      return 'Message is too long';
+    }
     store.addMessage(
       conversationId,
       ChatMessage(
@@ -421,21 +502,12 @@ abstract class _ChatServiceCore {
         replyTo: replyTo,
         urgent: urgent,
         effect: effect,
-        timer: conv!.timer,
+        timer: conv.timer,
         readAt: now, // you wrote it: your copy counts down from now
       ),
     );
     if (conv.timer != DisappearTimer.off) _watchExpiry();
 
-    final inner = InnerPlaintext(
-      sender: store.me.userId,
-      sentAt: now.millisecondsSinceEpoch ~/ 1000,
-      text: trimmed,
-      replyTo: replyTo,
-      urgent: urgent,
-      effect: effect.code,
-      timer: conv.timer.index,
-    ).encode();
     if (hold) {
       _held[msgId] = (conv: conv, inner: inner);
       return null;
@@ -538,12 +610,36 @@ abstract class _ChatServiceCore {
   /// was never heard is reached phone to phone if they are near.
   _Route? _routeTo(Peer? peer) {
     final r = _route(phones: link.isPhones);
-    if (r == null || peer == null || _addressOf(peer, r) != noBoardId) return r;
+    if (r == null || peer == null || r.phones) return r;
+    final guest = _isGuest(peer.userId);
+    if (peer.nodeId != noBoardId && !guest) return r;
     final near = _route(phones: true);
-    return near != null && near.link.reaches(peer.userId) ? near : r;
+    if (near != null && near.link.reaches(peer.userId)) return near;
+    final out = guest ? link.toGuests : null;
+    return out == null
+        ? r
+        : _Route(out, phoneIdOf(store.me.userId), toGuest: true);
   }
 
-  int _addressOf(Peer p, _Route r) => r.phones ? phoneIdOf(p.userId) : p.nodeId;
+  /// People heard over LoRa through somebody's bridge: user id -> when.
+  final Map<int, DateTime> _guests = {};
+
+  bool _isGuest(int userId) {
+    final at = _guests[userId];
+    return at != null && link.now().difference(at) < ChatService.guestFor;
+  }
+
+  /// Somebody proved who they are: over LoRa, on their own board or as a guest.
+  void _heardOnLora(int userId, {required bool guest}) {
+    if (guest) {
+      _guests[userId] = link.now();
+    } else {
+      _guests.remove(userId);
+    }
+  }
+
+  int _addressOf(Peer p, _Route r) =>
+      r.phoneIds ? phoneIdOf(p.userId) : p.nodeId;
 
   /// Checks that [conversationId] can be sent to right now. The conversation
   /// also comes back when only the way out is missing. An [sos] takes any way
@@ -608,6 +704,10 @@ abstract class _ChatServiceCore {
       phones: route.phones,
       onResult: onResult,
     );
+    if (pending.isDm) {
+      final m = store.findOutgoing(pending.bubbleId)?.$2;
+      pending.carriedBefore = m?.carriedBy ?? 0;
+    }
     _pending[msgId] = pending;
     if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
     return await _transmit(msgId, pending, conv, route)
@@ -626,8 +726,8 @@ abstract class _ChatServiceCore {
     Conversation conv,
     _Route route,
   ) async {
-    if (p.imageOffer && route.phones) {
-      _fail(msgId); // offered over LoRa; pictures don't go over Bluetooth yet
+    if (p.imageOffer && route.phoneIds) {
+      _fail(msgId); // pictures only go from board to board
       return false;
     }
     p.viaPhones = route.phones;
@@ -651,6 +751,10 @@ abstract class _ChatServiceCore {
       p.txTimer = Timer(ChatService.txDoneTimeout, () => _lostTry(msgId, p));
       final told = p.onResult;
       if (!await route.link.submit(send)) throw StateError('write failed');
+      if (route.phones && peer != null && !p.imageOffer) {
+        final took = route.link.carriersOf(msgId);
+        if (!took.contains(peer.userId)) p.carriers.addAll(took);
+      }
       if (route.phones && p.lost) {
         // The link went down meanwhile, but somebody did get it.
         told?.call(SendStep.sent, phones: route.link.tookIt(msgId));
@@ -793,10 +897,54 @@ abstract class _ChatServiceCore {
         conv == null ||
         route == null ||
         route.link.isDemo != p.demo) {
-      _fail(msgId);
+      if (!_leaveToCouriers(msgId, p)) _fail(msgId);
       return;
     }
     _transmit(msgId, p, conv, route);
+  }
+
+  /// Nobody confirmed the text [msgId], but phones nearby took it: they carry
+  /// it until they meet someone who can pass it on.
+  bool _leaveToCouriers(int msgId, _Pending p) {
+    final m = store.findOutgoing(p.bubbleId)?.$2;
+    final count = max(p.carriedBefore, p.carriers.length);
+    if (count == 0 || m == null || m.location != null) return false;
+    if (msgId != p.bubbleId || p.imageOffer) return false;
+    p.cancelTimers();
+    _pending.remove(msgId);
+    p.report(false);
+    store
+      ..setCarriedBy(msgId, count)
+      ..setStatus(msgId, DeliveryStatus.transmitted);
+    _watchCarried();
+    return true;
+  }
+
+  Timer? _carriedTimer;
+
+  /// Texts that couriers have had for a day without an answer have failed.
+  void _watchCarried() {
+    _carriedTimer?.cancel();
+    final now = link.now();
+    DateTime? next;
+    for (final conv in store.allConversations) {
+      for (final m in conv.messages) {
+        if (!m.outgoing ||
+            m.carriedBy == 0 ||
+            m.status != DeliveryStatus.transmitted) {
+          continue;
+        }
+        final end = m.at.add(ChatService.carriedFor);
+        if (!end.isAfter(now)) {
+          scheduleMicrotask(
+            () => store.setStatus(m.msgId, DeliveryStatus.failed),
+          );
+        } else if (next == null || end.isBefore(next)) {
+          next = end;
+        }
+      }
+    }
+    if (next != null) _carriedTimer = Timer(next.difference(now), _watchCarried);
   }
 
   /// Number of transmissions so far for an outgoing DM still waiting for its ACK
@@ -900,6 +1048,13 @@ abstract class _ChatServiceCore {
   String openDirect(Peer peer) => store.ensureDirect(peer).id;
 
   void _fail(int msgId) {
+    final waiting = _pending[msgId];
+    // Those who already carry it still do.
+    if (waiting != null &&
+        waiting.carriedBefore > 0 &&
+        _leaveToCouriers(msgId, waiting)) {
+      return;
+    }
     final p = _pending.remove(msgId);
     p?.cancelTimers();
     p?.report(false);
@@ -1069,8 +1224,11 @@ abstract class _ChatServiceCore {
     }
     final since = link.now().subtract(ChatService.resendFailedWithin);
     for (final m in conv.messages.toList()) {
+      final carried =
+          m.status == DeliveryStatus.transmitted && m.carriedBy > 0;
       if (!m.outgoing ||
-          m.status != DeliveryStatus.failed ||
+          (m.status != DeliveryStatus.failed && !carried) ||
+          _pending.containsKey(m.msgId) ||
           m.location != null ||
           m.image != null ||
           m.at.isBefore(since) ||
@@ -1151,6 +1309,7 @@ abstract class _ChatServiceCore {
     _sub.cancel();
     _storeSub.cancel();
     _expiryTimer?.cancel();
+    _carriedTimer?.cancel();
     for (final t in _seenTimers) {
       t.cancel();
     }
@@ -1164,6 +1323,7 @@ abstract class _ChatServiceCore {
     for (final t in _repeatTimers.values) {
       t.cancel();
     }
+    _disposeLists();
   }
 
   // ------------------------------------------- what the core uses of its parts
@@ -1210,6 +1370,7 @@ abstract class _ChatServiceCore {
     int ageS, {
     required bool live,
     required bool viaPhones,
+    required bool bridged,
   });
   Future<void> _announceOn(NodeLink out);
   Future<void> _proveSos(int userId);
@@ -1217,8 +1378,22 @@ abstract class _ChatServiceCore {
   void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones});
   Future<void> _onRoomAck(Frame f, {required bool viaPhones});
   Future<void> _onImgOffer(Frame f, int? rssi, DateTime at);
+  bool _listsOthers(String room);
+  void _planList(String room);
+  bool _fromOtherBoard(
+    Frame f,
+    int sender, {
+    required bool viaPhones,
+    required bool bridged,
+  });
+  void _disposeLists();
   bool _haveDm(Conversation conv, int userId, int msgId);
-  Future<void> _sendAck(Peer peer, Frame dmFrame, {required bool viaPhones});
+  Future<void> _sendAck(
+    Peer peer,
+    Frame dmFrame, {
+    required bool viaPhones,
+    required bool bridged,
+  });
   ChatMessage _incoming(Frame f, InnerPlaintext inner, int? rssi, DateTime at);
   ChatMessage _incomingLocation(
     Frame f,
