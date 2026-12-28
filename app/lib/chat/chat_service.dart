@@ -1266,7 +1266,7 @@ abstract class _ChatServiceCore {
     Peer peer,
     Frame dmFrame, {
     required bool viaPhones,
-    bool bridged,
+    required bool bridged,
   });
   ChatMessage _incoming(Frame f, InnerPlaintext inner, int? rssi, DateTime at);
   ChatMessage _incomingLocation(

@@ -107,6 +107,9 @@ class _ComposerState extends State<Composer> {
     super.dispose();
   }
 
+  /// Bytes that fit: a reply leaves a little less room.
+  int get _most => widget.replyingTo == null ? maxTextBytes : maxReplyBytes;
+
   Future<void> _send() async {
     final text = _controller.text.trim();
     if (text.isEmpty || !widget.enabled) return;
@@ -124,8 +127,7 @@ class _ComposerState extends State<Composer> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final most = widget.replyingTo == null ? maxTextBytes : maxReplyBytes;
-    final canSend = widget.enabled && _bytes > 0 && _bytes <= most;
+    final canSend = widget.enabled && _bytes > 0 && _bytes <= _most;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       child: SafeArea(
@@ -256,15 +258,15 @@ class _ComposerState extends State<Composer> {
             style: text.bodyLarge,
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _send(),
-            inputFormatters: [Utf8LengthLimitingFormatter(most)],
+            inputFormatters: [Utf8LengthLimitingFormatter(_most)],
             decoration: InputDecoration(
               hintText: widget.enabled ? 'Message' : widget.disabledHint,
               counterText: '',
-              suffixText: _bytes > most - 40
-                  ? '$_bytes/$most'
+              suffixText: _bytes > _most - 40
+                  ? '$_bytes/$_most'
                   : null,
               suffixStyle: text.labelMedium?.copyWith(
-                color: _bytes >= most
+                color: _bytes >= _most
                     ? AppColors.warning
                     : AppColors.textSecondary,
               ),

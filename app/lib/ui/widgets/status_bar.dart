@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_store.dart';
 import '../../link/node_link.dart';
 import '../../link/phone_offer.dart';
 import '../../link/switchable_node_link.dart';

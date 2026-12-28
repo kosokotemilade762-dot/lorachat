@@ -157,13 +157,13 @@ mixin _Images on _ChatServiceCore {
       final offer = ImageOfferInner.decode(plain);
       if (offer.sender != peer.userId) continue;
       if (peer.blocked) {
-        await _sendAck(peer, f, viaPhones: viaPhones);
+        await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
         return;
       }
       if (offer.mime == imageMimeProfile) {
         // A profile picture: loads by itself, never shows in the chat. Only
         // from someone whose code you scanned.
-        await _sendAck(peer, f, viaPhones: viaPhones);
+        await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
         if (offer.size > thumbnailBudget) return;
         if (!(wantsProfileFrom?.call(peer) ?? false)) return;
         await images.onOffer(
@@ -187,7 +187,7 @@ mixin _Images on _ChatServiceCore {
         if (img == null) return;
         // Another copy of the same offer may have got here first.
         if (_haveDm(conv, peer.userId, f.msgId)) {
-          await _sendAck(peer, f, viaPhones: viaPhones);
+          await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
           return;
         }
         store.addMessage(
@@ -215,7 +215,7 @@ mixin _Images on _ChatServiceCore {
         );
         if (conv.timer != DisappearTimer.off) _watchExpiry();
       }
-      await _sendAck(peer, f, viaPhones: viaPhones);
+      await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
       return;
     }
   }

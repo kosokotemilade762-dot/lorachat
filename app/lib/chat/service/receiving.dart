@@ -368,7 +368,7 @@ mixin _Receiving on _ChatServiceCore {
     Peer peer,
     Frame dmFrame, {
     required bool viaPhones,
-    bool bridged = false,
+    required bool bridged,
   }) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
     // Back the way it came: the sender may not be on the other network.

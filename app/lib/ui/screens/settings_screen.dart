@@ -233,7 +233,7 @@ class SettingsScreen extends StatelessWidget {
           secondary: Icon(AppIcons.broadcast, size: AppSizes.icon),
           title: Text('Help nearby phones reach LoRa', style: text.bodyLarge),
           subtitle: Text(
-            "People near you without a board can message through yours. You "
+            'People near you without a board can message through yours. You '
             "can't read their private messages. It uses a little battery.",
             style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
           ),
