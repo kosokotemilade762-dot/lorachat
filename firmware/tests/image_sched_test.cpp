@@ -135,6 +135,25 @@ TEST_CASE("priority: ACK > DM > room > announce > image, whatever the queue orde
   CHECK(r.radio.types() == std::vector<uint8_t>{kAck, kDm, kRoom, kAnnounce, kChunk});
 }
 
+// The bridge needs no new firmware (DECISIONS #118): boards must go on treating
+// envelopes (10) and location lists (11) as types they don't know.
+TEST_CASE("envelopes and location lists go out after text and before images") {
+  for (const uint8_t type : {uint8_t{10}, uint8_t{11}}) {
+    MeshConfig c = Rig::config();
+    c.originBurst = 10;
+    Rig r(c);
+    r.radio.isReady = false;
+    r.fromPhone(kChunk, 0x0B0B, 1);
+    r.fromPhone(type, kBroadcastId, 2);
+    r.fromPhone(kRoom, kBroadcastId, 3);
+    r.fromPhone(kDm, 0x0B0B, 4);
+    r.run(10);
+    r.radio.isReady = true;
+    r.run(10000);
+    CHECK(r.radio.types() == std::vector<uint8_t>{kDm, kRoom, type, kChunk});
+  }
+}
+
 TEST_CASE("pacing: one full-frame slot between image frames, text goes in between") {
   Rig r;
   for (uint32_t i = 1; i <= 3; i++) r.fromPhone(kChunk, 0x0B0B, i, 180);

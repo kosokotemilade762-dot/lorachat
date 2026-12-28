@@ -114,9 +114,16 @@ String formatDay(DateTime t) {
 
 /// The time line of an outgoing message: the time, plus "heard by N" for a
 /// room message members ACKed (PROTOCOL.md §3.9).
-String formatOutgoingTimes(ChatMessage m) => m.heardBy > 0
-    ? '${formatTime(m.at)} · heard by ${m.heardBy}'
-    : formatTime(m.at);
+/// A DM nobody confirmed yet may be on its way with other people's phones.
+String formatOutgoingTimes(ChatMessage m) {
+  final time = formatTime(m.at);
+  if (m.heardBy > 0) return '$time · heard by ${m.heardBy}';
+  if (m.carriedBy > 0 && m.status == DeliveryStatus.transmitted) {
+    return '$time · carried by '
+        '${m.carriedBy == 1 ? '1 phone' : '${m.carriedBy} phones'}';
+  }
+  return time;
+}
 
 String hex4(int v) => v.toRadixString(16).toUpperCase().padLeft(4, '0');
 

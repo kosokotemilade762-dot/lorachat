@@ -121,6 +121,17 @@ jobs:
               --room-every 300 --dm-every 600 --seed $seed --extra-every 1200 --compare \
               --max-text-drop 0.04
           done
+          # Location lists (DECISIONS #118): 3 boards in a line, and 9 boards in
+          # a kilometre, each with a list every 2 minutes. Seeds 1-3 give
+          # 92-98% of lists, and text swings by less than 3 points.
+          for seed in 1 2 3; do
+            ./build/sim/lorachat_sim --nodes 3 --topology line --minutes 60 \
+              --room-every 300 --dm-every 600 --seed $seed --compare \
+              --loc-every 120 --loc-people 3 --loc-ttl 1 --min-loc 0.88 --max-text-drop 0.05
+            ./build/sim/lorachat_sim --nodes 9 --area 1000 --range 600 --minutes 60 \
+              --room-every 300 --dm-every 600 --seed $seed --compare \
+              --loc-every 120 --loc-people 3 --loc-ttl 2 --min-loc 0.88 --max-text-drop 0.05
+          done
 
   app:
     runs-on: ubuntu-24.04

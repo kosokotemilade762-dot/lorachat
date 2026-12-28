@@ -180,6 +180,20 @@ TEST_CASE("ttl 0 is delivered but not relayed; frames for us are not relayed") {
   CHECK(r.phone.of(BleKind::Recv).size() == 2);
 }
 
+TEST_CASE("envelopes and location lists reach the phone unchanged and are relayed") {
+  for (const uint8_t type : {uint8_t{10}, uint8_t{11}}) {
+    Rig r;
+    const Bytes in = frameBytes(type, 0x0C0D, kBroadcastId, 0x01020304, 3, Bytes(187, 0x5A));
+    r.hear(in);
+    const auto recv = r.phone.of(BleKind::Recv);
+    REQUIRE(recv.size() == 1);
+    CHECK(Bytes(recv[0].data, recv[0].data + recv[0].dataLen) == in);
+    r.run(3000);
+    REQUIRE(r.radio.sent.size() == 1);
+    CHECK(decoded(r.radio.sent[0]).ttl == 2);
+  }
+}
+
 TEST_CASE("DMs for other nodes are relayed but not delivered to our phone") {
   Rig r;
   r.hear(frameBytes(kDm, 0x0C0D, 0x7777, 3, 2, kPayload));

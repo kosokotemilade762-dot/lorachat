@@ -48,6 +48,9 @@ using namespace mesh;
 
 namespace {
 
+// Only phones know this type: to a board it's one it doesn't know (PROTOCOL.md §3.11).
+constexpr uint8_t kLocList = 11;
+
 struct Options {
   int nodes = 20;
   std::string topology = "random";  // random | line
@@ -86,6 +89,10 @@ struct Options {
   // Votes, pins, timer changes (PROTOCOL.md §3.6.3): 58-byte room frames sent
   // twice, 20 s apart, never ACKed. Per node, mean (0 = none).
   double extraEverySec = 0;
+  double locEverySec = 0;    // one location list per board (PROTOCOL.md §3.11)
+  int locPeople = 4;         // people in each list
+  int locTtl = 0;            // hops for lists
+  double minLoc = 0;         // fail if fewer lists arrive
   bool compare = false;      // run without and with images, same seed
   double maxTextDrop = 0;    // --compare: fail if room or DM delivery drops more (0 = no check)
   double maxLatencyRise = 0; // --compare: fail if room/DM p95 latency rises more (seconds)
@@ -203,6 +210,7 @@ struct World {
   std::vector<int> groupOf;              // phone -> group
   uint32_t crossDropped = 0;   // other groups' room messages the app dropped
   uint32_t crossRelayed = 0;   // frames relayed for another group
+  std::map<uint32_t, std::set<int>> lists;  // location lists: msg_id -> who got it
   uint32_t announces = 0;
   uint32_t roomAcksSent = 0, roomAcksSkipped = 0, roomRetries = 0;
   uint32_t collisions = 0;
@@ -647,6 +655,10 @@ struct SimPhone : PhoneLink {
       }
       return;
     }
+    if (f.type == kLocList) {
+      world->lists[f.msgId].insert(index);
+      return;
+    }
     if (type == FrameType::RoomMsg && it != world->sent.end()) {
       if (it->second.gotBy.insert(index).second) {
         it->second.latency[index] = world->now - it->second.sentAt;
@@ -712,6 +724,15 @@ struct SimPhone : PhoneLink {
     const uint32_t id = rng();
     send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, id, payload);
     extras.push_back(ExtraPending{id, payload, world->now + 20000});
+  }
+
+  // Encrypted, so only the size matters here: tag, nonce, 16 + 8 per person, tag.
+  void sendList(std::mt19937& rng) {
+    std::vector<uint8_t> payload(2 + 12 + 16 + 8 * world->opt.locPeople + 16);
+    for (auto& b : payload) b = static_cast<uint8_t>(rng());
+    const uint32_t id = rng();
+    world->lists[id];
+    send(kLocList, kBroadcastId, id, payload, world->opt.locTtl);
   }
 
   void extrasDue() {
@@ -966,6 +987,8 @@ void usage() {
       "  --shrink-range                higher rates hear less far (range x0.8 per doubling)\n"
       "  --img-every S      (0 = off)  per node, average; each to a random node\n"
       "  --extra-every S    (0 = off)  votes/pins per node, average, each sent twice\n"
+      "  --loc-every S      (0 = off)  one location list per board, on a fixed beat\n"
+      "  --loc-people N (4)  --loc-ttl T (0)  --min-loc F: people and hops, lowest share that arrives\n"
       "  --img-bytes B      (900)      thumbnail size\n"
       "  --compare                     run without images, then with; same seed\n"
       "  --max-text-drop F  (0)        --compare: fail if room or DM delivery drops by more\n"
@@ -1034,6 +1057,10 @@ bool parse(int argc, char** argv, Options& o) {
       else if (a == "--slots") o.relaySlots = static_cast<int>(v);
       else if (a == "--img-every") o.imgEverySec = v;
       else if (a == "--extra-every") o.extraEverySec = v;
+      else if (a == "--loc-every") o.locEverySec = v;
+      else if (a == "--loc-people") o.locPeople = static_cast<int>(v);
+      else if (a == "--loc-ttl") o.locTtl = static_cast<int>(v);
+      else if (a == "--min-loc") o.minLoc = v;
       else if (a == "--img-bytes") o.imgBytes = static_cast<int>(v);
       else if (a == "--max-text-drop") o.maxTextDrop = v;
       else if (a == "--max-latency-rise") o.maxLatencyRise = v;
@@ -1056,7 +1083,8 @@ bool parse(int argc, char** argv, Options& o) {
   // Negative times and counts would wrap around to huge ones.
   if (o.minutes < 1 || o.nodes > kMaxNodes || o.suppressAfter < 0 || o.relayMinMs < 0 ||
       o.relayMaxMs < o.relayMinMs || o.backoffMaxMs < 0 || o.relaySlots < 0 ||
-      o.imgBusyPermille < 0 || o.imgSuppress < 0 || o.imgBudget < 0) {
+      o.imgBusyPermille < 0 || o.imgSuppress < 0 || o.imgBudget < 0 ||
+      o.locPeople < 1 || o.locPeople > 16 || o.locTtl < 0 || o.locTtl > 7) {
     return false;
   }
   // Each group needs at least 2 phones.
@@ -1074,6 +1102,8 @@ double percentile(std::vector<uint32_t> v, double p) {
 struct Results {
   bool ok = false;  // graph built
   double roomRate = 0, dmRate = 0, ackRate = 0;
+  size_t lists = 0;
+  double listRate = 0;  // location lists that arrived, of all other boards
   double roomAvg = 0, roomP95 = 0, dmAvg = 0, dmP95 = 0;  // seconds
   uint32_t rooms = 0, dms = 0;
   double airtimePct = 0, busiestPct = 0, imageAirPct = 0;
@@ -1169,6 +1199,14 @@ Results runOnce(const Options& opt) {
   std::vector<double> nextExtra(n);
   for (int i = 0; i < n; i++) nextExtra[i] = extras ? extraGap(extraRng) : 1e18;
 
+  // Lists go out on a fixed beat, each board from its own moment.
+  std::mt19937 locRng(w.opt.seed * 15485863 + 3);
+  std::uniform_real_distribution<double> locPhase(0, w.opt.locEverySec * 1000);
+  std::vector<double> nextList(n, 1e18);
+  if (w.opt.locEverySec > 0) {
+    for (double& t : nextList) t = locPhase(locRng);
+  }
+
   for (w.now = 0; w.now < end; w.now++) {
     w.finishReceptions();
     while (!w.deliveries.empty() && w.deliveries.top().at <= w.now) {
@@ -1188,6 +1226,10 @@ Results runOnce(const Options& opt) {
           w.phones[i]->sendDm(to);
           nextDm[i] += dmGap(sched);
         }
+      }
+      if (w.now < stopSending && w.now >= nextList[i]) {
+        w.phones[i]->sendList(locRng);
+        nextList[i] += w.opt.locEverySec * 1000;
       }
       if (extras && w.now < stopSending && w.now >= nextExtra[i]) {
         w.phones[i]->sendExtra(extraRng);
@@ -1231,6 +1273,10 @@ Results runOnce(const Options& opt) {
       if (s.acked) dmAcked++;
     }
   }
+  res.lists = w.lists.size();
+  size_t listGot = 0;
+  for (const auto& l : w.lists) listGot += l.second.size();
+  if (res.lists > 0 && n > 1) res.listRate = static_cast<double>(listGot) / (res.lists * (n - 1));
   uint64_t requests = 0;
   for (const auto& kv : w.images) {
     const ImgRecord& r = kv.second;
@@ -1333,6 +1379,10 @@ void report(const Options& o, const Results& r, const char* label) {
               r.rooms, 100 * r.roomRate, r.roomAvg, r.roomP95);
   std::printf("  DMs           : %u sent, delivered %.1f%%, ACK back %.1f%% (with app retries), latency avg %.2f s, p95 %.2f s\n",
               r.dms, 100 * r.dmRate, 100 * r.ackRate, r.dmAvg, r.dmP95);
+  if (r.lists > 0) {
+    std::printf("  location lists: %zu sent (%d people each), reached %.1f%% of the other boards\n",
+                r.lists, o.locPeople, 100 * r.listRate);
+  }
   if (r.imgs > 0) {
     std::printf("  thumbnails    : %u sent (%d B), offer arrived %.1f%%, complete %.1f%%, gave up %u, "
                 "offer-to-image avg %.1f s, p95 %.1f s, %.1f requests each\n",
@@ -1385,6 +1435,7 @@ int main(int argc, char** argv) {
     Options noImg = opt;
     noImg.imgEverySec = 0;
     noImg.extraEverySec = 0;
+    noImg.locEverySec = 0;
     base = runOnce(noImg);
     if (!base.ok) {
       std::printf("Couldn't place %d nodes so that all are within %d hops; widen --range.\n",
@@ -1399,7 +1450,8 @@ int main(int argc, char** argv) {
                 opt.nodes, opt.ttl + 1);
     return 2;
   }
-  report(opt, r, opt.compare ? (opt.imgEverySec > 0 ? " [text + thumbnails]" : " [text + votes and pins]") : "");
+  report(opt, r, opt.compare ? (opt.imgEverySec > 0 ? " [text + thumbnails]"
+                                            : opt.locEverySec > 0 ? " [text + location lists]" : " [text + votes and pins]") : "");
 
   if (opt.compare) {
     const double roomDrop = base.roomRate - r.roomRate, dmDrop = base.ackRate - r.ackRate;
@@ -1415,6 +1467,10 @@ int main(int argc, char** argv) {
       std::printf("FAIL: text p95 latency rose more than %.1f s\n", opt.maxLatencyRise);
       ok = false;
     }
+  }
+  if (opt.minLoc > 0 && (r.lists == 0 || r.listRate < opt.minLoc)) {
+    std::printf("FAIL: location lists reached %.1f%%, below %.1f%%\n", 100 * r.listRate, 100 * opt.minLoc);
+    ok = false;
   }
   // No traffic is no proof.
   if ((opt.minRoom > 0 && r.rooms == 0) || ((opt.minDm > 0 || opt.minDmAck > 0) && r.dms == 0)) {
@@ -1456,7 +1512,7 @@ int main(int argc, char** argv) {
     ok = false;
   }
   const bool checked = opt.minRoom > 0 || opt.minDmAck > 0 || opt.maxTextDrop > 0 ||
-                       opt.maxLatencyRise > 0 || opt.minDm > 0 || opt.maxTxPerMsg > 0 ||
+                       opt.maxLatencyRise > 0 || opt.minDm > 0 || opt.minLoc > 0 || opt.maxTxPerMsg > 0 ||
                        opt.maxBusy > 0 || opt.maxRelays >= 0 || opt.groups > 1;
   if (ok && checked) std::printf("PASS\n");
   return ok ? 0 : 1;

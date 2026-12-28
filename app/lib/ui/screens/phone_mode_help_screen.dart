@@ -22,6 +22,18 @@ class PhoneModeHelpScreen extends StatelessWidget {
           'near you with LoRaChat open.',
     ),
     (
+      AppIcons.broadcast,
+      'If somebody near you has a working board, your messages go on over LoRa '
+          'through it, and answers come back. The bar at the top then says '
+          '"LoRa through" and their name.',
+    ),
+    (
+      AppIcons.timer,
+      'Nobody can reach your friend? Phones near you can carry a private '
+          'message, locked, for up to a day, and pass it on when they meet '
+          'somebody who can. It says "carried by 2 phones" until it arrives.',
+    ),
+    (
       AppIcons.sos,
       'An SOS goes out over Bluetooth right away when your board is dead, '
           'without asking first.',
@@ -60,6 +72,16 @@ class PhoneModeHelpScreen extends StatelessWidget {
             stops: [
               (AppIcons.phone, 'You'),
               (AppIcons.phone, 'Someone between'),
+              (AppIcons.phone, 'Friend'),
+            ],
+          ),
+          _Way(
+            title: 'Somebody near you has a board',
+            stops: [
+              (AppIcons.phone, 'You'),
+              (AppIcons.phone, 'Sam'),
+              (AppIcons.loraBoard, "Sam's board"),
+              (AppIcons.loraBoard, 'Their board'),
               (AppIcons.phone, 'Friend'),
             ],
           ),
