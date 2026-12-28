@@ -28,6 +28,10 @@ abstract final class FrameType {
   static const int imgReq = 8;
   // Room delivery receipt (PROTOCOL.md §3.9).
   static const int roomAck = 9;
+  // Between the two networks (PROTOCOL.md §3.10, §3.11). Boards don't know
+  // these; they pass them on like any other frame.
+  static const int bridged = 10;
+  static const int locList = 11;
 }
 
 /// Names match the `error` strings in protocol/vectors.json.
@@ -58,6 +62,13 @@ class FrameFormatException implements Exception {
   String toString() => 'FrameFormatException(${error.code})';
 }
 
+/// Bits of `flags`. Outside the encryption, and relays keep them.
+abstract final class FrameFlags {
+  /// Between phones: the sender has no working board, so a phone that has one
+  /// should send this on over LoRa (PROTOCOL.md §7.7).
+  static const int needsLora = 1;
+}
+
 class Frame {
   Frame({
     required this.type,
@@ -71,7 +82,7 @@ class Frame {
 
   final int type; // 0-15; not validated on decode (unknown types are relayed)
   final int ttl; // 0-7
-  final int flags; // reserved, preserved
+  final int flags; // see FrameFlags; preserved
   final int src;
   final int dst;
   final int msgId;

@@ -1467,6 +1467,17 @@
           "pic": 0,
           "bio": ""
         }
+      },
+      {
+        "name": "find request",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000013fd0c86bcbc56",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 19,
+          "ext": "find",
+          "to_user": 2260515926
+        }
       }
     ],
     "invalid": [
@@ -1807,9 +1818,15 @@
         "error": "INVALID"
       },
       {
-        "name": "ext sub 12",
+        "name": "ext sub 13",
         "frame_type": "INNER",
-        "hex": "0000000100000002fd0c00",
+        "hex": "0000000100000002fd0d00",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext find 3 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0c000000",
         "error": "INVALID"
       },
       {
@@ -2197,6 +2214,181 @@
           "inner_hex": "e7978a01690e8878fe8380524cb5b676b3fae87f8e6fef86194c32881bb2b69bc558f5bd8bfc6840bde41ea52ea41d45804614bb1d36731d0707bbc5cfb8f0f68fbd7c2e15ab60d202fd08010203041eb367d0ffec7fd00c01016e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e"
         }
       ]
+    },
+    "loc_list": {
+      "room_key_hex": "5c26a857b1a1e325cfd1940572d1d6ad8f9304d665a5185e77ebfda54c1d0ce0",
+      "valid": [
+        {
+          "name": "three people, rounding and limits",
+          "writer": 16909060,
+          "sent_at": 1767225600,
+          "lat_e7": 338003000,
+          "lon_e7": -1178827000,
+          "people": [
+            {
+              "user_id": 16909060,
+              "lat_e7": 338003000,
+              "lon_e7": -1178827000,
+              "age_s": 0
+            },
+            {
+              "user_id": 3405691582,
+              "lat_e7": 338003089,
+              "lon_e7": -1178827090,
+              "age_s": 14
+            },
+            {
+              "user_id": 4294967295,
+              "lat_e7": 338371460,
+              "lon_e7": -1179195460,
+              "age_s": 5000
+            }
+          ],
+          "plain_hex": "010203046955b90014258438b9bc87080102030400000000cafebabe000fff02ffffffff7ff801ff",
+          "frame_hex": "1b002e11ffff0b0c0d0e4607eb9dc19a31a29dba7a0f9682509cfff63e3f8711c15b9362794f72e80ab62c32ebe0c0e5a18ae068fdba1de9bd8336610964a8b05715c1c268e8b15df48c9281910b81a8cde74e"
+        },
+        {
+          "name": "sixteen people",
+          "writer": 16909060,
+          "sent_at": 1767225600,
+          "lat_e7": 338003000,
+          "lon_e7": -1178827000,
+          "people": [
+            {
+              "user_id": 4096,
+              "lat_e7": 338003000,
+              "lon_e7": -1178827000,
+              "age_s": 0
+            },
+            {
+              "user_id": 4097,
+              "lat_e7": 338003180,
+              "lon_e7": -1178827180,
+              "age_s": 5
+            },
+            {
+              "user_id": 4098,
+              "lat_e7": 338003360,
+              "lon_e7": -1178827360,
+              "age_s": 10
+            },
+            {
+              "user_id": 4099,
+              "lat_e7": 338003540,
+              "lon_e7": -1178827540,
+              "age_s": 15
+            },
+            {
+              "user_id": 4100,
+              "lat_e7": 338003720,
+              "lon_e7": -1178827720,
+              "age_s": 20
+            },
+            {
+              "user_id": 4101,
+              "lat_e7": 338003900,
+              "lon_e7": -1178827900,
+              "age_s": 25
+            },
+            {
+              "user_id": 4102,
+              "lat_e7": 338004080,
+              "lon_e7": -1178828080,
+              "age_s": 30
+            },
+            {
+              "user_id": 4103,
+              "lat_e7": 338004260,
+              "lon_e7": -1178828260,
+              "age_s": 35
+            },
+            {
+              "user_id": 4104,
+              "lat_e7": 338004440,
+              "lon_e7": -1178828440,
+              "age_s": 40
+            },
+            {
+              "user_id": 4105,
+              "lat_e7": 338004620,
+              "lon_e7": -1178828620,
+              "age_s": 45
+            },
+            {
+              "user_id": 4106,
+              "lat_e7": 338004800,
+              "lon_e7": -1178828800,
+              "age_s": 50
+            },
+            {
+              "user_id": 4107,
+              "lat_e7": 338004980,
+              "lon_e7": -1178828980,
+              "age_s": 55
+            },
+            {
+              "user_id": 4108,
+              "lat_e7": 338005160,
+              "lon_e7": -1178829160,
+              "age_s": 60
+            },
+            {
+              "user_id": 4109,
+              "lat_e7": 338005340,
+              "lon_e7": -1178829340,
+              "age_s": 65
+            },
+            {
+              "user_id": 4110,
+              "lat_e7": 338005520,
+              "lon_e7": -1178829520,
+              "age_s": 70
+            },
+            {
+              "user_id": 4111,
+              "lat_e7": 338005700,
+              "lon_e7": -1178829700,
+              "age_s": 75
+            }
+          ],
+          "plain_hex": "010203046955b90014258438b9bc8708000010000000000000001001001fff0100001002002ffe0200001003003ffd0300001004004ffc0400001005005ffb0500001006006ffa0600001007007ff90700001008008ff80800001009009ff7090000100a00aff60a0000100b00bff50b0000100c00cff40c0000100d00dff30d0000100e00eff20e0000100f00fff10f",
+          "frame_hex": "1b002e11ffff0b0c0d0eae07ebf1d88c93deecd8decdb10be3d72f94e07e62d5eb62f3cea65ed4f9e56158d86ea73f2d98b95afa8b896a3f8b061dfd0baed710c3fb580c55144a0e10a6e3a932586f9c54255b365f0a71b3976af414c4b72c0f05a583ef03224e8436c96b3172ac86e6692bcb36b1f3eef8c34b1a667856d60cc7c57e7edb42f4403f305fa1dcaeebc0a57957612dbc2578e3b8b266a6d3f864ac0affbf809320b0ff684348d95936eb070f91c89550dc155b497b"
+        }
+      ],
+      "invalid": [
+        {
+          "name": "nobody",
+          "hex": "010203046955b90014258438b9bc8708"
+        },
+        {
+          "name": "half a person",
+          "hex": "010203046955b90014258438b9bc870801020304000000"
+        },
+        {
+          "name": "seventeen people",
+          "hex": "010203046955b90014258438b9bc870800000000000000000000000100000000000000020000000000000003000000000000000400000000000000050000000000000006000000000000000700000000000000080000000000000009000000000000000a000000000000000b000000000000000c000000000000000d000000000000000e000000000000000f000000000000001000000000"
+        },
+        {
+          "name": "the same person twice",
+          "hex": "010203046955b90014258438b9bc870801020304000000000102030400000000"
+        },
+        {
+          "name": "offset -2048",
+          "hex": "010203046955b90014258438b9bc87080102030480000000"
+        },
+        {
+          "name": "start point unknown",
+          "hex": "010203046955b9007fffffff7fffffff0102030400000000"
+        },
+        {
+          "name": "start point out of range",
+          "hex": "010203046955b90035a4e901000000000102030400000000"
+        },
+        {
+          "name": "person out of range",
+          "hex": "010203046955b90035a4e900000000000102030400100000"
+        }
+      ]
     }
   },
   "phone": {
@@ -2286,5 +2478,68 @@
         ]
       }
     ]
+  },
+  "bridged": {
+    "valid": [
+      {
+        "name": "DM from a phone",
+        "type": 3,
+        "src": 3085,
+        "dst": 4660,
+        "from_board": false,
+        "msg_id": 168496141,
+        "payload_hex": "4b0eea0d06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da",
+        "hex": "030c0d12344b0eea0d06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da",
+        "inner_ad_hex": "130c0d12340a0b0c0d38",
+        "frame_hex": "1a305a0cffff0a0b0c0d3d030c0d12344b0eea0d06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5dae684"
+      },
+      {
+        "name": "room message from a board",
+        "type": 2,
+        "src": 11793,
+        "dst": 65535,
+        "from_board": true,
+        "msg_id": 168496141,
+        "payload_hex": "beef06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da",
+        "hex": "822e11ffffbeef06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da",
+        "inner_ad_hex": "122e11ffff0a0b0c0d36",
+        "frame_hex": "1a305a0cffff0a0b0c0d3b822e11ffffbeef06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da3df6"
+      },
+      {
+        "name": "the longest payload",
+        "type": 2,
+        "src": 3085,
+        "dst": 65535,
+        "from_board": false,
+        "msg_id": 168496141,
+        "payload_hex": "a01a72cab733bb2e42aef4c6b30ede8920b1c3ab0346ddfbdaf6d467485b285cde75e3615726df9f7f45b5d3add331b8974341aff4d97c32cac05c3b29b68d48ffba094be9a79d551bed8ab6351572cd3b24dfebadf0e76a0091a4cce6269606b0d922b441fd65e2ebeacca986ddbb59aed84a59ea678742771ca97c25bc1fcaf300c69a77286d17d9868996c4441151229bb0b089443c7fb7342ba8391687fe882e50077bac32fe23d6c72fb5bfa6c4863bcb0a19f7",
+        "hex": "020c0dffffa01a72cab733bb2e42aef4c6b30ede8920b1c3ab0346ddfbdaf6d467485b285cde75e3615726df9f7f45b5d3add331b8974341aff4d97c32cac05c3b29b68d48ffba094be9a79d551bed8ab6351572cd3b24dfebadf0e76a0091a4cce6269606b0d922b441fd65e2ebeacca986ddbb59aed84a59ea678742771ca97c25bc1fcaf300c69a77286d17d9868996c4441151229bb0b089443c7fb7342ba8391687fe882e50077bac32fe23d6c72fb5bfa6c4863bcb0a19f7",
+        "inner_ad_hex": "120c0dffff0a0b0c0db6",
+        "frame_hex": "1a305a0cffff0a0b0c0dbb020c0dffffa01a72cab733bb2e42aef4c6b30ede8920b1c3ab0346ddfbdaf6d467485b285cde75e3615726df9f7f45b5d3add331b8974341aff4d97c32cac05c3b29b68d48ffba094be9a79d551bed8ab6351572cd3b24dfebadf0e76a0091a4cce6269606b0d922b441fd65e2ebeacca986ddbb59aed84a59ea678742771ca97c25bc1fcaf300c69a77286d17d9868996c4441151229bb0b089443c7fb7342ba8391687fe882e50077bac32fe23d6c72fb5bfa6c4863bcb0a19f7e63f"
+      }
+    ],
+    "invalid": [
+      {
+        "name": "4 bytes",
+        "hex": "030c0d12"
+      },
+      {
+        "name": "a reserved bit",
+        "hex": "130c0d1234"
+      },
+      {
+        "name": "an envelope in an envelope",
+        "hex": "0a0c0dffff"
+      },
+      {
+        "name": "a picture",
+        "hex": "070c0d1234"
+      },
+      {
+        "name": "a room ack",
+        "hex": "090c0dffff"
+      }
+    ],
+    "too_long_payload_hex": "a01a72cab733bb2e42aef4c6b30ede8920b1c3ab0346ddfbdaf6d467485b285cde75e3615726df9f7f45b5d3add331b8974341aff4d97c32cac05c3b29b68d48ffba094be9a79d551bed8ab6351572cd3b24dfebadf0e76a0091a4cce6269606b0d922b441fd65e2ebeacca986ddbb59aed84a59ea678742771ca97c25bc1fcaf300c69a77286d17d9868996c4441151229bb0b089443c7fb7342ba8391687fe882e50077bac32fe23d6c72fb5bfa6c4863bcb0a19f74c"
   }
 }
