@@ -226,7 +226,7 @@ class DemoWorld {
       p,
       InnerPlaintext.sos(
         sender: p.userId,
-        sentAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        sentAt: now().millisecondsSinceEpoch ~/ 1000,
         sos: SosBody(
           latE7: f.point.latE7,
           lonE7: f.point.lonE7,
