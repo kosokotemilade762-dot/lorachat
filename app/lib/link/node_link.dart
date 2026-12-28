@@ -84,6 +84,17 @@ abstract class NodeLink extends ChangeNotifier {
   /// Bluetooth too.
   NodeLink? on({required bool phones}) => isPhones == phones ? this : null;
 
+  /// Over LoRa to people who have no board, through somebody else's phone and
+  /// board (PROTOCOL.md §7.7), or null.
+  NodeLink? get toGuests => null;
+
+  /// This phone's board carries messages for phones nearby right now.
+  bool get helpsNearby => false;
+
+  /// [msgId], about to be sent, is only for phones nearby: nobody should send
+  /// it on over LoRa.
+  void stayNearby(int msgId) {}
+
   /// Whose phones are linked directly right now (user ids).
   Set<int> get near => const {};
   int get nearby => near.length;
@@ -93,6 +104,9 @@ abstract class NodeLink extends ChangeNotifier {
 
   /// Whose phones took [msgId], sent a moment ago. A board can't say.
   Set<int> tookIt(int msgId) => const {};
+
+  /// Those of them that keep a DM for later (PROTOCOL.md §7.7).
+  Set<int> carriersOf(int msgId) => const {};
 
   /// An SOS, or its "I'm safe", has to reach phones nearby too, whatever mode
   /// the app is in.
