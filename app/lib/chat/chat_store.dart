@@ -157,6 +157,13 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     }
     for (final c in data.conversations) {
       for (final m in c.messages) {
+        if (m.outgoing &&
+            m.carriedBy > 0 &&
+            (m.status == DeliveryStatus.queued ||
+                m.status == DeliveryStatus.handed)) {
+          // Sent once more, but others were carrying it anyway.
+          m.status = DeliveryStatus.transmitted;
+        }
         final stuck =
             m.outgoing &&
             (m.status == DeliveryStatus.queued ||

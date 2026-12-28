@@ -241,8 +241,12 @@ mixin _Announcing on _ChatServiceCore {
         provenAt: proof?.at ?? 0,
       ),
     );
-    // One without proof doesn't say where someone we can check is.
-    if (!fromPhones && (proof != null || store.peer(uid)?.signKey == null)) {
+    // One without proof doesn't say where someone we can check is. And one that
+    // names a board isn't from somebody without: a stranger put it in an
+    // envelope.
+    final proven = proof != null && (!bridged || proof.node == noNode);
+    if (proof != null && proof.node != noNode) _guests.remove(uid);
+    if (!fromPhones && (proven || store.peer(uid)?.signKey == null)) {
       _heardOnLora(uid, guest: bridged);
     }
     if (ageS == 0) {

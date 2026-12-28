@@ -135,7 +135,8 @@ void main() {
       final a = Walker(fake, one)..share(_mesh);
       lora.sent.clear();
       fake.elapse(const Duration(minutes: 30));
-      expect(lora.of(FrameType.locList).length, lessThanOrEqualTo(8));
+      // One about every 5 minutes, so that the pins don't go stale.
+      expect(lora.of(FrameType.locList).length, inInclusiveRange(4, 8));
       expect(crossed(lora, FrameType.roomMsg), lessThanOrEqualTo(8));
       expect(seen(three, one)!.isActive(three.link.now()), isTrue);
       a.loc.dispose();
@@ -200,6 +201,50 @@ void main() {
     });
   });
 
+  test('late positions never undo newer ones, and wake no share up', () {
+    fakeAsync((fake) {
+      final ([one, _, three, _], _) = scene(fake);
+      final w = Walker(fake, one)..share(_mesh);
+      fake.elapse(const Duration(seconds: 20));
+      final now = three.link.now();
+      final l = seen(three, one)!;
+      three.store.moveLive(_mesh, one.userId, north(500), now, via: 'Two');
+      // Their own, slower than the list.
+      three.store.applyIncomingLocation(
+        _mesh,
+        ChatMessage(
+          msgId: 99,
+          text: '',
+          outgoing: false,
+          at: now,
+          sentAt: now,
+          senderUserId: one.userId,
+          senderName: 'One',
+          location: SharedLocation(
+            kind: LocationKind.live,
+            updatedAt: now.subtract(const Duration(minutes: 1)),
+            point: north(100),
+            liveUntil: now.add(const Duration(minutes: 30)),
+          ),
+        ),
+      );
+      expect(Geo.distanceM(l.point!, north(500)), lessThan(1));
+      expect((l.updatedAt, l.via), (now, 'Two'));
+      // It ran out before this list came in.
+      l.liveUntil = now.add(const Duration(minutes: 1));
+      three.store.moveLive(
+        _mesh,
+        one.userId,
+        north(900),
+        now.add(const Duration(seconds: 30)),
+        via: 'Two',
+        now: now.add(const Duration(minutes: 2)),
+      );
+      expect(Geo.distanceM(l.point!, north(500)), lessThan(1));
+      w.loc.dispose();
+    });
+  });
+
   test('A9: Find gives a position every 20 s for 5 minutes, then stops', () {
     fakeAsync((fake) {
       final ([one, _, three, _], lora) = scene(fake);
@@ -225,6 +270,29 @@ void main() {
       expect(crossed(lora, FrameType.roomMsg), lessThanOrEqualTo(2));
       a.loc.dispose();
       looking.loc.dispose();
+    });
+  });
+
+  test('Find asked without a connection: it asks again when there is one', () {
+    fakeAsync((fake) {
+      final ([one, _, three, _], lora) = scene(fake);
+      final w = Walker(fake, one)..share(_mesh);
+      final finder = Walker(fake, three);
+      fake.elapse(const Duration(seconds: 20));
+      three.link.real.disconnect();
+      fake.elapse(const Duration(seconds: 2));
+      finder.loc.find(one.userId);
+      fake.elapse(const Duration(seconds: 2));
+      lora
+        ..give(three, 0x0303)
+        ..sent.clear();
+      fake.elapse(const Duration(seconds: 5));
+      expect(w.loc.beingFound, isFalse);
+      finder.loc.find(one.userId);
+      fake.elapse(const Duration(seconds: 10));
+      expect(w.loc.beingFound, isTrue);
+      w.loc.dispose();
+      finder.loc.dispose();
     });
   });
 

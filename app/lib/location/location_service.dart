@@ -430,7 +430,12 @@ class LocationService extends ChangeNotifier {
     final last = _askedToFind[userId];
     if (last != null && now.difference(last) < findFor) return;
     _askedToFind[userId] = now;
-    unawaited(service.askToFind(p.conversationId, userId));
+    unawaited(
+      service.askToFind(p.conversationId, userId).then((error) {
+        // It didn't go out: ask again at the next chance.
+        if (error != null) _askedToFind.remove(userId);
+      }),
+    );
   }
 
   Future<void> _liveTick({bool always = false}) async {

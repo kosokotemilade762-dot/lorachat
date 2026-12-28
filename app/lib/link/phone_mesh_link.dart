@@ -454,6 +454,11 @@ class PhoneMeshLink extends NodeLink {
       if (!direct && !bridged && f.src != phoneId) {
         (_far[f.src] ??= {})[p] = now();
       }
+      // From a courier, when our receipt was lost: the chat code answers it
+      // again, but not a copy that is seconds old. It is never passed on.
+      if (f.type == FrameType.dm && isFor(userId, f)) {
+        onBytesFromNode(BleRecv(rssi: 0, frame: raw).encode());
+      }
       return;
     }
     _remember(key).add(p);
@@ -493,8 +498,6 @@ class PhoneMeshLink extends NodeLink {
     } on PayloadFormatException {
       return;
     }
-    final took = _took[acked];
-    if (took == null) return;
     final done = Frame(
       type: f.type,
       ttl: 0,
@@ -503,12 +506,17 @@ class PhoneMeshLink extends NodeLink {
       msgId: f.msgId,
       payload: f.payload,
     ).encode();
-    for (final p in _phones.values) {
-      if (p != from && took.contains(p.userId)) {
+    if (_sending.containsKey(acked)) _sending[acked] = done;
+    for (final p in _phones.values.toList()) {
+      if (p != from && tookIt(acked).contains(p.userId)) {
         unawaited(_write(p, PhoneFrame(done)));
       }
     }
   }
+
+  /// Messages still being written to somebody, with the receipt if it is here
+  /// already.
+  final Map<int, Uint8List?> _sending = {};
 
   void _heardLora(_Phone p, Frame f) {
     _bridge = p;
@@ -528,7 +536,8 @@ class PhoneMeshLink extends NodeLink {
   void pass(Frame f) {
     if (state != LinkState.connected) return;
     final key = _keyOf(f);
-    if (_seen.containsKey(key)) return;
+    // The bridge lets the same DM through twice only for a courier's copy.
+    if (_seen.containsKey(key) && f.type != FrameType.dm) return;
     _remember(key);
     final frame = PhoneFrame(f.encode());
     for (final p in _targets(f)) {
@@ -536,13 +545,16 @@ class PhoneMeshLink extends NodeLink {
     }
   }
 
-  /// Hands [f] to one linked phone: it may know the way from there.
-  void passTo(int userId, Frame f) {
+  /// Hands [f] to one linked phone: it may know the way from there. False if it
+  /// didn't get it.
+  Future<bool> passTo(int userId, Frame f) async {
     final p = _phones.values.where((p) => p.userId == userId).firstOrNull;
-    if (p == null) return;
+    if (p == null) return false;
     final key = _keyOf(f);
     (_seen[key] ?? _remember(key)).add(p);
-    unawaited(_write(p, PhoneFrame(f.encode())));
+    final ok = await _write(p, PhoneFrame(f.encode()));
+    if (!ok) _seen[key]?.remove(p);
+    return ok;
   }
 
   /// Someone further away. If they are new, they don't know about us either:
@@ -729,6 +741,11 @@ class PhoneMeshLink extends NodeLink {
   @override
   Set<int> tookIt(int msgId) => _took[msgId] ?? const {};
 
+  final Set<int> _marked = {}; // of [_took]: couriers only keep marked ones
+  @override
+  Set<int> carriersOf(int msgId) =>
+      _marked.contains(msgId) ? tookIt(msgId) : const {};
+
   /// Answers like a board. False if no phone got it.
   @override
   Future<bool> submit(BleMessage message) async {
@@ -737,15 +754,32 @@ class PhoneMeshLink extends NodeLink {
     final took = <int>{};
     final frame = _frame(message);
     final raw = PhoneFrame(frame.encode());
+    final id = message.msgId;
+    _sending[id] = null;
     await Future.wait([
       for (final p in _targets(frame))
         _write(p, raw).then((ok) {
           if (ok) took.add(p.userId!);
         }),
     ]);
+    final receipt = _sending.remove(id);
+    if (receipt != null) {
+      for (final p in _phones.values.toList()) {
+        if (took.contains(p.userId)) unawaited(_write(p, PhoneFrame(receipt)));
+      }
+    }
     if (_disposed || took.isEmpty) return false;
     _took[message.msgId] = took;
-    if (_took.length > 32) _took.remove(_took.keys.first);
+    if (frame.flags & FrameFlags.needsLora != 0) {
+      _marked.add(message.msgId);
+    } else {
+      _marked.remove(message.msgId);
+    }
+    if (_took.length > 32) {
+      final oldest = _took.keys.first;
+      _took.remove(oldest);
+      _marked.remove(oldest);
+    }
     onBytesFromNode(
       BleTxDone(msgId: message.msgId, status: TxStatus.sent).encode(),
     );

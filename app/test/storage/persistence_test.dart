@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/link/couriers.dart';
 import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/protocol/image_payloads.dart';
@@ -108,14 +109,15 @@ Future<void> roundTrip(ChatRepository repo) async {
 
   final noon = DateTime(2026, 12, 27, 12);
   for (var i = 0; i < 3; i++) {
-    await repo.addCarried('c$i', Uint8List(20), noon.add(Duration(hours: i)));
+    await repo.saveCarried('c$i', sealed(20, noon.add(Duration(hours: i))));
   }
-  await repo.addCarried('c1', Uint8List(21), noon.add(const Duration(hours: 1)));
+  await repo.saveCarried('c1', sealed(21, noon.add(const Duration(hours: 1))));
   await repo.removeCarried('c2');
   await repo.forgetCarriedBefore(noon.add(const Duration(minutes: 1)));
-  final (carried, since) = (await repo.load()).carried.single;
-  expect(carried, hasLength(21));
-  expect(since, noon.add(const Duration(hours: 1)));
+  final c = (await repo.load()).carried.single;
+  expect(c.frame, hasLength(21));
+  expect(c.at, noon.add(const Duration(hours: 1)));
+  expect((c.boardTries, c.heardTries), (2, 4));
 
   again.removeConversation('room:#crew');
   await again.flush();
@@ -124,6 +126,9 @@ Future<void> roundTrip(ChatRepository repo) async {
     isNot(contains('room:#crew')),
   );
 }
+
+SavedCarried sealed(int bytes, DateTime at) =>
+    (frame: Uint8List(bytes), at: at, boardTries: 2, heardTries: 4);
 
 /// What each version of the app added, exactly as it was released.
 const _added = <int, List<String>>{
@@ -168,10 +173,15 @@ const _added = <int, List<String>>{
     'CREATE TABLE deleted_messages(key TEXT PRIMARY KEY, at_ms INTEGER NOT NULL)',
     'CREATE TABLE blobs(key TEXT PRIMARY KEY, data BLOB NOT NULL)',
   ],
+  // Only in test builds.
+  9: [
+    'CREATE TABLE carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL)',
+    "INSERT INTO carried VALUES('old', x'00', 1)",
+  ],
 };
 
 void main() {
-  for (var version = 1; version <= 8; version++) {
+  for (var version = 1; version <= 9; version++) {
     test('a real v$version database keeps its chats when it upgrades', () async {
       sqfliteFfiInit();
       final dir = await Directory.systemTemp.createTemp('lorachat_old');
@@ -236,7 +246,7 @@ void main() {
         expect(data.deleted, isEmpty);
         expect(data.carried, hasLength(start));
         await repo.setBlob('pic:me', Uint8List(3));
-        await repo.addCarried('k', Uint8List(20), DateTime(2026, 12, 27));
+        await repo.saveCarried('k', sealed(20, DateTime(2026, 12, 27)));
         await repo.close();
       }
       await dir.delete(recursive: true);

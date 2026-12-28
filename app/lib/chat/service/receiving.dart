@@ -63,7 +63,9 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
           f.src * 0x100000000 +
           f.msgId + // not `<< 32`: web ints are 32-bit for shifts
           // A frame from a phone must never hide one from LoRa.
-          (viaPhones ? 0x1000000000000 : 0);
+          (viaPhones ? 0x1000000000000 : 0) +
+          // Both ways somebody can be reached have to be noticed.
+          (bridged ? 0x2000000000000 : 0);
       if (!_seen.add(key)) return;
       if (_seen.length > 2048) _seen.remove(_seen.first);
     }
@@ -86,6 +88,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
             // Neither gets a ROOM_ACK: too late, or it couldn't get back.
             confirm: !stored && !bridged,
             viaPhones: viaPhones,
+            bridged: bridged,
           );
         case FrameType.dm:
           await _onDm(f, rssi, at, viaPhones: viaPhones, bridged: bridged);
@@ -96,7 +99,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
             await _onRoomAck(f, viaPhones: viaPhones);
           }
         case FrameType.locList:
-          if (!viaPhones) await _onLocList(f, at);
+          if (!viaPhones) await _onLocList(f, at, bridged: bridged);
         case FrameType.imgOffer:
           if (!isPeerReplay && !viaPhones) await _onImgOffer(f, rssi, at);
         case FrameType.imgChunk:
@@ -125,6 +128,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     DateTime at, {
     required bool confirm,
     required bool viaPhones,
+    required bool bridged,
   }) async {
     final p = RoomMsgPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
@@ -156,7 +160,12 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
         await _onSos(conv, f, inner, rssi, at);
         return;
       }
-      final otherBoard = _fromOtherBoard(f, inner.sender, viaPhones: viaPhones);
+      final otherBoard = _fromOtherBoard(
+        f,
+        inner.sender,
+        viaPhones: viaPhones,
+        bridged: bridged,
+      );
       // Things that quietly change what you see: only from their own board.
       if (otherBoard &&
           (inner.location != null ||
@@ -312,9 +321,17 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
   /// A room message that names someone whose board we know for sure, from
   /// another board. Boards put their own id on what they send.
   @override
-  bool _fromOtherBoard(Frame f, int sender, {required bool viaPhones}) {
+  bool _fromOtherBoard(
+    Frame f,
+    int sender, {
+    required bool viaPhones,
+    required bool bridged,
+  }) {
     final p = store.peer(sender);
     if (p == null || p.signKey == null) return false;
+    // Whoever wrote the envelope chose what its `src` says. Over LoRa it only
+    // counts for somebody who proved to be without a board.
+    if (bridged && viaPhones && !_isGuest(sender)) return true;
     if (viaPhones) return f.src != phoneIdOf(sender);
     return p.nodeId != noBoardId && p.nodeId != f.src;
   }

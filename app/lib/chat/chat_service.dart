@@ -109,6 +109,9 @@ class _Pending {
   /// Phones that took a DM meant for somebody else. They carry it on.
   final Set<int> carriers = {};
 
+  /// This many had it before the app sent it once more.
+  int carriedBefore = 0;
+
   /// Told how the first try went.
   SendResult? onResult;
 
@@ -483,7 +486,8 @@ abstract class _ChatServiceCore {
       effect: effect.code,
       timer: conv!.timer.index,
     ).encode();
-    if (inner.length > ChatService.maxInner && (route?.phoneIds ?? false)) {
+    final fits = peer == null ? ChatService.maxRoomInner : ChatService.maxInner;
+    if (inner.length > fits && (route?.phoneIds ?? false)) {
       return 'Message is too long';
     }
     store.addMessage(
@@ -700,6 +704,10 @@ abstract class _ChatServiceCore {
       phones: route.phones,
       onResult: onResult,
     );
+    if (pending.isDm) {
+      final m = store.findOutgoing(pending.bubbleId)?.$2;
+      pending.carriedBefore = m?.carriedBy ?? 0;
+    }
     _pending[msgId] = pending;
     if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
     return await _transmit(msgId, pending, conv, route)
@@ -744,7 +752,7 @@ abstract class _ChatServiceCore {
       final told = p.onResult;
       if (!await route.link.submit(send)) throw StateError('write failed');
       if (route.phones && peer != null && !p.imageOffer) {
-        final took = route.link.tookIt(msgId);
+        final took = route.link.carriersOf(msgId);
         if (!took.contains(peer.userId)) p.carriers.addAll(took);
       }
       if (route.phones && p.lost) {
@@ -899,12 +907,15 @@ abstract class _ChatServiceCore {
   /// it until they meet someone who can pass it on.
   bool _leaveToCouriers(int msgId, _Pending p) {
     final m = store.findOutgoing(p.bubbleId)?.$2;
-    if (p.carriers.isEmpty || m == null || m.location != null) return false;
+    final count = max(p.carriedBefore, p.carriers.length);
+    if (count == 0 || m == null || m.location != null) return false;
     if (msgId != p.bubbleId || p.imageOffer) return false;
     p.cancelTimers();
     _pending.remove(msgId);
     p.report(false);
-    store.setCarriedBy(msgId, p.carriers.length);
+    store
+      ..setCarriedBy(msgId, count)
+      ..setStatus(msgId, DeliveryStatus.transmitted);
     _watchCarried();
     return true;
   }
@@ -1037,6 +1048,13 @@ abstract class _ChatServiceCore {
   String openDirect(Peer peer) => store.ensureDirect(peer).id;
 
   void _fail(int msgId) {
+    final waiting = _pending[msgId];
+    // Those who already carry it still do.
+    if (waiting != null &&
+        waiting.carriedBefore > 0 &&
+        _leaveToCouriers(msgId, waiting)) {
+      return;
+    }
     final p = _pending.remove(msgId);
     p?.cancelTimers();
     p?.report(false);
@@ -1362,7 +1380,12 @@ abstract class _ChatServiceCore {
   Future<void> _onImgOffer(Frame f, int? rssi, DateTime at);
   bool _listsOthers(String room);
   void _planList(String room);
-  bool _fromOtherBoard(Frame f, int sender, {required bool viaPhones});
+  bool _fromOtherBoard(
+    Frame f,
+    int sender, {
+    required bool viaPhones,
+    required bool bridged,
+  });
   void _disposeLists();
   bool _haveDm(Conversation conv, int userId, int msgId);
   Future<void> _sendAck(
