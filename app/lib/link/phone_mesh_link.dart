@@ -465,6 +465,8 @@ class PhoneMeshLink extends NodeLink {
     if (!isFor(userId, f)) {
       if (f.ttl > 0) _relayLater(p, f, key);
       onPassing?.call(f, direct: direct);
+    } else if (f.type == FrameType.dmAck) {
+      _tellCarriers(p, f);
     }
     if (f.dst != broadcastId && f.dst != phoneId) return;
     // 0 = not measured: it came through others, or the link comes from a phone
@@ -480,6 +482,32 @@ class PhoneMeshLink extends NodeLink {
   Set<_Phone> _remember(String key) {
     if (_seen.length >= _maxSeen) _seen.remove(_seen.keys.first);
     return _seen[key] = {};
+  }
+
+  /// Our DM arrived. Phones that took a copy may not have seen its receipt, and
+  /// would keep trying (PROTOCOL.md §7.7). They don't pass this on.
+  void _tellCarriers(_Phone from, Frame f) {
+    final int acked;
+    try {
+      acked = DmAckPayload.decode(f.payload).ackedMsgId;
+    } on PayloadFormatException {
+      return;
+    }
+    final took = _took[acked];
+    if (took == null) return;
+    final done = Frame(
+      type: f.type,
+      ttl: 0,
+      src: f.src,
+      dst: f.dst,
+      msgId: f.msgId,
+      payload: f.payload,
+    ).encode();
+    for (final p in _phones.values) {
+      if (p != from && took.contains(p.userId)) {
+        unawaited(_write(p, PhoneFrame(done)));
+      }
+    }
   }
 
   void _heardLora(_Phone p, Frame f) {

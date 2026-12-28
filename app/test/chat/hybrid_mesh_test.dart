@@ -10,6 +10,7 @@ import 'package:lorachat/chat/room_invite.dart';
 import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
+import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/bridge_payload.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
@@ -252,6 +253,31 @@ void main() {
       expect(one.withApp(three).single.text, 'direct');
       expect(lora.of(FrameType.dm).single.dst, 0x0101);
       expect(lora.of(FrameType.bridged), isEmpty);
+    });
+  });
+
+  test('junk from a phone nearby hardly gets on LoRa', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, _], :lora) = scene(fake);
+      lora.sent.clear();
+      for (var i = 0; i < 300; i++) {
+        final kind = i.isEven ? FrameType.roomMsg : FrameType.dm;
+        one.phones.submit(
+          BleSend(
+            type: kind,
+            dst: i.isEven ? broadcastId : 0x4444,
+            ttl: 3,
+            msgId: 1000 + i,
+            payload: Uint8List(60)..[59] = i % 251,
+          ),
+        );
+        fake.elapse(const Duration(milliseconds: 200));
+      }
+      fake.elapse(const Duration(minutes: 2));
+      // 60 s at 1 per 5 s, a burst of 8 and 16 waiting.
+      expect(lora.of(FrameType.bridged).length, lessThanOrEqualTo(40));
+      expect(two.link.bridge!.couriers.length, lessThanOrEqualTo(10));
+      expect(two.store.conversation(_mesh)!.messages, isEmpty);
     });
   });
 

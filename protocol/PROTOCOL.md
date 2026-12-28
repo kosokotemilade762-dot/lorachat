@@ -1182,7 +1182,8 @@ A phone with a working board (connected, and it said who it is) is a **bridge**,
 read it), and a bridge keeps DMs it passed to somebody it helps. From **60 s** on it hands the copy to each
 phone it links up with, once each, and to its own board every **10 min**, at most 3 times, plus at most 5 times when
 an ANNOUNCE of its recipient comes in over LoRa. A DM_ACK that
-passes by deletes the copy; the ACK itself is then carried back to the sender the same way. At most **50** frames,
+passes by deletes the copy; the ACK itself is then carried back to the sender the same way.
+The sender hands the ACK it gets to the phones that took the DM, with TTL 0 and no mark, so they stop too. At most **50** frames,
 **10** per sender, for **24 h**, saved in the phone's encrypted database. So a DM is carried by at most the 4
 phones linked to its sender, plus the bridges it crossed. A copy starts over with TTL 7 and keeps its mark, so a phone
 it is handed to passes it on as usual. Somebody who gets the same copy again after more than **2 min** ACKs

@@ -117,6 +117,23 @@ void main() {
     });
   });
 
+  test('delivered another way: phones that took a copy hear of it', () {
+    fakeAsync((fake) {
+      // One is linked to Four and Two; only Two knows a way to Three.
+      final ([one, two, three, four], air, _) = alone(fake);
+      air
+        ..meet('One', 'Two')
+        ..meet('Three', 'Two')
+        ..part('Four', 'Two');
+      three.link.setUsePhones(true);
+      fake.elapse(const Duration(minutes: 2));
+      one.chat.sendText(one.dm(three), 'hi');
+      fake.elapse(const Duration(seconds: 10));
+      expect(one.withApp(three).single.status, DeliveryStatus.delivered);
+      expect([carries(two), carries(four)], [0, 0]);
+    });
+  });
+
   test('the switch off: nothing is carried', () {
     fakeAsync((fake) {
       final ([one, _, three, four], _, _) = alone(fake);
