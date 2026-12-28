@@ -440,7 +440,7 @@ class PhoneMeshLink extends NodeLink {
       } else {
         // Theirs to close. If they don't, it still can't keep the place: the
         // one they last used stays, the other may be dead.
-        p.twinTimer = Timer(twinTimeout, () => _closeTwin(p, other));
+        p.twinTimer = Timer(twinTimeout, () => _closeTwins(user));
       }
       return;
     }
@@ -480,10 +480,14 @@ class PhoneMeshLink extends NodeLink {
     return true;
   }
 
-  void _closeTwin(_Phone a, _Phone b) {
-    if (_phones[a.linkId] != a || _phones[b.linkId] != b) return;
-    final aLast = a.heardAt ?? DateTime(0), bLast = b.heardAt ?? DateTime(0);
-    unawaited(_close(aLast.isBefore(bLast) ? a : b));
+  /// Leaves [user] the one link they last used.
+  void _closeTwins(int user) {
+    DateTime last(_Phone x) => x.heardAt ?? DateTime(0);
+    final links = _phones.values.where((x) => x.userId == user).toList()
+      ..sort((a, b) => last(b).compareTo(last(a)));
+    for (final extra in links.skip(1)) {
+      unawaited(_close(extra));
+    }
   }
 
   int _newId() => _rng.nextInt(0xFFFFFFFF) + 1;

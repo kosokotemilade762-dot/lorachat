@@ -123,7 +123,10 @@ mixin _StoredLocations on _ChatStoreCore {
       m.at,
       end: endsThis,
       signed: signed,
-      over: running?.location!.ended ?? true,
+      // A private SOS with another id is a new one, not a copy.
+      over:
+          running == null ||
+          running.location!.ended && running.location!.sosId == loc.sosId,
     )) {
       return;
     }

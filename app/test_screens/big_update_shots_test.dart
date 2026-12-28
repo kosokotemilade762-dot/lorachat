@@ -53,7 +53,7 @@ void main() {
         ..setPinned(crew, true)
         ..setPinned('dm:10', true)
         ..setPinned('dm:17', true)
-        ..setPin(crew, const MessagePin(msgId: 900, at: 1, on: true, by: 2), now: DateTime.now().millisecondsSinceEpoch ~/ 1000)
+        ..setPin(crew, const MessagePin(msgId: 900, at: 1, on: true, by: 2), now: 1)
         ..addMessage(
           crew,
           ChatMessage(
