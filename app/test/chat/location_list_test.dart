@@ -200,6 +200,50 @@ void main() {
     });
   });
 
+  test('late positions never undo newer ones, and wake no share up', () {
+    fakeAsync((fake) {
+      final ([one, _, three, _], _) = scene(fake);
+      final w = Walker(fake, one)..share(_mesh);
+      fake.elapse(const Duration(seconds: 20));
+      final now = three.link.now();
+      final l = seen(three, one)!;
+      three.store.moveLive(_mesh, one.userId, north(500), now, via: 'Two');
+      // Their own, slower than the list.
+      three.store.applyIncomingLocation(
+        _mesh,
+        ChatMessage(
+          msgId: 99,
+          text: '',
+          outgoing: false,
+          at: now,
+          sentAt: now,
+          senderUserId: one.userId,
+          senderName: 'One',
+          location: SharedLocation(
+            kind: LocationKind.live,
+            updatedAt: now.subtract(const Duration(minutes: 1)),
+            point: north(100),
+            liveUntil: now.add(const Duration(minutes: 30)),
+          ),
+        ),
+      );
+      expect(Geo.distanceM(l.point!, north(500)), lessThan(1));
+      expect((l.updatedAt, l.via), (now, 'Two'));
+      // It ran out before this list came in.
+      l.liveUntil = now.add(const Duration(minutes: 1));
+      three.store.moveLive(
+        _mesh,
+        one.userId,
+        north(900),
+        now.add(const Duration(seconds: 30)),
+        via: 'Two',
+        now: now.add(const Duration(minutes: 2)),
+      );
+      expect(Geo.distanceM(l.point!, north(500)), lessThan(1));
+      w.loc.dispose();
+    });
+  });
+
   test('A9: Find gives a position every 20 s for 5 minutes, then stops', () {
     fakeAsync((fake) {
       final ([one, _, three, _], lora) = scene(fake);

@@ -7,6 +7,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 import 'package:sqflite_sqlcipher/sqlite_api.dart';
 
 import '../chat/models.dart';
+import '../link/couriers.dart';
 import '../protocol/image_payloads.dart';
 import 'chat_repository.dart';
 
@@ -224,7 +225,7 @@ class SqliteChatRepository implements ChatRepository {
   }
 
   static Future<void> _createV9Tables(Database db) => db.execute(
-    'CREATE TABLE IF NOT EXISTS carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL, board_tries INTEGER NOT NULL, heard_tries INTEGER NOT NULL)',
   );
 
   static Future<void> _createV8Tables(Database db) async {
@@ -365,8 +366,10 @@ class SqliteChatRepository implements ChatRepository {
     final carried = [
       for (final r in await _db.query('carried', orderBy: 'at_ms ASC'))
         (
-          Uint8List.fromList(r['frame'] as List<int>),
-          DateTime.fromMillisecondsSinceEpoch(r['at_ms'] as int),
+          frame: Uint8List.fromList(r['frame'] as List<int>),
+          at: DateTime.fromMillisecondsSinceEpoch(r['at_ms'] as int),
+          boardTries: r['board_tries'] as int,
+          heardTries: r['heard_tries'] as int,
         ),
     ];
     return StoredData(
@@ -441,11 +444,13 @@ class SqliteChatRepository implements ChatRepository {
   }
 
   @override
-  Future<void> addCarried(String key, Uint8List frame, DateTime at) =>
+  Future<void> saveCarried(String key, SavedCarried c) =>
       _db.insert('carried', {
         'key': key,
-        'frame': frame,
-        'at_ms': at.millisecondsSinceEpoch,
+        'frame': c.frame,
+        'at_ms': c.at.millisecondsSinceEpoch,
+        'board_tries': c.boardTries,
+        'heard_tries': c.heardTries,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override

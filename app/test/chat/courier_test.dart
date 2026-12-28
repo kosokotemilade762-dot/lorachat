@@ -396,10 +396,14 @@ void main() {
       expect(c.length, 0);
     });
 
-    test('saved copies come back; damaged ones are left out', () {
-      final saved = <String, Uint8List>{};
-      c.onKept = (x) => saved[x.key] = x.frame.encode();
+    test('saved copies come back; damaged ones are left out', () async {
+      final saved = <String, SavedCarried>{};
+      c.onKept = (x) => saved[x.key] = x.saved;
       c.keep(dm(5, 1));
+      board = true;
+      await later(const Duration(minutes: 1));
+      final one = saved.values.single;
+      expect(one.boardTries, 1);
       final b = Couriers(
         now: () => clock,
         near: () => {6},
@@ -413,8 +417,8 @@ void main() {
       b
         ..onDropped = ((k) => dropped = k)
         ..restore([
-          (saved.values.single, clock.subtract(const Duration(hours: 1))),
-          (Uint8List(4), clock),
+          one,
+          (frame: Uint8List(4), at: clock, boardTries: 0, heardTries: 0),
         ])
         ..check();
       expect(b.length, 1);

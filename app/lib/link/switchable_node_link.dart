@@ -214,6 +214,8 @@ class SwitchableNodeLink extends NodeLink {
   }
 
   @override
+  Set<int> carriersOf(int msgId) => active.carriersOf(msgId);
+  @override
   Set<int> get near => active.near;
   @override
   bool reaches(int userId) => active.reaches(userId);

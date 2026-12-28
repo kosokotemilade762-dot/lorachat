@@ -157,14 +157,16 @@ Future<AppServices> createServices({
     void save(Future<void> write) => unawaited(
       write.catchError((Object e) => debugPrint('Couriers: not saved: $e')),
     );
-    save(chatRepo.forgetCarriedBefore(old));
+    // Switched off: nothing may be left, also if deleting it failed then.
+    final all = DateTime.now().add(const Duration(days: 3650));
+    save(chatRepo.forgetCarriedBefore(bridge.enabled ? old : all));
     bridge.couriers
       ..onKept = ((c) =>
-          save(chatRepo.addCarried(c.key, c.frame.encode(), c.since)))
+          save(chatRepo.saveCarried(c.key, c.saved)))
       ..onDropped = ((key) => save(chatRepo.removeCarried(key)))
       ..restore([
         for (final c in data.carried)
-          if (bridge.enabled && c.$2.isAfter(old)) c,
+          if (bridge.enabled && c.at.isAfter(old)) c,
       ]);
   }
   // Come back to the last board by itself (fix 3).

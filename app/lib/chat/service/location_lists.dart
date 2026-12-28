@@ -69,10 +69,6 @@ mixin _LocationLists on _ChatServiceCore {
       ));
     }
     if (!due) return;
-    _listSentAt[room] = now;
-    for (final p in all) {
-      _noteListed(room, p.user, GeoPoint.fromE7(p.latE7, p.lonE7));
-    }
     // Usually one; people kilometres apart don't fit in the same list.
     for (var lists = 0; all.isNotEmpty && lists < 3; lists++) {
       final from = all.first;
@@ -81,7 +77,7 @@ mixin _LocationLists on _ChatServiceCore {
           .take(LocationList.maxPeople)
           .toList();
       all.removeWhere(here.contains);
-      await _sendList(
+      final sent = await _sendList(
         conv!,
         route,
         LocationList(
@@ -92,10 +88,15 @@ mixin _LocationLists on _ChatServiceCore {
           people: here,
         ),
       );
+      if (!sent) return; // the next position plans another
+      _listSentAt[room] = now;
+      for (final p in here) {
+        _noteListed(room, p.user, GeoPoint.fromE7(p.latE7, p.lonE7));
+      }
     }
   }
 
-  Future<void> _sendList(Conversation room, _Route r, LocationList list) async {
+  Future<bool> _sendList(Conversation room, _Route r, LocationList list) async {
     final plain = list.encode();
     final nonce = _randomBytes(nonceLength);
     final msgId = randomId();
@@ -108,7 +109,7 @@ mixin _LocationLists on _ChatServiceCore {
       payload: Uint8List(2 + nonceLength + plain.length + macTagLength),
     ).associatedData();
     final ct = await cipher.seal(room.id, plain, nonce: nonce, ad: ad);
-    await r.link.send(
+    return r.link.submit(
       BleSend(
         type: FrameType.locList,
         dst: broadcastId,
@@ -141,7 +142,11 @@ mixin _LocationLists on _ChatServiceCore {
     return _hopsFrom.values.map((h) => h.$1).reduce(max);
   }
 
-  Future<void> _onLocList(Frame f, DateTime heard) async {
+  Future<void> _onLocList(
+    Frame f,
+    DateTime heard, {
+    required bool bridged,
+  }) async {
     final p = RoomMsgPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
       if (conv.kind != ConversationKind.room || conv.roomTag != p.roomTag) {
@@ -157,26 +162,30 @@ mixin _LocationLists on _ChatServiceCore {
       final list = LocationList.decode(plain);
       if (list.writer == store.me.userId ||
           store.isBlocked(list.writer) ||
-          _fromOtherBoard(f, list.writer, viaPhones: false)) {
+          _fromOtherBoard(
+            f,
+            list.writer,
+            viaPhones: false,
+            bridged: bridged,
+          )) {
         return;
       }
-      // A recording must not look like where they are now.
+      // When it was written, not when it got here: neither a slow list nor a
+      // recording may look newer than what we have.
       final sent = ChatService._sentAt(list.sentAt);
-      final at =
-          sent != null && heard.difference(sent) > ChatMessage.delayedAfter
-          ? sent
-          : heard;
+      final at = sent != null && sent.isBefore(heard) ? sent : heard;
       final via = store.peer(list.writer)?.displayName ?? 'someone';
       for (final e in list.people) {
         final point = GeoPoint.fromE7(e.latE7, e.lonE7);
         _noteListed(conv.id, e.user, point);
-        if (e.user == store.me.userId) continue;
+        if (e.user == store.me.userId || store.isBlocked(e.user)) continue;
         store.moveLive(
           conv.id,
           e.user,
           point,
           at.subtract(Duration(seconds: e.ageS)),
           via: via,
+          now: heard,
         );
       }
       return;

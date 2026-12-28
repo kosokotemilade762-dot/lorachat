@@ -105,6 +105,9 @@ abstract class NodeLink extends ChangeNotifier {
   /// Whose phones took [msgId], sent a moment ago. A board can't say.
   Set<int> tookIt(int msgId) => const {};
 
+  /// Those of them that keep a DM for later (PROTOCOL.md §7.7).
+  Set<int> carriersOf(int msgId) => const {};
+
   /// An SOS, or its "I'm safe", has to reach phones nearby too, whatever mode
   /// the app is in.
   void needPhones(bool needed) {}

@@ -932,6 +932,9 @@ Boards put their own id in `src`. Two checks use that, and cost no bytes:
 - A room message that names someone whose `sign_key` we know, from another board than theirs, is shown
   with a warning. A reaction, vote, pin, timer or location like that is ignored. This stops a changed
   app, not a changed radio: a group member who builds one can still write as another member.
+- An envelope's inner `src` (§3.10) is chosen by whoever wrote it. Over LoRa, a room message in one that names
+  someone whose `sign_key` we know counts as from another board, unless their newest signed ANNOUNCE came in an
+  envelope and names no board (or a DM from them did), in the last 40 min.
 - A DM is tried with the key of every contact, not only of those on the sending board. If it opens and
   is newer than their last proof, that board is theirs now.
 

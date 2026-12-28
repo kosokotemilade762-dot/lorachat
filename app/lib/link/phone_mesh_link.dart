@@ -741,6 +741,11 @@ class PhoneMeshLink extends NodeLink {
   @override
   Set<int> tookIt(int msgId) => _took[msgId] ?? const {};
 
+  final Set<int> _marked = {}; // of [_took]: couriers only keep marked ones
+  @override
+  Set<int> carriersOf(int msgId) =>
+      _marked.contains(msgId) ? tookIt(msgId) : const {};
+
   /// Answers like a board. False if no phone got it.
   @override
   Future<bool> submit(BleMessage message) async {
@@ -765,7 +770,16 @@ class PhoneMeshLink extends NodeLink {
     }
     if (_disposed || took.isEmpty) return false;
     _took[message.msgId] = took;
-    if (_took.length > 32) _took.remove(_took.keys.first);
+    if (frame.flags & FrameFlags.needsLora != 0) {
+      _marked.add(message.msgId);
+    } else {
+      _marked.remove(message.msgId);
+    }
+    if (_took.length > 32) {
+      final oldest = _took.keys.first;
+      _took.remove(oldest);
+      _marked.remove(oldest);
+    }
     onBytesFromNode(
       BleTxDone(msgId: message.msgId, status: TxStatus.sent).encode(),
     );

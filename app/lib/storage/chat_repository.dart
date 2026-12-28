@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../chat/models.dart';
+import '../link/couriers.dart';
 
 class StoredData {
   StoredData({
@@ -24,7 +25,7 @@ class StoredData {
   final Map<String, Uint8List> blobs;
 
   /// Other people's sealed DMs this phone carries, oldest first.
-  final List<(Uint8List, DateTime)> carried;
+  final List<SavedCarried> carried;
 }
 
 /// Chat history, peers and settings (not key material: see SecretStore).
@@ -50,7 +51,7 @@ abstract class ChatRepository {
   Future<void> setBlob(String key, Uint8List? data);
 
   /// A sealed frame carried for somebody else (PROTOCOL.md §7.7).
-  Future<void> addCarried(String key, Uint8List frame, DateTime at);
+  Future<void> saveCarried(String key, SavedCarried c);
   Future<void> removeCarried(String key);
   Future<void> forgetCarriedBefore(DateTime cutoff);
   Future<void> close();
@@ -67,7 +68,7 @@ class MemoryChatRepository implements ChatRepository {
   final Map<String, String> _settings = {};
   final Map<String, DateTime> _deleted = {};
   final Map<String, Uint8List> _blobs = {};
-  final Map<String, (Uint8List, DateTime)> _carried = {};
+  final Map<String, SavedCarried> _carried = {};
 
   static String _mk(ChatMessage m) => '${m.senderUserId}:${m.msgId}';
 
@@ -123,13 +124,13 @@ class MemoryChatRepository implements ChatRepository {
   Future<void> setBlob(String key, Uint8List? data) async =>
       data == null ? _blobs.remove(key) : _blobs[key] = data;
   @override
-  Future<void> addCarried(String key, Uint8List frame, DateTime at) async =>
-      _carried[key] = (frame, at);
+  Future<void> saveCarried(String key, SavedCarried c) async =>
+      _carried[key] = c;
   @override
   Future<void> removeCarried(String key) async => _carried.remove(key);
   @override
   Future<void> forgetCarriedBefore(DateTime cutoff) async =>
-      _carried.removeWhere((_, c) => c.$2.isBefore(cutoff));
+      _carried.removeWhere((_, c) => c.at.isBefore(cutoff));
   @override
   Future<void> close() async {}
 }

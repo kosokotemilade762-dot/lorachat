@@ -14,6 +14,7 @@ import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/bridge_payload.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
+import 'package:lorachat/protocol/phone_message.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 import '../link/phone_mesh_link_test.dart' show App, FakeAir;
@@ -265,6 +266,65 @@ void main() {
       expect(one.withApp(three).single.text, 'direct');
       expect(lora.of(FrameType.dm).single.dst, 0x0101);
       expect(lora.of(FrameType.bridged), isEmpty);
+    });
+  });
+
+  test("a member can't write as another one through an envelope", () {
+    fakeAsync((fake) {
+      final (apps: [one, two, three, four], :lora) = scene(fake, bridges: 2);
+      // Four runs a changed app: an envelope that claims to come from [as].
+      Future<void> forge(App as, int msgId) async {
+        final inner = InnerPlaintext(
+          sender: as.userId,
+          sentAt: four.link.now().millisecondsSinceEpoch ~/ 1000,
+          text: 'forged $msgId',
+        ).encode();
+        final nonce = Uint8List(nonceLength)..[0] = msgId;
+        Frame frame(Uint8List payload) => Frame(
+          type: FrameType.roomMsg,
+          ttl: 0,
+          src: phoneIdOf(as.userId),
+          dst: broadcastId,
+          msgId: msgId,
+          payload: payload,
+        );
+        final sealed = await four.chat.cipher.seal(
+          _mesh,
+          inner,
+          nonce: nonce,
+          ad: frame(
+            Uint8List(2 + nonceLength + inner.length + macTagLength),
+          ).associatedData(),
+        );
+        final room = four.store.conversation(_mesh)!;
+        final f = frame(
+          RoomMsgPayload(
+            roomTag: room.roomTag!,
+            nonce: nonce,
+            ciphertext: sealed,
+          ).encode(),
+        );
+        await four.link.real.submit(
+          BleSend(
+            type: FrameType.bridged,
+            dst: broadcastId,
+            ttl: 3,
+            msgId: msgId,
+            payload: BridgedPayload.wrap(f, fromBoard: false)!.encode(),
+          ),
+        );
+      }
+
+      forge(two, 7);
+      fake.elapse(const Duration(seconds: 5));
+      final m = three.store.conversation(_mesh)!.messages.single;
+      expect((m.text, m.otherBoard), ('forged 7', true));
+      // Somebody who really has no board isn't suspected.
+      one.chat.sendText(_mesh, 'really me');
+      fake.elapse(const Duration(seconds: 10));
+      final real = three.store.conversation(_mesh)!.messages.last;
+      expect((real.text, real.otherBoard), ('really me', false));
+      expect(lora.of(FrameType.bridged), isNotEmpty);
     });
   });
 

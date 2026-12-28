@@ -121,20 +121,26 @@ mixin _StoredLocations on _ChatStoreCore {
           !loc.ended) {
         // That share ran out without an end message: this is a new one.
       } else {
+        // A slow one: a location list has a newer position already.
+        final late =
+            loc.kind == LocationKind.live &&
+            !loc.ended &&
+            loc.updatedAt.isBefore(r.updatedAt);
+        final moves = loc.point != null && !late;
         r
-          ..point = loc.point ?? r.point
-          ..accuracyM = loc.point != null ? loc.accuracyM : r.accuracyM
+          ..point = moves ? loc.point : r.point
+          ..accuracyM = moves ? loc.accuracyM : r.accuracyM
           ..ended = loc.ended
           ..liveUntil = loc.liveUntil ?? r.liveUntil
           ..untilStopped = loc.kind == LocationKind.live
               ? loc.untilStopped
               : r.untilStopped
-          ..updatedAt = loc.updatedAt
+          ..updatedAt = late ? r.updatedAt : loc.updatedAt
           ..proof = loc.proof
           ..safeClaimed = false
           ..note = loc.kind == LocationKind.sos ? loc.note : r.note
           ..sosId = loc.sosId ?? r.sosId
-          ..via = null
+          ..via = late ? r.via : null
           ..rssi = loc.rssi ?? r.rssi;
         _persist(() => repo.upsertMessage(conversationId, running));
         notifyListeners();
@@ -170,11 +176,12 @@ mixin _StoredLocations on _ChatStoreCore {
     GeoPoint point,
     DateTime at, {
     required String via,
+    DateTime? now,
   }) {
     final m = _latestLocation(conversationId, userId, LocationKind.live);
     final l = m?.location;
     if (m == null || m.outgoing || l == null) return;
-    if (!l.isActive(at) || !at.isAfter(l.updatedAt)) return;
+    if (!l.isActive(now ?? at) || !at.isAfter(l.updatedAt)) return;
     l
       ..point = point
       ..updatedAt = at

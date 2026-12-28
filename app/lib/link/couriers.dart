@@ -7,6 +7,14 @@ import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
 import 'phone_mesh_link.dart';
 
+/// A [CarriedFrame] as it is saved.
+typedef SavedCarried = ({
+  Uint8List frame,
+  DateTime at,
+  int boardTries,
+  int heardTries,
+});
+
 /// A sealed DM (or its receipt) this phone carries for somebody else.
 class CarriedFrame {
   CarriedFrame(this.frame, this.since);
@@ -26,6 +34,13 @@ class CarriedFrame {
   int heardTries = 0;
 
   String get key => Couriers.keyOf(frame);
+
+  SavedCarried get saved => (
+    frame: frame.encode(),
+    at: since,
+    boardTries: boardTries,
+    heardTries: heardTries,
+  );
 }
 
 /// DMs carried for people who are out of reach of everyone (PROTOCOL.md §7.7,
@@ -49,7 +64,7 @@ class Couriers {
   /// Has our board send a frame. Null if it can't now; false if it failed.
   final Future<bool>? Function(Frame f) toBoard;
 
-  /// Saving, set at start-up.
+  /// Saving, set at start-up. [onKept] again when its tries change.
   void Function(CarriedFrame c)? onKept;
   void Function(String key)? onDropped;
 
@@ -77,10 +92,12 @@ class Couriers {
   static String keyOf(Frame f) => '${f.src}:${f.msgId}:${crc16(f.payload)}';
 
   /// What was saved before a restart.
-  void restore(Iterable<(Uint8List, DateTime)> saved) {
-    for (final (raw, at) in saved) {
+  void restore(Iterable<SavedCarried> saved) {
+    for (final s in saved) {
       try {
-        final c = CarriedFrame(Frame.decode(raw), at);
+        final c = CarriedFrame(Frame.decode(s.frame), s.at)
+          ..boardTries = s.boardTries
+          ..heardTries = s.heardTries;
         _carried[c.key] = c;
       } on FrameFormatException {
         // Unreadable: it isn't kept, and goes with the next clean-up.
@@ -213,6 +230,7 @@ class Couriers {
         if (!ok) return;
         count();
         c.boardAt = now();
+        if (_carried[c.key] == c) onKept?.call(c);
       }),
     );
     return true;
