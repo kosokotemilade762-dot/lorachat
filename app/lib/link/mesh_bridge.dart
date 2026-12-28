@@ -9,6 +9,7 @@ import '../protocol/crc16.dart';
 import '../protocol/frame.dart';
 import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
+import 'couriers.dart';
 import 'node_link.dart';
 import 'phone_mesh_link.dart';
 
@@ -26,7 +27,9 @@ class MeshBridge {
     required this.now,
     Random? random,
   }) : _rng = random ?? Random() {
-    phones.onPassing = onPhoneFrame;
+    phones
+      ..onPassing = onPhoneFrame
+      ..addListener(_onPhones);
     toGuests = GuestLink(board, phoneIdOf(userId), now: now);
   }
 
@@ -38,6 +41,21 @@ class MeshBridge {
 
   /// To people who are behind somebody else's bridge.
   late final GuestLink toGuests;
+
+  late final couriers = Couriers(
+    now: now,
+    near: () => phones.near,
+    give: phones.passTo,
+    toBoard: _again,
+  );
+  Set<int> _near = const {};
+
+  void _onPhones() {
+    final near = phones.near;
+    final joined = near.difference(_near).isNotEmpty;
+    _near = near;
+    if (joined) couriers.check();
+  }
 
   /// Like the app's own messages.
   static const loraTtl = 3;
@@ -66,7 +84,10 @@ class MeshBridge {
   bool get enabled => _enabled;
   set enabled(bool v) {
     _enabled = v;
-    if (!v) _forget();
+    if (!v) {
+      _forget();
+      couriers.clear();
+    }
   }
 
   void _forget() {
@@ -112,8 +133,13 @@ class MeshBridge {
   // ------------------------------------------------------- phones -> LoRa
 
   /// A frame passing by on Bluetooth, not for this phone's user.
-  void onPhoneFrame(Frame f) {
-    if (!_enabled || !_boardUp || f.flags & FrameFlags.needsLora == 0) return;
+  /// [direct]: straight from its sender, who is linked to us.
+  void onPhoneFrame(Frame f, {required bool direct}) {
+    if (!_enabled) return;
+    if (f.type == FrameType.dmAck) couriers.onAck(f);
+    if (f.flags & FrameFlags.needsLora == 0) return;
+    if (f.type == FrameType.dm && direct) couriers.keep(f);
+    if (!_boardUp) return;
     if (f.type == FrameType.locList) return; // only boards' owners write those
     _welcome(f.src);
     final p = BridgedPayload.wrap(f, fromBoard: false);
@@ -123,6 +149,19 @@ class MeshBridge {
     final most = f.type == FrameType.dmAck ? maxAckWaitMs : maxWaitMs;
     final least = f.type == FrameType.dmAck ? 0 : minWaitMs;
     _later(key, least + _rng.nextInt(most - least), f.msgId, p.encode());
+  }
+
+  /// A carried frame, once more. Boards have forgotten the last time by now.
+  bool _again(Frame f) {
+    final p = BridgedPayload.wrap(f, fromBoard: false);
+    if (p == null) return true; // never fits: don't keep trying
+    if (!_enabled || !_boardUp || _waiting.length >= maxWaiting) return false;
+    final key = _keyOf(f);
+    _cross(key);
+    if (!_waiting.containsKey(key)) {
+      _later(key, _rng.nextInt(maxWaitMs), f.msgId, p.encode());
+    }
+    return true;
   }
 
   void _later(String key, int ms, int msgId, Uint8List payload) {
@@ -216,8 +255,9 @@ class MeshBridge {
       final inner = p.unwrap(f);
       final key = _keyOf(inner);
       _waiting.remove(key)?.cancel(); // another bridge was first
+      if (inner.type == FrameType.dmAck) couriers.onAck(inner);
       if (!_cross(key) || PhoneMeshLink.isFor(userId, inner)) return null;
-      return Frame(
+      final out = Frame(
         type: inner.type,
         ttl: _ttl,
         src: inner.src,
@@ -225,6 +265,11 @@ class MeshBridge {
         msgId: inner.msgId,
         payload: inner.payload,
       );
+      // Someone we help, who may just have walked off.
+      if (_enabled && inner.type == FrameType.dm && isGuest(inner.dst)) {
+        couriers.keep(out);
+      }
+      return out;
     }
     if (f.dst != broadcastId) return null; // for this board's owner
     final p = BridgedPayload.wrap(f, fromBoard: true);
@@ -242,7 +287,10 @@ class MeshBridge {
 
   void dispose() {
     _forget();
-    phones.onPassing = null;
+    couriers.dispose();
+    phones
+      ..onPassing = null
+      ..removeListener(_onPhones);
     toGuests.dispose();
   }
 }

@@ -144,8 +144,7 @@ mixin _Images on _ChatServiceCore {
     final p = ImgOfferPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
-    if (!_seenDmCopies.add(copy)) return;
-    if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
+    if (_sameCopy(copy)) return;
     for (final peer in _maybeFrom(f, viaPhones: false)) {
       final plain = await cipher.open(
         'dm:${peer.userId}',

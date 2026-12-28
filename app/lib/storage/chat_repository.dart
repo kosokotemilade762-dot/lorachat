@@ -9,6 +9,7 @@ class StoredData {
     required this.settings,
     Map<String, DateTime>? deleted,
     Map<String, Uint8List>? blobs,
+    this.carried = const [],
   }) : deleted = deleted ?? {},
        blobs = blobs ?? {};
   final List<Conversation> conversations; // with messages, oldest first
@@ -21,6 +22,9 @@ class StoredData {
 
   /// Small pictures by name (chat backgrounds, profile pics).
   final Map<String, Uint8List> blobs;
+
+  /// Other people's sealed DMs this phone carries, oldest first.
+  final List<(Uint8List, DateTime)> carried;
 }
 
 /// Chat history, peers and settings (not key material: see SecretStore).
@@ -44,6 +48,11 @@ abstract class ChatRepository {
 
   /// Saves a small picture in the (encrypted) database; null deletes it.
   Future<void> setBlob(String key, Uint8List? data);
+
+  /// A sealed frame carried for somebody else (PROTOCOL.md §7.7).
+  Future<void> addCarried(String key, Uint8List frame, DateTime at);
+  Future<void> removeCarried(String key);
+  Future<void> forgetCarriedBefore(DateTime cutoff);
   Future<void> close();
 }
 
@@ -58,6 +67,7 @@ class MemoryChatRepository implements ChatRepository {
   final Map<String, String> _settings = {};
   final Map<String, DateTime> _deleted = {};
   final Map<String, Uint8List> _blobs = {};
+  final Map<String, (Uint8List, DateTime)> _carried = {};
 
   static String _mk(ChatMessage m) => '${m.senderUserId}:${m.msgId}';
 
@@ -78,6 +88,7 @@ class MemoryChatRepository implements ChatRepository {
       settings: Map.of(_settings),
       deleted: Map.of(_deleted),
       blobs: Map.of(_blobs),
+      carried: _carried.values.toList(),
     );
   }
 
@@ -111,6 +122,14 @@ class MemoryChatRepository implements ChatRepository {
   @override
   Future<void> setBlob(String key, Uint8List? data) async =>
       data == null ? _blobs.remove(key) : _blobs[key] = data;
+  @override
+  Future<void> addCarried(String key, Uint8List frame, DateTime at) async =>
+      _carried[key] = (frame, at);
+  @override
+  Future<void> removeCarried(String key) async => _carried.remove(key);
+  @override
+  Future<void> forgetCarriedBefore(DateTime cutoff) async =>
+      _carried.removeWhere((_, c) => c.$2.isBefore(cutoff));
   @override
   Future<void> close() async {}
 }

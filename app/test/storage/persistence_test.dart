@@ -106,6 +106,17 @@ Future<void> roundTrip(ChatRepository repo) async {
   ); // rooms keep "sent"
   expect(data.settings['nickname'], 'You');
 
+  final noon = DateTime(2026, 12, 27, 12);
+  for (var i = 0; i < 3; i++) {
+    await repo.addCarried('c$i', Uint8List(20), noon.add(Duration(hours: i)));
+  }
+  await repo.addCarried('c1', Uint8List(21), noon.add(const Duration(hours: 1)));
+  await repo.removeCarried('c2');
+  await repo.forgetCarriedBefore(noon.add(const Duration(minutes: 1)));
+  final (carried, since) = (await repo.load()).carried.single;
+  expect(carried, hasLength(21));
+  expect(since, noon.add(const Duration(hours: 1)));
+
   again.removeConversation('room:#crew');
   await again.flush();
   expect(
@@ -150,10 +161,17 @@ const _added = <int, List<String>>{
     'ALTER TABLE messages ADD COLUMN heard_by INTEGER NOT NULL DEFAULT 0',
   ],
   7: ['ALTER TABLE messages ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0'],
+  8: [
+    'ALTER TABLE messages ADD COLUMN extra TEXT',
+    'ALTER TABLE conversations ADD COLUMN extra TEXT',
+    'ALTER TABLE peers ADD COLUMN extra TEXT',
+    'CREATE TABLE deleted_messages(key TEXT PRIMARY KEY, at_ms INTEGER NOT NULL)',
+    'CREATE TABLE blobs(key TEXT PRIMARY KEY, data BLOB NOT NULL)',
+  ],
 };
 
 void main() {
-  for (var version = 1; version <= 7; version++) {
+  for (var version = 1; version <= 8; version++) {
     test('a real v$version database keeps its chats when it upgrades', () async {
       sqfliteFfiInit();
       final dir = await Directory.systemTemp.createTemp('lorachat_old');
@@ -216,7 +234,9 @@ void main() {
         expect(data.peers.single.verified, version >= 2);
         expect(data.settings['nickname'], 'Zoë');
         expect(data.deleted, isEmpty);
+        expect(data.carried, hasLength(start));
         await repo.setBlob('pic:me', Uint8List(3));
+        await repo.addCarried('k', Uint8List(20), DateTime(2026, 12, 27));
         await repo.close();
       }
       await dir.delete(recursive: true);

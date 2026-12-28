@@ -422,7 +422,8 @@ void main() {
       });
     });
 
-    test('live share sends every 2 min and ends itself after 60 min', () {
+    test('live share: every 2 min on the move, every 5 min standing still, '
+        'and ends itself after 60 min', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
         final positions = FakePositions();
@@ -450,7 +451,12 @@ void main() {
             .length;
         expect(rooms(), 1);
 
-        fake.elapse(const Duration(minutes: 10));
+        for (var i = 1; i <= 5; i++) {
+          positions.emit(
+            fixAt(GeoPoint(here.lat + i * 0.0003, here.lon)), // 33 m
+          );
+          fake.elapse(const Duration(minutes: 2));
+        }
         expect(rooms(), 6);
         final sends = h.link.sent
             .where((s) => s.type == FrameType.roomMsg)
@@ -465,7 +471,10 @@ void main() {
           expect(again.ttl, first.ttl);
         }
 
-        fake.elapse(const Duration(minutes: 51));
+        fake.elapse(const Duration(minutes: 18));
+        expect(rooms(), 9, reason: 'standing still for 18 min');
+
+        fake.elapse(const Duration(minutes: 33));
         expect(loc.live, isNull);
         final last = opened(fake, h, FrameType.roomMsg, meshKey);
         expect(last.location!.mode, LocationMode.liveEnd);

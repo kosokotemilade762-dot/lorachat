@@ -220,8 +220,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     // The same copy arriving twice (e.g. via two relays) is ACKed once;
     // a retry has a fresh nonce, so it's ACKed again.
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
-    if (!_seenDmCopies.add(copy)) return;
-    if (_seenDmCopies.length > 512) _seenDmCopies.remove(_seenDmCopies.first);
+    if (_sameCopy(copy)) return;
     // Try the keys of every peer we know on the sending node.
     for (final peer in _maybeFrom(f, viaPhones: viaPhones)) {
       final plain = await cipher.open(
@@ -234,7 +233,14 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
       if (!viaPhones) _provedBoard(peer, f.src, inner.sentAt);
-      if (viaPhones == bridged) _heardOnLora(peer.userId, guest: bridged);
+      // A courier's copy says nothing about where the sender is now.
+      final written = ChatService._sentAt(inner.sentAt);
+      final fresh =
+          written == null ||
+          at.difference(written) < ChatService.guestFor;
+      if (viaPhones == bridged && fresh) {
+        _heardOnLora(peer.userId, guest: bridged);
+      }
       if (peer.blocked) {
         await _sendAck(
           peer,
@@ -412,7 +418,10 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     final p = _pending[a.ackedMsgId];
     // Given up already, but a copy did arrive (over the other network).
     final late = p == null ? store.findOutgoing(a.ackedMsgId) : null;
-    if (p != null ? !p.isDm : late?.$2.status != DeliveryStatus.failed) return;
+    final waiting =
+        late?.$2.status == DeliveryStatus.failed ||
+        (late?.$2.carriedBy ?? 0) > 0;
+    if (p != null ? !p.isDm : !waiting) return;
     final from = p?.peerUserId ?? late?.$1.peerUserId;
     final expected = await cipher.ackMac('dm:$from', a.ackedMsgId);
     if (expected == null || !ChatService._equal(expected, a.mac)) return;

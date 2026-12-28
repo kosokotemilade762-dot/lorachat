@@ -131,7 +131,7 @@ class PhoneMeshLink extends NodeLink {
   bool Function() needsLora = () => false;
 
   /// Gets every new frame that isn't for this phone's user.
-  void Function(Frame f)? onPassing;
+  void Function(Frame f, {required bool direct})? onPassing;
 
   /// People heard on LoRa through a bridge: user id -> when.
   final Map<int, DateTime> _onLora = {};
@@ -464,7 +464,7 @@ class PhoneMeshLink extends NodeLink {
     }
     if (!isFor(userId, f)) {
       if (f.ttl > 0) _relayLater(p, f, key);
-      onPassing?.call(f);
+      onPassing?.call(f, direct: direct);
     }
     if (f.dst != broadcastId && f.dst != phoneId) return;
     // 0 = not measured: it came through others, or the link comes from a phone
@@ -506,6 +506,15 @@ class PhoneMeshLink extends NodeLink {
     for (final p in _targets(f)) {
       unawaited(_write(p, frame));
     }
+  }
+
+  /// Hands [f] to one linked phone: it may know the way from there.
+  void passTo(int userId, Frame f) {
+    final p = _phones.values.where((p) => p.userId == userId).firstOrNull;
+    if (p == null) return;
+    final key = _keyOf(f);
+    (_seen[key] ?? _remember(key)).add(p);
+    unawaited(_write(p, PhoneFrame(f.encode())));
   }
 
   /// Someone further away. If they are new, they don't know about us either:

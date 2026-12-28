@@ -106,6 +106,9 @@ class _Pending {
   /// Sent over LoRa, and a phone nearby took a copy.
   bool copied = false;
 
+  /// Phones that took a DM meant for somebody else. They carry it on.
+  final Set<int> carriers = {};
+
   /// Told how the first try went.
   SendResult? onResult;
 
@@ -234,6 +237,10 @@ class ChatService extends _ChatServiceCore
   /// A failed DM is sent again when its recipient announces within this time.
   static const resendFailedWithin = Duration(hours: 1);
 
+  /// The same copy of a DM again within this time came over another relay. Later
+  /// it is from a courier, so our ACK was lost: send it again.
+  static const sameCopyFor = Duration(minutes: 2);
+
   static const weakLinkDbm = -110;
 
   static const weakLinkWaitFactor = 1.5;
@@ -272,6 +279,9 @@ class ChatService extends _ChatServiceCore
   /// The longest plaintext that fits a DM's envelope (PROTOCOL.md §3.10).
   static const maxInner =
       maxBridgedPayload - 4 - nonceLength - macTagLength; // 150
+
+  /// Couriers give up on a DM after this long (PROTOCOL.md §7.7).
+  static const carriedFor = Duration(hours: 24);
 
   static const notHanded = 'Your board did not take the message';
   static const notHandedToPhone = 'No phone nearby took the message';
@@ -332,6 +342,7 @@ abstract class _ChatServiceCore {
       if (e.kind == ChatEventKind.sosSeen) _tellSosSeen(e);
     });
     if (store.hasTimedMessages) _watchExpiry();
+    _watchCarried();
     link.addListener(_onLinkChanged);
   }
 
@@ -406,8 +417,24 @@ abstract class _ChatServiceCore {
   final Set<int> _autoResent = {};
   /// Signed announces being checked right now.
   Future<void>? _proving;
-  final Set<String> _seenDmCopies =
-      {}; // "src:msgId:nonce" of DMs already ACKed
+  /// "src:msgId:nonce" of DMs already ACKed -> when.
+  final Map<String, DateTime> _seenDmCopies = {};
+
+  /// Whether this copy of a DM was here a moment ago.
+  bool _sameCopy(String copy) {
+    final now = link.now();
+    final before = _seenDmCopies[copy];
+    if (before != null && now.difference(before) < ChatService.sameCopyFor) {
+      return true;
+    }
+    _seenDmCopies
+      ..remove(copy)
+      ..[copy] = now;
+    if (_seenDmCopies.length > 512) {
+      _seenDmCopies.remove(_seenDmCopies.keys.first);
+    }
+    return false;
+  }
   LinkState _lastState = LinkState.idle;
 
   // ---------------------------------------------------------------- announce
@@ -712,6 +739,10 @@ abstract class _ChatServiceCore {
       p.txTimer = Timer(ChatService.txDoneTimeout, () => _lostTry(msgId, p));
       final told = p.onResult;
       if (!await route.link.submit(send)) throw StateError('write failed');
+      if (route.phones && peer != null && !p.imageOffer) {
+        final took = route.link.tookIt(msgId);
+        if (!took.contains(peer.userId)) p.carriers.addAll(took);
+      }
       if (route.phones && p.lost) {
         // The link went down meanwhile, but somebody did get it.
         told?.call(SendStep.sent, phones: route.link.tookIt(msgId));
@@ -854,10 +885,51 @@ abstract class _ChatServiceCore {
         conv == null ||
         route == null ||
         route.link.isDemo != p.demo) {
-      _fail(msgId);
+      if (!_leaveToCouriers(msgId, p)) _fail(msgId);
       return;
     }
     _transmit(msgId, p, conv, route);
+  }
+
+  /// Nobody confirmed the text [msgId], but phones nearby took it: they carry
+  /// it until they meet someone who can pass it on.
+  bool _leaveToCouriers(int msgId, _Pending p) {
+    final m = store.findOutgoing(p.bubbleId)?.$2;
+    if (p.carriers.isEmpty || m == null || m.location != null) return false;
+    if (msgId != p.bubbleId || p.imageOffer) return false;
+    p.cancelTimers();
+    _pending.remove(msgId);
+    p.report(false);
+    store.setCarriedBy(msgId, p.carriers.length);
+    _watchCarried();
+    return true;
+  }
+
+  Timer? _carriedTimer;
+
+  /// Texts that couriers have had for a day without an answer have failed.
+  void _watchCarried() {
+    _carriedTimer?.cancel();
+    final now = link.now();
+    DateTime? next;
+    for (final conv in store.allConversations) {
+      for (final m in conv.messages) {
+        if (!m.outgoing ||
+            m.carriedBy == 0 ||
+            m.status != DeliveryStatus.transmitted) {
+          continue;
+        }
+        final end = m.at.add(ChatService.carriedFor);
+        if (!end.isAfter(now)) {
+          scheduleMicrotask(
+            () => store.setStatus(m.msgId, DeliveryStatus.failed),
+          );
+        } else if (next == null || end.isBefore(next)) {
+          next = end;
+        }
+      }
+    }
+    if (next != null) _carriedTimer = Timer(next.difference(now), _watchCarried);
   }
 
   /// Number of transmissions so far for an outgoing DM still waiting for its ACK
@@ -1130,8 +1202,11 @@ abstract class _ChatServiceCore {
     }
     final since = link.now().subtract(ChatService.resendFailedWithin);
     for (final m in conv.messages.toList()) {
+      final carried =
+          m.status == DeliveryStatus.transmitted && m.carriedBy > 0;
       if (!m.outgoing ||
-          m.status != DeliveryStatus.failed ||
+          (m.status != DeliveryStatus.failed && !carried) ||
+          _pending.containsKey(m.msgId) ||
           m.location != null ||
           m.image != null ||
           m.at.isBefore(since) ||
@@ -1212,6 +1287,7 @@ abstract class _ChatServiceCore {
     _sub.cancel();
     _storeSub.cancel();
     _expiryTimer?.cancel();
+    _carriedTimer?.cancel();
     for (final t in _seenTimers) {
       t.cancel();
     }

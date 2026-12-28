@@ -19,6 +19,7 @@ import 'link/background_service.dart';
 import 'link/ble_node_link.dart';
 import 'link/board_memory.dart';
 import 'link/ble_transport.dart';
+import 'link/couriers.dart';
 import 'link/node_link.dart';
 import 'link/phone_mesh_link.dart';
 import 'link/phone_offer.dart';
@@ -154,6 +155,17 @@ Future<AppServices> createServices({
       repo: chatRepo,
       savedId: data.settings[BoardMemory.idKey],
     ).start(data.settings, resume: !nodeLink.usingDemo);
+  }
+  if (nodeLink is SwitchableNodeLink) {
+    // Other people's sealed DMs this phone was carrying (DECISIONS #118).
+    final old = DateTime.now().subtract(Couriers.keepFor);
+    await chatRepo.forgetCarriedBefore(old);
+    nodeLink.bridge?.couriers
+      ?..onKept = ((c) => unawaited(
+        chatRepo.addCarried(c.key, c.frame.encode(), c.since),
+      ))
+      ..onDropped = ((key) => unawaited(chatRepo.removeCarried(key)))
+      ..restore(data.carried.where((c) => c.$2.isAfter(old)));
   }
   final service = ChatService(
     link: nodeLink,
