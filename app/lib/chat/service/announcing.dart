@@ -180,7 +180,13 @@ mixin _Announcing on _ChatServiceCore {
     if (!await MeshCrypto.verify(p.signKey, part, p.signature)) return;
     final known = store.peer(uid);
     final signKey = known?.signKey ?? store.preSignKey(uid);
-    if (signKey != null && !ChatService._equal(signKey, p.signKey)) return;
+    if (signKey != null && !ChatService._equal(signKey, p.signKey)) {
+      // Whoever was first isn't always the real one. We keep the key we have,
+      // but an SOS signed with this one must not get lost.
+      store.addRivalKey(uid, p.signKey);
+      await _proveSos(uid);
+      return;
+    }
     // Recorded earlier and sent again. (A last time in the future was a wrong
     // clock.)
     final last = known?.provenAt ?? 0;

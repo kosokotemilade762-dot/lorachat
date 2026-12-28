@@ -43,6 +43,10 @@ DECISIONS #115-#117. Board names need firmware 0.7.0.
 then `docs/PHASE_HYBRID.md`. Design: `docs/design/hybrid-mesh.md`, DECISIONS #118 and #119. Everyone must update
 the app; no new firmware.
 
+**Third audit** (2026-12-28, run on `6201f47`): fixes for F1-F7, F9, F12 and F13 built 2026-12-28 on branches
+`audit2-replays` and, on top of it, `audit2-identity`. App only, no wire change. DECISIONS #120 and #121. Test
+with `docs/PHASE_SECURITY.md`, tests 20 to 25. Waiting for the owner's decision: F8, F10, F14 and one identity key.
+
 ## History
 
 **Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware

@@ -838,7 +838,10 @@ lorachat:v2:<base64url(X25519 public key), 43 characters>:<base64url(profile cod
 lorachat:v3:<X25519 key, 43>:<sign_key, 43>:<profile code, 11>
 ```
 
-A `sign_key` from a scan replaces the one an ANNOUNCE gave: it came from the person's own screen.
+The code isn't signed, and nobody can check that its two keys belong together: anyone can put a friend's
+X25519 key next to a `sign_key` of their own. So a `sign_key` from a scan is taken if none is known, but one
+that differs from the known one only **replaces it after the user said** that the code is on that person's
+own phone (DECISIONS #121).
 
 "Reset my QR code" makes a new profile code, so old photos of the QR stop working for profiles.
  Leading and trailing whitespace is ignored. The scanned key is accepted
@@ -930,7 +933,10 @@ Example: room `#crew`, key bytes 0x00…0x1F, with a password:
 | SOS | `"lorachat-sos-v1"` ‖ SHA-256(room key) ‖ the inner plaintext without the signature (sender, `sent_at`, body) |
 
 Nothing ties a `sign_key` to an X25519 key in public. The first signed ANNOUNCE for a key is believed
-and its `sign_key` kept; a QR scan corrects it. Vectors: `vectors.json` → `crypto.signatures`.
+and its `sign_key` kept; a QR scan corrects it (§5.7). The first isn't always the real one, so a valid
+signed ANNOUNCE with **another** `sign_key` changes nothing but is remembered: a contact gets a warning,
+and an SOS signed with that second key is shown as **disputed**, apart from a confirmed one, so that
+neither can hide, change or end the other (DECISIONS #121). Vectors: `vectors.json` → `crypto.signatures`.
 
 ### 5.14 Whose board (DECISIONS #110)
 
