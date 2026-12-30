@@ -1355,7 +1355,6 @@ abstract class _ChatServiceCore {
   List<Conversation> get placeGroups;
   void catchUpOnPlaces();
   Future<bool> _sendPlace(String conversationId, PlaceBody p);
-  void _askSoon(String room);
   void _askLater(String room);
   void _onPlacesReq(Conversation conv, PlacesReqBody req);
   void _placeHeard(Conversation conv, PlaceBody p);

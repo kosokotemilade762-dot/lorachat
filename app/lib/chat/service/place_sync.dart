@@ -30,7 +30,6 @@ mixin _PlaceSync on _ChatServiceCore {
     }
   }
 
-  @override
   void _askSoon(String room) => _askIn(room, _between(2, 20));
 
   /// While there are places, now and then: both copies of one may get lost.
