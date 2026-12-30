@@ -12,6 +12,7 @@ class StoredData {
     Map<String, Uint8List>? blobs,
     this.carried = const [],
     this.recent = const [],
+    this.photos = const [],
   }) : deleted = deleted ?? {},
        blobs = blobs ?? {};
   final List<Conversation> conversations; // with messages, oldest first
@@ -30,6 +31,9 @@ class StoredData {
 
   /// Sealed group messages for members who missed them.
   final List<KeptFrame> recent;
+
+  /// Full photos, without their bytes.
+  final List<SavedPhoto> photos;
 }
 
 /// Chat history, peers and settings (not key material: see SecretStore).
@@ -63,6 +67,25 @@ abstract class ChatRepository {
   /// a room's.
   Future<void> saveRecent(KeptFrame k);
   Future<void> forgetRecentBefore(DateTime cutoff);
+
+  /// A full photo. With [data] (the whole file) the saved blocks go; empty
+  /// data only clears them. Deleting the message or the chat deletes it.
+  Future<void> savePhoto(SavedPhoto p, {Uint8List? data});
+  Future<void> savePhotoBlock(
+    String conversationId,
+    int sender,
+    int msgId,
+    int block,
+    Uint8List data,
+  );
+
+  /// The file, or with [blocks] the saved blocks joined. Null: nothing here.
+  Future<Uint8List?> loadPhoto(
+    String conversationId,
+    int sender,
+    int msgId, {
+    bool blocks = false,
+  });
   Future<void> close();
 }
 
@@ -79,6 +102,8 @@ class MemoryChatRepository implements ChatRepository {
   final Map<String, Uint8List> _blobs = {};
   final Map<String, SavedCarried> _carried = {};
   final Map<(String, int), KeptFrame> _recent = {};
+  final Map<(String, int, int), SavedPhoto> _photos = {};
+  final Map<(String, int, int), Map<int, Uint8List>> _photoData = {};
 
   static String _mk(ChatMessage m) => '${m.senderUserId}:${m.msgId}';
 
@@ -101,6 +126,18 @@ class MemoryChatRepository implements ChatRepository {
       blobs: Map.of(_blobs),
       carried: _carried.values.toList(),
       recent: _recent.values.toList(),
+      photos: [
+        for (final MapEntry(:key, value: p) in _photos.entries)
+          SavedPhoto(
+            conversationId: p.conversationId,
+            sender: p.sender,
+            msgId: p.msgId,
+            info: p.info,
+            state: p.state,
+            told: p.told,
+            blocks: {...?_photoData[key]?.keys.where((b) => b >= 0)},
+          ),
+      ],
     );
   }
 
@@ -112,14 +149,49 @@ class MemoryChatRepository implements ChatRepository {
     _convs.remove(id);
     _msgs.remove(id);
     _recent.removeWhere((k, _) => k.$1 == id);
+    _photos.removeWhere((k, _) => k.$1 == id);
+    _photoData.removeWhere((k, _) => k.$1 == id);
   }
 
   @override
   Future<void> upsertMessage(String conversationId, ChatMessage m) async =>
       (_msgs[conversationId] ??= {})[_mk(m)] = m.copy();
   @override
-  Future<void> deleteMessage(String conversationId, ChatMessage m) async =>
-      _msgs[conversationId]?.remove(_mk(m));
+  Future<void> deleteMessage(String conversationId, ChatMessage m) async {
+    _msgs[conversationId]?.remove(_mk(m));
+    final key = (conversationId, m.senderUserId, m.msgId);
+    _photos.remove(key);
+    _photoData.remove(key);
+  }
+
+  @override
+  Future<void> savePhoto(SavedPhoto p, {Uint8List? data}) async {
+    final key = (p.conversationId, p.sender, p.msgId);
+    _photos[key] = p;
+    if (data != null) _photoData[key] = {if (data.isNotEmpty) -1: data};
+  }
+
+  @override
+  Future<void> savePhotoBlock(
+    String conversationId,
+    int sender,
+    int msgId,
+    int block,
+    Uint8List data,
+  ) async =>
+      (_photoData[(conversationId, sender, msgId)] ??= {})[block] = data;
+  @override
+  Future<Uint8List?> loadPhoto(
+    String conversationId,
+    int sender,
+    int msgId, {
+    bool blocks = false,
+  }) async {
+    final all = _photoData[(conversationId, sender, msgId)];
+    if (!blocks || all == null) return all?[-1];
+    final keys = all.keys.where((b) => b >= 0).toList()..sort();
+    return Uint8List.fromList([for (final k in keys) ...all[k]!]);
+  }
   @override
   Future<void> upsertPeer(Peer p) async => _peers[p.userId] = p.copy();
   @override
