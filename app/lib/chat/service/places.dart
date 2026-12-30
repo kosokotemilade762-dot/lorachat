@@ -13,6 +13,7 @@ mixin _Places on _ChatServiceCore {
       c.id != ChatService.meshRoomId;
 
   /// The groups you can mark places for.
+  @override
   List<Conversation> get placeGroups =>
       store.allConversations.where(_canHave).toList()
         ..sort((a, b) => a.title.compareTo(b.title));
@@ -91,13 +92,21 @@ mixin _Places on _ChatServiceCore {
     final before = c.places[p.id];
     store.applyPlace(c.id, p);
     _placeNotice(c, before, p, randomId(), link.now());
+    _askLater(c.id);
+    return (error: null, sent: await _sendPlace(c.id, p));
+  }
+
+  /// Sends our own change. Without a way out it waits for one.
+  @override
+  Future<bool> _sendPlace(String conversationId, PlaceBody p) async {
     final error = await _sendExt(
-      c.id,
+      conversationId,
       p,
       sentAt: p.at,
       sayIfRefused: true,
     );
-    return (error: null, sent: error == null);
+    if (error != null) _placeUnsent(conversationId, p.id);
+    return error == null;
   }
 
   /// How far ahead of ours another phone's clock may be. The newest version
@@ -114,7 +123,14 @@ mixin _Places on _ChatServiceCore {
   ) {
     if (p.at > _nowS() + _maxAheadS) return;
     final before = conv.places[p.id];
-    if (!store.applyPlace(conv.id, p)) return;
+    final news = store.applyPlace(conv.id, p);
+    // Not what the board kept while we were away: that says nothing about who
+    // has it now.
+    if (link.now().difference(at) < const Duration(seconds: 5)) {
+      _placeHeard(conv, p, inner.sender);
+    }
+    if (!news) return;
+    _askLater(conv.id);
     // A copy for somebody who missed it isn't news.
     if (inner.sender == p.by && inner.sentAt == p.at) {
       _placeNotice(conv, before, p, f.msgId, at);

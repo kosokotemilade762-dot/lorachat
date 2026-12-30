@@ -425,7 +425,8 @@ removal keeps the other fields, so anyone can put the place back (a new version 
 **Limits:** a phone keeps the newest 30 places of a room and the newest 15 removals (by `at`, then `by`,
 then `place_id`), and the app doesn't add a 31st place.
 
-A new version is sent like a pin: twice, 20 s apart. A copy for somebody who missed it is sent once.
+A new version is sent like a pin: twice, 20 s apart. One made without a board is sent that way after
+connecting, still with its own `at`. A copy for somebody who missed it is sent once.
 
 `PLACES_REQ` (sub 14) asks for what the sender missed. Its body is 0 to 45 version hashes of 3 bytes each,
 one for everything the sender keeps for this room, removals too. A **version hash** is FNV-1a (32 bits) over
@@ -433,10 +434,14 @@ one for everything the sender keeps for this room, removals too. A **version has
 cut off.
 
 - **Ask** a random 2–20 s after the board or the first phone connects, after joining a room, and when the map
-  opens. While a room has places, also about every 30 min. At most once per 10 min and room.
-- **Answer** with every version you have that isn't in the list, newest first, at most 45: the first after a
-  random 1–8 s, then one every 6 s. Skip one that somebody else sends meanwhile. Hear another request: start
-  again with that one, for anything it doesn't list either.
+  opens. While a room has places, also about every 30 min. At most once per 10 min and room: earlier
+  questions wait until then. One that didn't get out is tried again after 30 s, 5 times at most.
+- **Answer** with every version you have that isn't in the list, newest first: the first after a random
+  1–8 s, then one every 6 s. When somebody else sends one, skip that one; if
+  their `user_id` is lower than yours, also wait 13–16 s, so that one phone does the work. Another request
+  meanwhile only adds to what you send.
+- Ignore a request whose `sent_at` is more than 5 min from your clock: it may be a recording, sent to fill
+  the channel with answers.
 - A request that lists exactly what you have counts as your own: you are up to date.
 - A request that lists something you don't have: ask yourself, after a random 5–30 s, within the limit above.
 

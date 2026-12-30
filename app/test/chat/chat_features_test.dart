@@ -63,7 +63,8 @@ class CrewHarness {
     : h = Harness(fake, world, me) {
     h.connect(fake);
     h.service.joinRoom(DemoWorld.crewRoom, DemoWorld.crewPassword);
-    fake.elapse(const Duration(seconds: 2));
+    // Past the first question about places (PROTOCOL.md §3.6.5).
+    fake.elapse(const Duration(seconds: 21));
   }
   final FakeAsync fake;
   final Harness h;

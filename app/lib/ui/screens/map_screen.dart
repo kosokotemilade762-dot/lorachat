@@ -6,6 +6,7 @@ import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../geo/geo.dart';
@@ -57,6 +58,7 @@ class _MapScreenState extends State<MapScreen> {
     super.initState();
     // Opening the map is the moment to ask for location (clear context).
     context.read<LocationService>().start();
+    context.read<ChatService>().catchUpOnPlaces();
     _tick = Timer.periodic(AppMotion.locationTick, (_) {
       if (mounted) setState(() {});
     });

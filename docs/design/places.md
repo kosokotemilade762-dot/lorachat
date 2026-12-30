@@ -41,6 +41,7 @@ Rows marked *default* were filled in by the agent and are Timmy's to change.
 | `lib/chat/models/place.dart` | One place, and which of two versions wins | know the wire format of frames |
 | `lib/chat/store/places.dart` | Keep them with their group, limits | send |
 | `lib/chat/service/places.dart` | Mark, remove, put back, receive, catch up | know widgets |
+| `lib/chat/service/place_sync.dart` | Ask for and send what somebody missed | know widgets |
 | `lib/ui/screens/add_place_sheet.dart`, `places_sheet.dart` | Marking; details and the list | build frames |
 | `lib/notify/` | Meet-up alert and reminder | |
 
@@ -70,7 +71,7 @@ version too, so it travels the same way.
 | `protocol/PROTOCOL.md`, `vectors.json`, `tools/gen_vectors.py` | change | §3.6.3, §3.6.5, new vectors, first |
 | `app/lib/protocol/place_payloads.dart` | new | Codecs |
 | `app/lib/protocol/payloads.dart`, `ext_payloads.dart` | change | Hook them in |
-| `app/lib/chat/models/place.dart`, `store/places.dart`, `service/places.dart` | new | See above |
+| `app/lib/chat/models/place.dart`, `store/places.dart`, `service/places.dart`, `service/place_sync.dart` | new | See above |
 | `app/lib/chat/models/conversation.dart`, `models.dart`, `chat_store.dart`, `chat_service.dart`, `service/polls_and_pins.dart` | change | Saved with the group; hook it in |
 | `app/lib/ui/screens/add_place_sheet.dart`, `places_sheet.dart` | new | Screens |
 | `app/lib/ui/screens/map_screen.dart`, `find_screen.dart`, `how_it_works_screen.dart`, `ui/widgets/location_marks.dart`, `radar_view.dart`, `theme/app_icons.dart`, `phosphor.dart` | change | Show them, Find, help |
@@ -106,7 +107,7 @@ No firmware change, no new dependency, no new database table.
 - [x] **S1: the message format.** Protocol text, vectors, codecs.
 - [x] **S2: chat.** Mark, remove, put back, save. A1 to A4, A9.
 - [x] **S3: the map.** Marking, details, the list.
-- [ ] **S4: catching up.** A5, A6.
+- [x] **S4: catching up.** A5, A6.
 - [ ] **S5: meet-ups.** A7.
 - [ ] **S6: Find, radar, help and docs.** A8.
 
