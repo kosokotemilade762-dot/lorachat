@@ -119,8 +119,29 @@ Future<void> roundTrip(ChatRepository repo) async {
   expect(c.at, noon.add(const Duration(hours: 1)));
   expect((c.boardTries, c.heardTries), (2, 4));
 
+  final kept = [
+    for (var i = 0; i < 3; i++)
+      KeptFrame(
+        room: i == 2 ? 'room:#other' : 'room:#crew',
+        msgId: 0xFFFFFFF0 + i,
+        heardAt: noon.add(Duration(hours: i)),
+        fromBoard: i == 1,
+        frame: Uint8List.fromList([i, 2, 3]),
+      ),
+  ];
+  for (final k in kept) {
+    await repo.saveRecent(k);
+  }
+  await repo.saveRecent(kept[1].withoutFrame());
+  await repo.forgetRecentBefore(noon.add(const Duration(minutes: 1)));
+  final [mine, other] = (await repo.load()).recent;
+  expect([mine.room, mine.msgId], ['room:#crew', 0xFFFFFFF1]);
+  expect([mine.heardAt, mine.fromBoard], [kept[1].heardAt, true]);
+  expect([mine.canPassOn, other.frame], [false, kept[2].frame]);
+
   again.removeConversation('room:#crew');
   await again.flush();
+  expect((await repo.load()).recent.single.room, 'room:#other');
   expect(
     (await repo.load()).conversations.map((c) => c.id),
     isNot(contains('room:#crew')),
@@ -178,10 +199,14 @@ const _added = <int, List<String>>{
     'CREATE TABLE carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL)',
     "INSERT INTO carried VALUES('old', x'00', 1)",
   ],
+  10: [
+    'DROP TABLE carried',
+    'CREATE TABLE carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL, board_tries INTEGER NOT NULL, heard_tries INTEGER NOT NULL)',
+  ],
 };
 
 void main() {
-  for (var version = 1; version <= 9; version++) {
+  for (var version = 1; version <= 10; version++) {
     test('a real v$version database keeps its chats when it upgrades', () async {
       sqfliteFfiInit();
       final dir = await Directory.systemTemp.createTemp('lorachat_old');
@@ -245,7 +270,17 @@ void main() {
         expect(data.settings['nickname'], 'Zoë');
         expect(data.deleted, isEmpty);
         expect(data.carried, hasLength(start));
+        expect(data.recent, hasLength(start));
         await repo.setBlob('pic:me', Uint8List(3));
+        await repo.saveRecent(
+          KeptFrame(
+            room: 'room:#crew',
+            msgId: 1,
+            heardAt: DateTime(2026, 12, 30),
+            fromBoard: true,
+            frame: Uint8List(20),
+          ),
+        );
         await repo.saveCarried('k', sealed(20, DateTime(2026, 12, 27)));
         await repo.close();
       }

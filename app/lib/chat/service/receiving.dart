@@ -150,6 +150,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       // Someone you blocked: nothing shows, except an SOS (it could be real).
       final hidden = store.isBlocked(inner.sender);
       if (hidden && inner.sos == null && inner.ext is! GroupSosBody) {
+        _keepRecent(conv, f, inner, at, fromBoard: !viaPhones, passOn: false);
         if (!inner.isReaction &&
             inner.location == null &&
             inner.ext == null &&
@@ -176,6 +177,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
               inner.ext != null && inner.ext is! PollBody)) {
         return;
       }
+      _keepRecent(conv, f, inner, at, fromBoard: !viaPhones);
       if (inner.ext != null) {
         _onExt(conv, f, inner, rssi, at, otherBoard: otherBoard);
         return;
