@@ -73,8 +73,8 @@ class _RoomInviteSheet extends StatelessWidget {
             Text(
               invite.protectedRoom
                   ? 'This code works like the password: anyone who scans it '
-                        'can read ${invite.name}. Only show it to people you '
-                        'want in the room.'
+                        'can read ${invite.name}, also its last 6 hours. Only '
+                        'show it to people you want in the room.'
                   : 'This room has no password: anyone who knows its name '
                         'can join anyway.',
               style: text.bodyMedium?.copyWith(color: AppColors.warning),

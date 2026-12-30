@@ -394,7 +394,7 @@ class HistoryExchange {
 - [x] **S8b: over LoRa, on the screen and in the simulator.** The line in the chat, D5.
 - [x] **S9: photos, previews.** Previews over Bluetooth. E4, E6. The speed is measured with the first full photos (S10), not in a test of its own.
 - [x] **S10: photos, full size.** E1 to E3, E5, E7, E8. Four pull requests: link, database, chat, screens. The real speed (E1) is for Timmy's phones.
-- [ ] **S11: help page, docs, `PHASE_HISTORY.md`.**
+- [x] **S11: help page, docs, `PHASE_HISTORY.md`.**
 
 **Risk:** Bluetooth mode has never run on real phones, and Parts C and E sit on top of it. A fault there will be harder to find with all of this
 added. Running tests 1 to 6 of `docs/PHASE_BLUETOOTH.md` before S5 avoids that. S1 and S2 don't depend on it.

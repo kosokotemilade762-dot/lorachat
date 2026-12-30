@@ -36,7 +36,10 @@ class HowItWorksScreen extends StatelessWidget {
         'Create a room with a name and password. Only people with the '
             'password can read it.',
         'To invite someone, open the room and tap the QR button. They tap '
-            'Scan invite and point their camera at your screen.',
+            'Scan invite and point their camera at your screen. They can also '
+            'read the last 6 hours.',
+        'There is no public chat. The only thing everyone nearby gets is an '
+            'SOS.',
         'Messages from rooms you are not in are never shown, but your board '
             'still passes them on for others.',
       ],
@@ -124,6 +127,22 @@ class HowItWorksScreen extends StatelessWidget {
         'Each person can send one urgent alert every 10 minutes; more arrive '
             'as normal messages. Urgent works in direct messages and private '
             'rooms.',
+      ],
+    ),
+    (
+      AppIcons.timer,
+      'Missed messages',
+      [
+        'Were you away? When someone from your group comes within Bluetooth '
+            'range, their phone gives yours what you missed in the last 6 '
+            'hours, up to 60 messages. It happens by itself, with one quiet '
+            'notification.',
+        'Nobody close by? A line in the group offers "Get the last 5". It '
+            'asks over LoRa, only when you tap it.',
+        'Chats with disappearing messages are left out of both.',
+        'If a direct message can\'t get through, other boards that heard it '
+            'keep a locked copy for up to 30 minutes and try again when they '
+            'hear your friend\'s board. That needs a third board nearby.',
       ],
     ),
     (

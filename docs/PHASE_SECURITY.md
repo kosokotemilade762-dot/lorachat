@@ -27,7 +27,7 @@ model and what `ble` prints. `lock on` turns it back on.
 
 | # | Do this | Pass looks like |
 |---|---|---|
-| 7 | Send 20 DMs each way, and messages in #mesh and a group | All arrive, no yellow warnings. |
+| 7 | Send 20 DMs each way, and messages in a group | All arrive, no yellow warnings. |
 | 8 | Scan each other's codes again (People) | Verified, on both phones. |
 | 9 | Start an SOS on A | B alarms. Within a few seconds it does **not** say "not confirmed". |
 | 10 | "I'm safe" on A | B's alarm ends. |
@@ -39,8 +39,8 @@ model and what `ble` prints. `lock on` turns it back on.
 
 | # | Do this | Pass looks like |
 |---|---|---|
-| 14 | Send 5 messages in #mesh with the other board close by | "Heard by 1" on each, as before |
-| 15 | Phone B away from its board. Send it 3 DMs, then about 40 messages in #mesh. Reconnect B | All 3 DMs are there; the oldest #mesh ones may be missing |
+| 14 | Send 5 messages in a group with the other board close by | "Heard by 1" on each, as before |
+| 15 | Phone B away from its board. Send it 3 DMs, then about 40 messages in a group. Reconnect B | All 3 DMs are there; the oldest group ones may be missing |
 | 16 | Settings → Notifications → Hide message text on. Lock the phone and get a DM | It says who wrote, not what. An SOS still shows in full |
 | 17 | Android: Settings → Privacy → Block screenshots on | A screenshot is refused and the app switcher shows a blank card. Off again: both work |
 | 18 | Join a room with a 5-letter password | A warning under the password, and you can still join |

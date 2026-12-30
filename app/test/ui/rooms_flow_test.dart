@@ -145,6 +145,7 @@ void main() {
     expect(find.text('Invite to #stage'), findsOneWidget);
     expect(find.byType(QrImageView), findsOneWidget);
     expect(find.textContaining('works like the password'), findsOneWidget);
+    expect(find.textContaining('its last 6 hours'), findsOneWidget);
     final invite = RoomInvite.decode(s.service.inviteFor(room.id)!.encode())!;
     expect([invite.name, invite.protectedRoom], ['#stage', true]);
     await stopApp(tester, s);

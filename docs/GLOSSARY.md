@@ -6,7 +6,7 @@ Name files, screens and functions after these terms.
 |---|---|---|
 | Board | The ESP32-C3 with a LoRa radio that a phone pairs with | The word shown to users. Specs and firmware say "node" |
 | Frame | One LoRa packet, 200 bytes at most | A Bluetooth message |
-| Room | A group chat with a shared password | `#mesh`, the open room everyone is in |
+| Room | A group chat with a shared password | `#crew`. `#mesh` is the hidden one that carries the public SOS |
 | DM | An encrypted chat between two people | A room with two members |
 | Announce | A broadcast that tells others who you are and your public key | A chat message |
 | Transmitted | The board put the message on the air | Delivered |
