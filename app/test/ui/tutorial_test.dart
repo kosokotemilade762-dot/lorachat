@@ -76,7 +76,7 @@ void main() {
     for (final word in [
       'bluetooth',
       'find my board',
-      '#mesh',
+      'no public chat',
       'room',
       'direct message',
       'tap to load',

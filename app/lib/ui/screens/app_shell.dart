@@ -30,6 +30,7 @@ import 'chats_screen.dart';
 import 'find_screen.dart';
 import 'group_sos_sheet.dart';
 import 'map_screen.dart';
+import 'new_message_sheet.dart';
 import 'people_screen.dart';
 import 'settings_screen.dart';
 import 'thread_screen.dart';
@@ -86,7 +87,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (settings.quickStart) {
         // Just onboarded (fix 1): straight to finding the board.
         settings.quickStart = false;
-        _openMeshOnConnect = true;
+        _offerChatOnConnect = true;
         _tab = AppShell.boardTab;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _link!.state == LinkState.idle) _link!.startScan();
@@ -95,8 +96,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  /// Open #mesh as soon as the first board connects (first run).
-  bool _openMeshOnConnect = false;
+  /// Ask who to write to as soon as the first board connects (first run).
+  bool _offerChatOnConnect = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -195,7 +196,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (want) _lockedAgain = false;
     if (want && _sosAlert == null) {
       final entry = OverlayEntry(
-        builder: (_) => Positioned.fill(child: SosAlert(onFind: _findFromAlert)),
+        builder: (_) => Positioned.fill(
+          child: SosAlert(onFind: _findFromAlert, onMessage: _messageFromAlert),
+        ),
       );
       _sosAlert = entry;
       Overlay.of(context, rootOverlay: true).insert(entry);
@@ -221,6 +224,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   void _findFromAlert(int userId) {
     if (mounted) openFind(context, userId);
+  }
+
+  void _messageFromAlert(int userId) {
+    final store = _store;
+    final peer = store?.peer(userId);
+    if (peer != null) _openConversation(store!.ensureDirect(peer).id);
   }
 
   /// Shown in the root overlay so it appears above any open chat thread.
@@ -253,10 +262,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (phones || s != LinkState.idle) _wasPhones = phones;
     if (s == _lastLinkState) return;
     if (s == LinkState.connected) AppHaptics.connected();
-    if (s == LinkState.connected && _openMeshOnConnect) {
-      _openMeshOnConnect = false;
+    if (s == LinkState.connected && _offerChatOnConnect) {
+      _offerChatOnConnect = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _openConversation(ChatService.meshRoomId);
+        if (!mounted) return;
+        appNavigatorKey.currentState?.popUntil((r) => r.isFirst);
+        setState(() => _tab = AppShell.chatsTab);
+        showNewMessageSheet(context);
       });
     }
     final dropped =

@@ -11,8 +11,7 @@ import '../widgets/nickname_field.dart';
 
 /// First run (fix 1): a random nickname is already filled in, so one tap on
 /// "Find my board" is enough: it saves the name, opens the Board tab and starts
-/// scanning; tapping your board connects and opens #mesh (3 taps to a sent
-/// message). The identity key was already created silently.
+/// scanning; tapping your board connects and asks who to write to. The identity key was already created silently.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 

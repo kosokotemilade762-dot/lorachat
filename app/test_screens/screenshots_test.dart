@@ -125,8 +125,8 @@ void main() {
     store.ensureDirect(ada);
     store.ensureDirect(sam);
 
-    // The first board opens #mesh by itself.
-    await tester.tap(find.byTooltip('Back'));
+    // The first board asks who to write to.
+    await tester.tapAt(const Offset(20, 60));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.tap(find.text('Chats').last);
@@ -135,7 +135,10 @@ void main() {
     await tester.pump();
     await shot(tester, '04_chats_list');
 
-    await tester.tap(find.text('#mesh'));
+    await tester.tap(find.byTooltip('New message'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.text('Ada').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();

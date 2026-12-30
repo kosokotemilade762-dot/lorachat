@@ -210,7 +210,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                     ?_keyBanner(context, store, peer),
                   ],
                 ),
-                footer: selected != null
+                // Only an SOS goes to everyone: nobody writes here.
+                footer: selected != null || conv.id == ChatService.meshRoomId
                     ? null
                     : _composer(
                         context,
@@ -468,7 +469,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final service = context.read<ChatService>();
     final connected = context.read<NodeLink>().state == LinkState.connected;
     final isRoom = conv.kind == ConversationKind.room;
-    final canAct = m.status != DeliveryStatus.failed;
+    final canAct =
+        m.status != DeliveryStatus.failed && conv.id != ChatService.meshRoomId;
     final view = MessageBubble(
       key: ValueKey(m.msgId),
       message: m,
@@ -541,15 +543,16 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Future<void> _openActions(String convId, ChatMessage m, Rect rect) async {
     final service = context.read<ChatService>();
     final connected = context.read<NodeLink>().state == LinkState.connected;
+    final public = convId == ChatService.meshRoomId;
     final action = await showMessageActions(
       context,
       anchor: rect,
       outgoing: m.outgoing,
       current: m.reactions[_store.me.userId],
-      canReact: connected && m.status != DeliveryStatus.failed,
-      canReply: m.status != DeliveryStatus.failed,
+      canReact: !public && connected && m.status != DeliveryStatus.failed,
+      canReply: !public && m.status != DeliveryStatus.failed,
       canCopy: !m.concealed,
-      pinned: m.status == DeliveryStatus.failed
+      pinned: public || m.status == DeliveryStatus.failed
           ? null
           : _isPinned(convId, m.msgId),
     );

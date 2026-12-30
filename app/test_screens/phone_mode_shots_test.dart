@@ -4,7 +4,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/theme/app_colors.dart';
 import 'package:lorachat/ui/screens/phone_mode_help_screen.dart';
@@ -27,7 +26,7 @@ void main() {
       await tester.pumpWidget(framed(buildApp(app.services)));
       await tester.pump();
       await app.connect(tester);
-      await app.services.service.sendText(ChatService.meshRoomId, 'hello');
+      app.joinCrew();
       await OfferApp.wait(tester, 1);
       await app.drop(tester);
       await shot(tester, 'bt_${name}_offer');
@@ -41,7 +40,7 @@ void main() {
       await shot(tester, 'bt_${name}_help');
       nav.pop();
       await settle(tester);
-      await open(const ThreadScreen(conversationId: ChatService.meshRoomId));
+      await open(const ThreadScreen(conversationId: OfferApp.crew));
       await shot(tester, 'bt_${name}_thread');
       tester.view.viewInsets = const FakeViewPadding(bottom: 260 * 3);
       await settle(tester);

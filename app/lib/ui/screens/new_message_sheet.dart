@@ -16,9 +16,10 @@ import '../widgets/mascot_view.dart';
 import '../widgets/person_avatar.dart';
 import '../widgets/verified_badge.dart';
 import 'join_room_sheet.dart';
+import 'scan_screen.dart';
 import 'thread_screen.dart';
 
-/// Pick #mesh or a nearby person, then open the thread.
+/// Make or join a group, or pick a nearby person and open the thread.
 Future<void> showNewMessageSheet(BuildContext context) =>
     showGlassSheet<void>(
       context: context,
@@ -68,22 +69,6 @@ class _NewMessageSheet extends StatelessWidget {
             ListTile(
               minTileHeight: 64,
               leading: Icon(
-                AppIcons.room,
-                size: AppSizes.icon,
-                color: AppColors.accent,
-              ),
-              title: Text('#mesh', style: text.titleMedium),
-              subtitle: Text(
-                'Everyone nearby',
-                style: text.bodyMedium?.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              onTap: () => _open(context, ChatService.meshRoomId),
-            ),
-            ListTile(
-              minTileHeight: 64,
-              leading: Icon(
                 AppIcons.lock,
                 size: AppSizes.icon,
                 color: AppColors.accent,
@@ -98,6 +83,26 @@ class _NewMessageSheet extends StatelessWidget {
               onTap: () {
                 Navigator.of(context).pop();
                 showJoinRoomSheet(context);
+              },
+            ),
+            ListTile(
+              minTileHeight: 64,
+              leading: Icon(
+                AppIcons.scan,
+                size: AppSizes.icon,
+                color: AppColors.accent,
+              ),
+              title: Text('Scan an invite', style: text.titleMedium),
+              subtitle: Text(
+                "The QR code on a friend's phone",
+                style: text.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              onTap: () {
+                final nav = Navigator.of(context);
+                nav.pop();
+                nav.push(slideRoute<void>(const ScanScreen()));
               },
             ),
             const Divider(),
