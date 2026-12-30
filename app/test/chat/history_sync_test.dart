@@ -220,8 +220,10 @@ void main() {
   test('from someone you blocked: hidden, and not passed on', () {
     fakeAsync((fake) {
       final [ada, kofi, mia] = people(fake);
-      say(fake, ada, 'hello?');
+      meet(fake, ada, 'Ada', 'Kofi'); // you can only block who you know
+      ada.radio.air.part('Ada', 'Kofi');
       kofi.store.setBlocked(ada.userId, true);
+      say(fake, ada, 'hello?');
       meet(fake, ada, 'Ada', 'Kofi');
       expect(chat(kofi), isEmpty);
       ada.radio.walkAway();
