@@ -35,8 +35,9 @@ class HistoryExchange {
   final List<KeptFrame> Function(String room) recent;
 
   /// To a linked phone, once nothing else is waiting. False if it didn't
-  /// get there.
-  final Future<bool> Function(int user, PhoneMessage m) send;
+  /// get there, or [skip] said at the last moment that it needn't.
+  final Future<bool> Function(int user, PhoneMessage m, {bool Function()? skip})
+  send;
 
   /// Opens a message for one of these groups. Gives it back if it is new here
   /// and may be passed on.
@@ -76,17 +77,28 @@ class HistoryExchange {
     if (v == null) return;
     switch (m) {
       case HistRooms():
-        if (v.theirs.length >= maxLists) return;
-        v.theirs.add(m);
+        // A new one comes after joining: they may have been away from a group
+        // and lost what they had, so all of it starts over.
+        if (v.lists >= maxLists || listEquals(v.theirs?.nonce, m.nonce)) return;
+        v.lists++;
         _inOrder(user, v, () async {
+          v.theirs = m;
+          v.round++;
+          v.asked.clear();
           await _match(user, v);
         });
       case HistHave():
         _inOrder(user, v, () async {
           final room = v.ours[m.room];
           // Not a code of ours, or answered already.
-          if (room == null || v.served.contains(room)) return;
-          v.haves[room] = m;
+          if (room == null || v.served[room] == v.round) return;
+          v.haves[room] = (
+            m,
+            // It is about the moment they sent it. A second for the rounding.
+            m.oldestS == 0
+                ? null
+                : now().subtract(Duration(seconds: m.oldestS + 1)),
+          );
           _serve(user, v, room);
         });
       case HistItem():
@@ -143,33 +155,32 @@ class HistoryExchange {
 
   /// Answers the groups we share that we haven't answered yet.
   Future<void> _match(int user, _Visit v) async {
+    final list = v.theirs;
+    if (list == null) return;
     for (final e in rooms().entries) {
       if (v.asked.contains(e.key)) continue;
-      for (final list in v.theirs) {
-        final code = await MeshCrypto.groupCode(
-          e.value,
-          sender: user,
-          receiver: userId,
-          nonce: list.nonce,
-        );
-        if (!list.codes.contains(code)) continue;
-        // Only a member can make that code.
-        final have = recent(e.key);
-        v.asked.add(e.key);
-        final full = have.length >= HistHave.maxIds;
-        unawaited(
-          send(
-            user,
-            HistHave(
-              room: code,
-              oldestS: full ? _age(have.first) : 0,
-              ids: [for (final k in have) k.code],
-            ),
+      final code = await MeshCrypto.groupCode(
+        e.value,
+        sender: user,
+        receiver: userId,
+        nonce: list.nonce,
+      );
+      if (!list.codes.contains(code)) continue;
+      // Only a member can make that code.
+      final have = recent(e.key);
+      v.asked.add(e.key);
+      final full = have.length >= HistHave.maxIds;
+      unawaited(
+        send(
+          user,
+          HistHave(
+            room: code,
+            oldestS: full ? _age(have.first) : 0,
+            ids: [for (final k in have) k.code],
           ),
-        );
-        _serve(user, v, e.key);
-        break;
-      }
+        ),
+      );
+      _serve(user, v, e.key);
     }
   }
 
@@ -178,7 +189,10 @@ class HistoryExchange {
   /// Sends what they miss, once we know they are a member and what they have.
   void _serve(int user, _Visit v, String room) {
     final have = v.haves[room];
-    if (have == null || !v.asked.contains(room) || !v.served.add(room)) return;
+    if (have == null || !v.asked.contains(room) || v.served[room] == v.round) {
+      return;
+    }
+    v.served[room] = v.round;
     unawaited(
       _sendAll(user, v, [
         for (final k in recent(room))
@@ -187,42 +201,52 @@ class HistoryExchange {
     );
   }
 
-  bool _lacks(HistHave have, KeptFrame k) =>
-      !have.ids.contains(k.code) &&
-      (have.oldestS == 0 || _age(k) <= have.oldestS);
+  bool _lacks((HistHave, DateTime?) have, KeptFrame k) =>
+      !have.$1.ids.contains(k.code) &&
+      !(have.$2?.isAfter(k.heardAt) ?? false);
 
   /// [k] is new here, from [from]'s phone. The others linked right now that
   /// had their turn already get it too (a live message is passed on by itself).
   void _passOn(KeptFrame k, int from) {
     for (final MapEntry(key: user, value: v) in _visits.entries) {
       final have = v.haves[k.room];
-      if (user == from || !v.served.contains(k.room) || have == null) continue;
+      if (user == from || !v.served.containsKey(k.room) || have == null) continue;
       if (!_lacks(have, k)) continue;
       v.news.add(k);
-      if (v.newsTimer?.isActive ?? false) continue;
-      final last = v.newsAt;
-      final gap = last == null
-          ? Duration.zero
-          : newsEvery - now().difference(last);
-      v.newsTimer = Timer(gap > newsAfter ? gap : newsAfter, () {
-        v.newsAt = now();
-        final news = v.news.toList();
-        v.news.clear();
-        unawaited(_sendAll(user, v, news));
-      });
+      _newsSoon(user, v);
     }
+  }
+
+  void _newsSoon(int user, _Visit v) {
+    if (v.newsTimer?.isActive ?? false) return;
+    final last = v.newsAt;
+    final gap = last == null
+        ? Duration.zero
+        : newsEvery - now().difference(last);
+    v.newsTimer = Timer(gap > newsAfter ? gap : newsAfter, () {
+      v.newsAt = now();
+      final news = v.news.toList();
+      v.news.clear();
+      unawaited(_sendAll(user, v, news));
+    });
   }
 
   Future<void> _sendAll(int user, _Visit v, List<KeptFrame> missing) async {
     for (final k in missing) {
-      if (!_open(user, v) || k.isOld(now())) continue;
-      // Deleted meanwhile, or the group was left.
-      final still = recent(k.room).any((x) => x.msgId == k.msgId && x.canPassOn);
-      if (!still) continue;
-      await send(
+      // Too old, deleted meanwhile, or the group was left.
+      bool over() =>
+          !_open(user, v) ||
+          k.isOld(now()) ||
+          !recent(k.room).any((x) => x.msgId == k.msgId && x.canPassOn);
+      if (over()) continue;
+      final sent = await send(
         user,
         HistItem(fromBoard: k.fromBoard, ageS: _age(k), frame: k.frame),
+        skip: over,
       );
+      if (sent || over()) continue;
+      v.news.add(k); // later again, if they are still linked
+      _newsSoon(user, v);
     }
   }
 
@@ -248,13 +272,18 @@ class _Visit {
   /// Our codes on this link -> room.
   final Map<int, String> ours = {};
 
-  /// Their HIST_ROOMS: a second one comes after joining.
-  final List<HistRooms> theirs = [];
+  /// Their newest HIST_ROOMS, and how many came.
+  HistRooms? theirs;
+  int lists = 0, round = 0;
 
   /// Rooms we share, that our list went out for.
   final Set<String> asked = {};
-  final Map<String, HistHave> haves = {};
-  final Set<String> served = {};
+
+  /// What they have, and from when on it counts (null: all of it).
+  final Map<String, (HistHave, DateTime?)> haves = {};
+
+  /// Room -> the round it was answered in.
+  final Map<String, int> served = {};
   int items = 0;
   DateTime? itemsSince;
 

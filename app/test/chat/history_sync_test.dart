@@ -187,6 +187,31 @@ void main() {
     });
   });
 
+  test('a phone that restarted gets it again, also if we saw no goodbye', () {
+    fakeAsync((fake) {
+      for (final (mine, theirs) in [(0, 1), (1, 0)]) {
+        final all = people(fake);
+        final (us, them) = (all[mine], all[theirs]);
+        final air = us.radio.air;
+        air.meet('Ada', 'Kofi');
+        fake.elapse(const Duration(minutes: 1));
+        say(fake, us, 'gate C');
+        expect(chat(them), hasLength(1));
+        // The app is closed: our side of the link doesn't notice.
+        air.links.clear();
+        them
+          ..chat.dispose()
+          ..phones.dispose();
+        air.phones.remove(them.radio);
+        final again = App(fake, air, them.radio.name, ids[theirs], world);
+        again.link.setUsePhones(true);
+        joinGroup(fake, again.chat);
+        fake.elapse(const Duration(seconds: 40));
+        expect(chat(again).map((m) => m.text), contains('gate C'));
+      }
+    });
+  });
+
   test('C9: a live message waits for at most one from a sync', () {
     fakeAsync((fake) {
       final [ada, kofi, _] = people(fake, chunk: 20);
@@ -201,9 +226,10 @@ void main() {
         if (m != null) got.add(m);
       });
       ada.radio.air.meet('Ada', 'Kofi');
-      while (got.whereType<HistItem>().length < 5) {
+      for (var i = 0; i < 1200 && got.whereType<HistItem>().length < 5; i++) {
         fake.elapse(const Duration(milliseconds: 50));
       }
+      expect(got.whereType<HistItem>().length, greaterThanOrEqualTo(5));
       final before = got.length;
       ada.chat.sendText(ada.dm(kofi), 'where are you?');
       fake.elapse(const Duration(seconds: 1));

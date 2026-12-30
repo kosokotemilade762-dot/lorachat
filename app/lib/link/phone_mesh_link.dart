@@ -431,6 +431,8 @@ class PhoneMeshLink extends NodeLink {
           ? other
           : p;
       if (extra.outgoing) unawaited(_close(extra));
+      // They may have restarted, and know nothing of what we did before.
+      _sideOpened(user);
       return;
     }
     if (state == LinkState.connected) {
@@ -734,11 +736,19 @@ class PhoneMeshLink extends NodeLink {
 
   /// For what can wait (missed messages, and photos [last]): goes out once
   /// nothing else is waiting for this link. False if it didn't get there.
-  Future<bool> sendWhenIdle(int user, PhoneMessage m, {bool last = false}) async {
+  /// The newest link counts: an older one to the same person is about to close.
+  Future<bool> sendWhenIdle(
+    int user,
+    PhoneMessage m, {
+    bool last = false,
+    bool Function()? skip,
+  }) async {
     while (true) {
-      final p = _phones.values.where((p) => p.userId == user).firstOrNull;
+      final p = _phones.values.where((p) => p.userId == user).lastOrNull;
       if (p == null) return false;
-      if (p.writing == 0 && !(last && p.patient > 0)) return _write(p, m);
+      if (p.writing == 0 && !(last && p.patient > 0)) {
+        return _write(p, m, skip: skip);
+      }
       if (!last) p.patient++;
       await p.tail;
       if (!last) p.patient--;
