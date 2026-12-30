@@ -24,6 +24,7 @@ void main() {
     expect(all, contains('heard by N'));
     expect(all, contains('Scan invite'));
     expect(all, contains('transmit power'));
+    expect(all, contains('Mark places for a group'));
     expect(find.text('The basics'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Urgent messages'), 300);
     expect(find.text('Urgent messages'), findsOneWidget);

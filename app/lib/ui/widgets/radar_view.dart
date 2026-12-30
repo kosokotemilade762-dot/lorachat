@@ -8,7 +8,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_sizes.dart';
 import 'location_marks.dart';
 
-/// Map without map tiles: you in the middle, people placed by distance and
+/// Map without map tiles: you in the middle, people and places by distance and
 /// direction (north up). Works anywhere, no downloads (DECISIONS #56).
 class RadarView extends StatelessWidget {
   const RadarView({
@@ -17,12 +17,20 @@ class RadarView extends StatelessWidget {
     required this.people,
     required this.now,
     required this.onTapPerson,
+    this.places = const [],
+    this.onTapPlace,
   });
 
   final GeoPoint me;
   final List<PersonLocation> people;
   final DateTime now;
   final void Function(PersonLocation p) onTapPerson;
+  final List<GroupPlace> places;
+  final void Function(GroupPlace p)? onTapPlace;
+
+  /// Farther places (the car park) don't change the scale: they go to the
+  /// edge, with their distance.
+  static const _placesNear = 1000.0;
 
   static const _steps = <double>[
     50,
@@ -42,16 +50,34 @@ class RadarView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final placed = [
+    (Widget, double, double) at(GeoPoint point, Widget marker) =>
+        (marker, Geo.distanceM(me, point), Geo.bearingDeg(me, point));
+    final placedPeople = [
       for (final p in people)
-        if (p.location.point != null)
-          (
-            p,
-            Geo.distanceM(me, p.location.point!),
-            Geo.bearingDeg(me, p.location.point!),
+        if (p.location.point case final point?)
+          at(
+            point,
+            PersonMarker(
+              name: p.name,
+              location: p.location,
+              now: now,
+              onTap: () => onTapPerson(p),
+            ),
           ),
     ];
-    final farthest = placed.fold<double>(0, (m, e) => math.max(m, e.$2));
+    final placedPlaces = [
+      for (final p in places.reversed)
+        at(
+          p.place.point,
+          PlaceMarker(place: p.place, onTap: () => onTapPlace?.call(p)),
+        ),
+    ];
+    final placed = [...placedPlaces, ...placedPeople]; // people on top
+    final farthest = [
+      0.0,
+      ...placedPeople.map((e) => e.$2),
+      ...placedPlaces.map((e) => e.$2).where((d) => d <= _placesNear),
+    ].reduce(math.max);
     final range = rangeFor(farthest);
     final label = Theme.of(context).textTheme.labelMedium
         ?.copyWith(color: AppColors.textSecondary);
@@ -105,7 +131,7 @@ class RadarView extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                   ),
-              for (final (p, d, b) in placed)
+              for (final (marker, d, b) in placed)
                 Positioned(
                   left:
                       c.dx +
@@ -115,12 +141,7 @@ class RadarView extends StatelessWidget {
                       c.dy -
                       math.cos(b * math.pi / 180) * r * math.min(1, d / range) -
                       AppSizes.minTapTarget / 2,
-                  child: PersonMarker(
-                    name: p.name,
-                    location: p.location,
-                    now: now,
-                    onTap: () => onTapPerson(p),
-                  ),
+                  child: marker,
                 ),
             ],
           );

@@ -43,6 +43,10 @@ DECISIONS #115-#117. Board names need firmware 0.7.0.
 then `docs/PHASE_HYBRID.md`. Design: `docs/design/hybrid-mesh.md`, DECISIONS #118 and #119. Everyone must update
 the app; no new firmware.
 
+**Places** (marks on the map for a group, meet-ups): built 2026-12-30 on the branches `places-1-format` to
+`places-6-find`, not merged. Next is the owner's review and phone test, `docs/PHASE_PLACES.md`. Design:
+`docs/design/places.md`, DECISIONS #122. Everyone in a group must update the app; no new firmware.
+
 ## History
 
 **Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware

@@ -9,6 +9,7 @@ import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
+import 'package:lorachat/ui/widgets/radar_view.dart';
 
 import '../chat/inbox_tools_test.dart' show peer;
 import '../chat/location_test.dart' show FakePositions, fixAt, here;
@@ -150,6 +151,48 @@ void main() {
     await tester.pump();
     expect(find.textContaining('Removed by Ada'), findsOneWidget);
     expect(find.text('Put back'), findsOneWidget);
+    await stopApp(tester, s);
+  });
+
+  testWidgets('on the radar; Find leads there, also if it goes meanwhile', (
+    tester,
+  ) async {
+    final s = await openMap(tester, radar: true);
+    s.store.applyPlace(
+      _crew,
+      PlaceBody(
+        id: 1,
+        by: 2,
+        at: _now(),
+        latE7: here.latE7 + 9000, // about 100 m north
+        lonE7: here.lonE7,
+        type: PlaceType.firstAid.code,
+        here: true,
+        name: 'Red tent',
+      ),
+    );
+    await tester.pump();
+    final marker = find.bySemanticsLabel('Place: Red tent');
+    final middle = tester.getCenter(find.byType(RadarView));
+    expect(tester.getCenter(marker).dy, lessThan(middle.dy));
+    expect(tester.getCenter(marker).dx, closeTo(middle.dx, 1));
+    await tester.tap(marker);
+    await settle(tester);
+    expect(find.text('First aid · #crew · 100 m N'), findsOneWidget);
+    await tester.tap(find.text('Find'));
+    await settle(tester);
+    expect(find.text('Find Red tent'), findsOneWidget);
+    expect(find.text('100 m'), findsOneWidget);
+    expect(find.text('First aid · #crew'), findsOneWidget);
+    expect(find.textContaining('Updated'), findsNothing);
+
+    s.store.applyPlace(
+      _crew,
+      s.store.place(_crew, 1)!.place.changed(here: false, by: 2, now: _now()),
+    );
+    await tester.pump();
+    expect(find.textContaining('Removed by Ada'), findsOneWidget);
+    expect(find.text('100 m'), findsOneWidget);
     await stopApp(tester, s);
   });
 

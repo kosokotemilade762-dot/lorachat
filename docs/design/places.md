@@ -109,7 +109,7 @@ No firmware change, no new dependency, no new database table.
 - [x] **S3: the map.** Marking, details, the list.
 - [x] **S4: catching up.** A5, A6.
 - [x] **S5: meet-ups.** A7.
-- [ ] **S6: Find, radar, help and docs.** A8.
+- [x] **S6: Find, radar, help and docs.** A8.
 
 **Not in this design:** places in private chats, moving or renaming a place (remove it and mark it again),
 drawing lines or areas.
