@@ -267,7 +267,9 @@ class MessageNotifier with WidgetsBindingObserver {
       for (final p in store.places) {
         final at = p.place.meetTime?.subtract(remindBefore);
         if (at == null || !at.isAfter(now)) continue;
-        if (isMuted(p.conversationId)) continue;
+        // Muted until 19:00 is no reason to miss one at 20:50.
+        final c = store.conversation(p.conversationId);
+        if (c == null || c.isMuted(at)) continue;
         final id = reminderId(p.conversationId, p.place.id);
         want[id] = (
           at,

@@ -11,7 +11,6 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
-import '../format.dart';
 import '../widgets/composer.dart' show Utf8LengthLimitingFormatter;
 import '../widgets/glass.dart';
 
@@ -59,7 +58,7 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
   PlaceType? _type;
 
   /// Meet-ups: when, or null for "now".
-  TimeOfDay? _time;
+  DateTime? _when;
   String? _error;
   bool _sending = false;
 
@@ -100,21 +99,26 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
     final t = await showTimePicker(
       context: context,
       initialTime:
-          _time ??
-          TimeOfDay.fromDateTime(DateTime(
-            now.year,
-            now.month,
-            now.day,
-            now.hour + 1,
-          )),
+          TimeOfDay.fromDateTime(
+            _when ?? DateTime(now.year, now.month, now.day, now.hour + 1),
+          ),
       helpText: 'Meet at',
       // The other modes have a Material icon.
       initialEntryMode: TimePickerEntryMode.dialOnly,
     );
-    if (t != null && mounted) setState(() => _time = t);
+    if (t == null || !mounted) return;
+    setState(() {
+      _when = _next(t);
+      _error = null;
+    });
   }
 
   Future<void> _mark() async {
+    final when = _type == PlaceType.meetUp ? _when : null;
+    if (when != null && !when.isAfter(context.read<NodeLink>().now())) {
+      setState(() => _error = 'That time has passed. Pick another one.');
+      return;
+    }
     setState(() => _sending = true);
     AppHaptics.send();
     final r = await context.read<ChatService>().markPlace(
@@ -122,7 +126,7 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
       widget.point,
       _type!,
       name: _name.text,
-      meetAt: _time == null ? null : _next(_time!),
+      meetAt: when,
     );
     if (!mounted) return;
     if (r.error == null) {
@@ -208,22 +212,23 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(AppIcons.timer, size: AppSizes.icon),
                   title: Text(
-                    _time == null
+                    _when == null
                         ? 'Meet now'
-                        : 'Meet at ${formatTime(_next(_time!))}',
+                        : 'Meet at '
+                              '${dayAndClock(_when!, context.read<NodeLink>().now())}',
                   ),
                   subtitle: Text(
-                    _time == null
+                    _when == null
                         ? 'Tap to pick a time. The group gets a notification.'
                         : 'The group gets a notification, and a reminder 10 '
                               'minutes before.',
                   ),
                   onTap: _pickTime,
-                  trailing: _time == null
+                  trailing: _when == null
                       ? null
                       : IconButton(
                           tooltip: 'No time',
-                          onPressed: () => setState(() => _time = null),
+                          onPressed: () => setState(() => _when = null),
                           icon: Icon(AppIcons.close, size: AppSizes.icon),
                         ),
                 ),
