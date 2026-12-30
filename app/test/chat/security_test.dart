@@ -671,6 +671,16 @@ void main() {
       h.service.replacedByTyped('Crew', 'other').then((c) => typed = c);
       fake.flushMicrotasks();
       expect(typed?.id, crew);
+
+      // An invite can call a group with a key of its own open.
+      h.service.joinInvite(
+        RoomInvite(name: '#open', key: Uint8List(32), protectedRoom: false),
+      );
+      fake.flushMicrotasks();
+      typed = null;
+      h.service.replacedByTyped('open', '').then((c) => typed = c);
+      fake.flushMicrotasks();
+      expect(typed?.id, 'room:#open');
     });
   });
 

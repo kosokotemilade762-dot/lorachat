@@ -1,5 +1,6 @@
 // What a phone keeps of the last 6 hours, for members who missed it
 // (docs/design/missed-messages.md part C, DECISIONS #129).
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -150,6 +151,41 @@ void main() {
     });
   });
 
+  test('deleted while it was being sent, or sent again: not passed on', () {
+    fakeAsync((fake) {
+      final (ada, kofi) = pair(fake, boards: true);
+      ada.board.slowWrites = Completer();
+      ada.chat.sendText(testGroup, 'oops');
+      fake.elapse(const Duration(seconds: 1));
+      ada.chat.deleteForMe(
+        testGroup,
+        ada.store.conversation(testGroup)!.messages,
+      );
+      ada.board.slowWrites!.complete();
+      ada.board.slowWrites = null;
+      wait(fake);
+      expect(kept(ada).where((k) => k.canPassOn), isEmpty);
+
+      ada.chat.sendText(testGroup, 'again');
+      wait(fake);
+      final m = ada.store.conversation(testGroup)!.messages.single;
+      ada.store.removeMessage(testGroup, m.msgId); // as retry() does
+      expect(kept(ada).where((k) => k.canPassOn), isEmpty);
+      kofi.chat.dispose();
+    });
+  });
+
+  test('blocked later: what they said is not passed on either', () {
+    fakeAsync((fake) {
+      final (ada, kofi) = pair(fake);
+      ada.chat.sendText(testGroup, 'hello?');
+      wait(fake);
+      expect(kept(kofi).single.canPassOn, isTrue);
+      kofi.store.setBlocked(ada.userId, true);
+      expect(kept(kofi).single.canPassOn, isFalse);
+    });
+  });
+
   test('from someone you blocked: remembered, but not passed on', () {
     fakeAsync((fake) {
       final (ada, kofi) = pair(fake);
@@ -170,6 +206,12 @@ void main() {
       expect(kept(kofi), hasLength(1));
       fake.elapse(const Duration(minutes: 11));
       expect(kept(kofi), isEmpty);
+      // Off the phone too, also when nothing new comes.
+      fake.elapse(const Duration(minutes: 30));
+      StoredData? quiet;
+      kofi.store.repo.load().then((d) => quiet = d);
+      fake.flushMicrotasks();
+      expect(quiet!.recent, isEmpty);
       ada.chat.sendText(testGroup, 'second');
       wait(fake);
       expect(kept(kofi), hasLength(1));
@@ -204,6 +246,7 @@ void main() {
     }
     store.keepRecent(frame(69).withoutFrame(), now); // a later copy
     await store.flush();
+    expect((await repo.load()).recent, hasLength(60));
     final again = ChatStore(me: you, repo: repo)..hydrate(await repo.load());
     for (final s in [store, again]) {
       final all = s.recentOf(testGroup, now);

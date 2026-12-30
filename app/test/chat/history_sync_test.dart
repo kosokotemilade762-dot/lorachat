@@ -138,6 +138,31 @@ void main() {
     });
   });
 
+  test('read before the notification: none', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = people(fake);
+      final sink = FakeSink();
+      final n = MessageNotifier(
+        store: kofi.store,
+        service: kofi.chat,
+        sink: sink,
+        now: kofi.link.now,
+      )..start();
+      fake.flushMicrotasks();
+      n.didChangeAppLifecycleState(AppLifecycleState.paused);
+      say(fake, ada, 'first');
+      ada.radio.air.meet('Ada', 'Kofi');
+      for (var i = 0; i < 600 && chat(kofi).isEmpty; i++) {
+        fake.elapse(const Duration(milliseconds: 100));
+      }
+      kofi.store.markRead(testGroup);
+      fake.elapse(const Duration(minutes: 1));
+      expect(chat(kofi), hasLength(1));
+      expect(sink.shown, isEmpty);
+      n.dispose();
+    });
+  });
+
   test('C2: both missed something: both have all of it', () {
     fakeAsync((fake) {
       final [ada, kofi, _] = people(fake);

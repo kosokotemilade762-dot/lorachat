@@ -197,6 +197,12 @@ void main() {
     ]) {
       old.addMessage(_public, m);
     }
+    old.conversation(_public)!.pins[5] = MessagePin(
+      msgId: 5,
+      at: 1,
+      on: true,
+      by: 9,
+    );
     old.addMessage('room:#crew', message(6));
     await old.flush();
 
@@ -204,8 +210,21 @@ void main() {
     List<int> ids(String chat) =>
         updated.conversation(chat)!.messages.map((m) => m.msgId).toList();
     expect(ids(_public), [4, 5]);
-    expect(updated.conversation(_public)!.unread, lessThanOrEqualTo(1));
+    expect(updated.conversation(_public)!.unread, 1);
+    expect(updated.conversation(_public)!.pins, isEmpty);
     expect(ids('room:#crew'), [6]);
+
+    // An SOS that was read doesn't count for a text that wasn't.
+    final repo2 = MemoryChatRepository();
+    final before = ChatStore(me: you, repo: repo2)
+      ..ensureRoom(_public, MeshCrypto.meshRoomName, 1)
+      ..addMessage(_public, message(5, kind: LocationKind.sos))
+      ..markRead(_public)
+      ..addMessage(_public, message(7));
+    expect(before.conversation(_public)!.unread, 1);
+    await before.flush();
+    final after = ChatStore(me: you, repo: repo2)..hydrate(await repo2.load());
+    expect(after.conversation(_public)!.unread, 0);
 
     // Gone from the phone too, not just from the screen.
     await updated.flush();

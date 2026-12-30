@@ -1,5 +1,6 @@
 // "Get the last 5" over LoRa (docs/design/missed-messages.md part D,
 // PROTOCOL.md §3.6.6).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -127,6 +128,73 @@ void main() {
       expect([m.senderUserId, m.missedFrom, m.copied], [ada.userId, 'Ada', true]);
       expect(state(kofi), isNull);
       expect(ask(fake, kofi), contains('again in'));
+    });
+  });
+
+  test('asking again brings the ones before, not the same five', () {
+    fakeAsync((fake) {
+      final ([ada, kofi], lora) = people(fake, 2);
+      away(fake, lora, kofi, () {
+        for (var i = 0; i < 7; i++) {
+          say(fake, ada, 'message $i');
+        }
+      });
+      final counts = <int>[];
+      final sub = kofi.store.events.listen((e) {
+        if (e.kind == ChatEventKind.missed) counts.add(e.count);
+      });
+      ask(fake, kofi);
+      fake.elapse(const Duration(minutes: 1));
+      expect(chat(kofi), hasLength(5));
+      expect(counts, [5], reason: 'one notification');
+      fake.elapse(const Duration(minutes: 10));
+      ask(fake, kofi);
+      fake.elapse(const Duration(minutes: 1));
+      expect(chat(kofi).map((m) => m.text), [
+        for (var i = 0; i < 7; i++) 'message $i',
+      ]);
+      sub.cancel();
+    });
+  });
+
+  test('the board could not send the question: it can be asked again', () {
+    fakeAsync((fake) {
+      final ([_, kofi], _) = people(fake, 2);
+      kofi.board.queueFull = true;
+      ask(fake, kofi);
+      fake.elapse(const Duration(minutes: 1));
+      expect(state(kofi), CatchUp.mayMiss);
+      kofi.board.queueFull = false;
+      expect(ask(fake, kofi), isNull);
+      fake.elapse(const Duration(minutes: 1));
+    });
+  });
+
+  test('a late answer takes back "Nobody had more"', () {
+    fakeAsync((fake) {
+      final ([ada, kofi], lora) = people(fake, 2);
+      away(fake, lora, kofi, () => say(fake, ada, 'one'));
+      // Ada's board is stuck for a while, with a message of hers first.
+      ada.board.slowWrites = Completer();
+      ada.chat.sendText(testGroup, 'mine first');
+      ask(fake, kofi);
+      fake.elapse(const Duration(seconds: 40));
+      expect(state(kofi), CatchUp.nothing);
+      ada.board.slowWrites!.complete();
+      ada.board.slowWrites = null;
+      fake.elapse(const Duration(minutes: 1));
+      expect(chat(kofi).map((m) => m.text), containsAll(['one', 'mine first']));
+      expect(state(kofi), isNull);
+    });
+  });
+
+  test('not offered in a chat with disappearing messages', () {
+    fakeAsync((fake) {
+      final ([ada, kofi], lora) = people(fake, 2);
+      kofi.store.conversation(testGroup)!.timer = DisappearTimer.hour;
+      away(fake, lora, kofi, () {});
+      say(fake, ada, 'hi');
+      expect(state(kofi), isNull);
     });
   });
 
