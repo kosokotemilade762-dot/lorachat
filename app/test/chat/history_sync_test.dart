@@ -1,6 +1,7 @@
 // Two phones of a group give each other what the other one missed
 // (docs/design/missed-messages.md part C, PROTOCOL.md §7.8).
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
@@ -300,6 +301,10 @@ void main() {
       });
       for (var i = 0; i < 2; i++) {
         meet(fake, ada, 'Ada', 'Mia');
+        expect(got.whereType<HistRooms>().last.codes, isEmpty);
+        // What she says first is enough to get the codes.
+        mia.phones.sendWhenIdle(ada.userId, HistRooms(Uint8List(8), const []));
+        fake.elapse(const Duration(seconds: 2));
         // She pretends to share it, with the code she just got.
         final said = got.whereType<HistRooms>().last;
         mia.phones.sendWhenIdle(
@@ -313,9 +318,12 @@ void main() {
       }
       expect(got.whereType<HistHave>(), isEmpty);
       expect(got.whereType<HistItem>(), isEmpty);
-      final said = got.whereType<HistRooms>().toList();
-      expect(said, hasLength(2));
-      expect(said[0].codes, isNot(said[1].codes));
+      final said = got
+          .whereType<HistRooms>()
+          .where((m) => m.codes.isNotEmpty)
+          .toList();
+      expect({for (final m in said) m.codes.single}, hasLength(said.length));
+      expect(said.length, greaterThanOrEqualTo(2));
     });
   });
 

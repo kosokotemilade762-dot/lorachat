@@ -77,14 +77,19 @@ class HistoryExchange {
     if (v == null) return;
     switch (m) {
       case HistRooms():
-        // A new one comes after joining: they may have been away from a group
-        // and lost what they had, so all of it starts over.
-        if (v.lists >= maxLists || listEquals(v.theirs?.nonce, m.nonce)) return;
-        v.lists++;
+        if (++v.lists > 2 * maxLists) return;
         _inOrder(user, v, () async {
+          if (!listEquals(v.theirs?.nonce, m.nonce)) {
+            // The first one, or they joined a group: they may have been away
+            // from it and lost what they had, so all of it starts over.
+            if (v.round >= maxLists) return;
+            v.round++;
+            v.asked.clear();
+            v.theirs = m;
+            // Now we can make codes for them.
+            if (v.mine != null) await _sayRooms(user, v);
+          }
           v.theirs = m;
-          v.round++;
-          v.asked.clear();
           await _match(user, v);
         });
       case HistHave():
@@ -117,8 +122,9 @@ class HistoryExchange {
         v.asked.remove(room);
         v.haves.remove(room);
         v.served.remove(room);
+        // They answer with codes for the new nonce.
+        v.mine = null;
         await _sayRooms(user, v);
-        await _match(user, v);
       });
     }
   }
@@ -136,34 +142,41 @@ class HistoryExchange {
         .catchError((Object e) => debugPrint('HistoryExchange: $e'));
   }
 
+  /// Our nonce for this link, and our groups in code once we have theirs.
   Future<void> _sayRooms(int user, _Visit v) async {
-    final mine = nonce(HistRooms.codeNonceLength);
+    final groups = rooms();
+    if (groups.isEmpty) return;
+    final mine = v.mine ??= nonce(HistRooms.codeNonceLength);
+    final theirs = v.theirs?.nonce;
     final codes = <int>[];
-    for (final e in rooms().entries.take(HistRooms.maxCodes)) {
-      final code = await MeshCrypto.groupCode(
-        e.value,
-        sender: userId,
-        receiver: user,
-        nonce: mine,
-      );
-      v.ours[code] = e.key;
-      codes.add(code);
+    if (theirs != null) {
+      for (final e in groups.entries.take(HistRooms.maxCodes)) {
+        final code = await MeshCrypto.groupCode(
+          e.value,
+          sender: userId,
+          receiver: user,
+          senderNonce: mine,
+          receiverNonce: theirs,
+        );
+        v.ours[code] = e.key;
+        codes.add(code);
+      }
     }
-    if (codes.isEmpty) return;
     unawaited(send(user, HistRooms(mine, codes)));
   }
 
   /// Answers the groups we share that we haven't answered yet.
   Future<void> _match(int user, _Visit v) async {
-    final list = v.theirs;
-    if (list == null) return;
+    final (list, mine) = (v.theirs, v.mine);
+    if (list == null || mine == null) return;
     for (final e in rooms().entries) {
       if (v.asked.contains(e.key)) continue;
       final code = await MeshCrypto.groupCode(
         e.value,
         sender: user,
         receiver: userId,
-        nonce: list.nonce,
+        senderNonce: list.nonce,
+        receiverNonce: mine,
       );
       if (!list.codes.contains(code)) continue;
       // Only a member can make that code.
@@ -272,7 +285,10 @@ class _Visit {
   /// Our codes on this link -> room.
   final Map<int, String> ours = {};
 
-  /// Their newest HIST_ROOMS, and how many came.
+  /// Our nonce, once we said it.
+  Uint8List? mine;
+
+  /// Their newest HIST_ROOMS, how many came, and how many nonces.
   HistRooms? theirs;
   int lists = 0, round = 0;
 

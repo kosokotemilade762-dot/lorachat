@@ -1048,8 +1048,10 @@ encryption (ChaCha20-Poly1305, counter nonce, 4-byte AD) and the `IMG_REQ` MAC
 ### 5.15 Group codes and photo keys (DECISIONS #127, #128)
 
 - **Group code** (§7.8) = the first 4 bytes of **HMAC-SHA256**(`room_key`, `"hist"` ‖ sender's `user_id` ‖ receiver's
-  `user_id` ‖ `nonce`), the ids as 4 bytes, big-endian. Only a member can make or recognize it, and it is new on every
-  link, so a stranger can't tell which groups somebody is in, or that two phones share one.
+  `user_id` ‖ sender's `nonce` ‖ receiver's `nonce`), the ids as 4 bytes, big-endian. Only a member can make or recognize it. Both
+  nonces are new on every link, so a stranger can't tell which groups somebody is in, or that two phones share one, and a
+  recorded code proves nothing later (DECISIONS #134). `HELLO` proves nothing (§7.3), so somebody who stands between two members
+  **at that moment** and passes everything on can still see that they share a group. They can't read any message.
 - `photo_key` = HKDF-SHA256(IKM = `dm_key`, salt = `key_salt` from the `PHOTO_INFO`, info = `"lorachat-photo-v1"`, 32 bytes).
 - A photo piece is sealed with ChaCha20-Poly1305: key `photo_key`, nonce = 10 zero bytes ‖ `index` (2), AD = `0x08` ‖
   `offer_msg_id` (4) ‖ `index` (2). Each photo has a fresh `key_salt`, so the nonces never repeat under one key.
@@ -1352,8 +1354,10 @@ sealed frames as they were first heard, so sender, `msg_id` and encryption stay 
 
 A body of another length, or a number out of range, makes the message invalid.
 
-- 1–3 s after both `HELLO`s, each phone sends `HIST_ROOMS` with a new `nonce`; again after joining a group on that link.
-- A code that this phone would make for the other one (their id as the sender, ours as the receiver, their `nonce`) proves
+- 1–3 s after both `HELLO`s, each phone that is in a private group sends `HIST_ROOMS` with a new `nonce`: with its codes if it has the other
+  one's `nonce` already, else with none. Whoever gets a `HIST_ROOMS` with a `nonce` it doesn't know answers with its own: the `nonce` it sent
+  before, and now the codes. After joining a group on that link a phone sends one with a new `nonce`.
+- A code that this phone would make for the other one (their id and `nonce` as the sender's, ours as the receiver's) proves
   that they are a member. It answers with one `HIST_HAVE` for that group: the codes of what it has of the last 6 hours, also
   of messages its user deleted or doesn't want.
 - Whoever gets a `HIST_HAVE` **from a proven member** sends each message it has that isn't in the list, oldest first, once per
@@ -1364,7 +1368,7 @@ A body of another length, or a number out of range, makes the message invalid.
 - An item counts only after our own `HIST_HAVE` went out, at most 60 times the number of shared groups per link and hour, and only if a shared group's key opens
   it, it is a text, reply, urgent text, poll, vote or poll result without a timer, and its `sent_at` is within 6 hours, or at most
   5 min ahead. It gets no `ROOM_ACK`.
-- At most 8 `HIST_ROOMS` per link are read, one with the same `nonce` once. A new one means they joined a group: each shared group gets
+- At most 8 different `nonce`s per link are read, and 16 `HIST_ROOMS`. A second `nonce` means they joined a group: each shared group gets
   a new `HIST_HAVE`, and one `HIST_HAVE` per group is answered after each.
 - `oldest_s` counts from when the list came in. What couldn't be sent is tried again with the next news.
 
