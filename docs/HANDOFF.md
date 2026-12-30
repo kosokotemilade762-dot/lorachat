@@ -11,8 +11,8 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S1b: only an SOS goes to everyone | `missed-4-only-sos` | #42, on #41 | app tests green |
 | S1c: Public SOS label, settings, passwords | `missed-5-sos-label` | #43, on #42 | app tests green |
 | S1c: sheets without a public variant | `missed-6-no-public-variants` | #44, on #43 | app tests green |
-| S3a: formats for missed messages | `missed-7-history-formats` | on #44 | see the pull request |
-| S3b: formats for photos | `missed-8-photo-formats` | on S3a | see the pull request |
+| S3a: formats for missed messages | `missed-7-history-formats` | #45, on #44 | app tests green |
+| S3b: formats for photos | `missed-8-photo-formats` | #46, on #45 | app tests green |
 | S4: keep the last 6 hours | not started | goes on top of S3b | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
