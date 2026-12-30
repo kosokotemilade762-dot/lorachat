@@ -1358,7 +1358,7 @@ abstract class _ChatServiceCore {
   Future<bool> _sendPlace(String conversationId, PlaceBody p);
   void _askLater(String room);
   void _onPlacesReq(Conversation conv, PlacesReqBody req);
-  void _placeHeard(Conversation conv, PlaceBody p);
+  void _placeHeard(Conversation conv, PlaceBody p, int sender);
   void _placeUnsent(String room, int id);
   void _placesLinkUp();
   void _placesJoined(String room);
