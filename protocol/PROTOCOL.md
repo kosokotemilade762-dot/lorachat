@@ -422,8 +422,8 @@ always who sent this copy:
 least 1 s after the one it replaces. A receiver ignores one dated more than 5 min ahead of its clock. A
 removal keeps the other fields, so anyone can put the place back (a new version with `state` 1).
 
-**Limits:** a phone keeps the newest 30 places of a room and the newest 15 removals, by the same order, and
-the app doesn't add a 31st place.
+**Limits:** a phone keeps the newest 30 places of a room and the newest 15 removals (by `at`, then `by`,
+then `place_id`), and the app doesn't add a 31st place.
 
 A new version is sent like a pin: twice, 20 s apart. A copy for somebody who missed it is sent once.
 
