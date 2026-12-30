@@ -93,6 +93,8 @@ abstract final class PhosphorLight {
   static const paintBrush = IconData(0xe6f0, fontFamily: _family);
   static const smiley = IconData(0xe436, fontFamily: _family);
   static const dotsSixVertical = IconData(0xeae2, fontFamily: _family);
+  static const mapPinPlus = IconData(0xe314, fontFamily: _family);
+  static const listBullets = IconData(0xe2f2, fontFamily: _family);
 }
 
 abstract final class PhosphorFill {
@@ -159,4 +161,10 @@ abstract final class PhosphorFill {
   static const checkCircle = IconData(0xe184, fontFamily: _family);
   static const firstAid = IconData(0xe56e, fontFamily: _family);
   static const question = IconData(0xe3e8, fontFamily: _family);
+  static const toilet = IconData(0xe79a, fontFamily: _family);
+  static const drop = IconData(0xe210, fontFamily: _family);
+  static const forkKnife = IconData(0xe262, fontFamily: _family);
+  static const car = IconData(0xe112, fontFamily: _family);
+  static const flag = IconData(0xe244, fontFamily: _family);
+  static const doorOpen = IconData(0xe7e6, fontFamily: _family);
 }
