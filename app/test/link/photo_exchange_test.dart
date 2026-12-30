@@ -40,6 +40,7 @@ class _Pair {
       onBlock: (_, _, block, data) async {
         saved.add(block);
         blocks[block] = data;
+        if (!wanted) done = true;
         return wanted;
       },
       onDone: (_, _, t) async {
@@ -147,12 +148,10 @@ void main() {
 
   both('not wanted any more: it says so and stops', (p, fake) {
     p.wanted = false;
-    p.done = false;
     p.link();
     while (p.saved.isEmpty) {
       fake.elapse(const Duration(milliseconds: 20));
     }
-    p.done = true; // nothing else to fetch
     fake.elapse(const Duration(seconds: 5));
     expect(p.taken, 1);
     expect(p.pieces.length, lessThanOrEqualTo(33));

@@ -95,7 +95,7 @@ mixin _Photos on _ChatServiceCore {
   /// [user]'s phone is linked: tell it about photos it never confirmed.
   void _tellPhotos(int user) {
     final peer = store.peer(user);
-    final messages = store.conversation('dm:$user')?.messages ?? const [];
+    final messages = store.conversation('dm:$user')?.messages ?? const <ChatMessage>[];
     if (peer == null) return;
     for (final m in messages.toList()) {
       if (m.outgoing && m.image?.photo?.told == false) _tellPhoto(peer, m);
@@ -152,7 +152,8 @@ mixin _Photos on _ChatServiceCore {
 
   PhotoWant? _nextPhoto(int user) {
     if (store.isBlocked(user)) return null;
-    for (final m in store.conversation('dm:$user')?.messages ?? const []) {
+    final all = store.conversation('dm:$user')?.messages;
+    for (final m in all ?? const <ChatMessage>[]) {
       final p = m.image?.photo;
       if (m.outgoing || p == null) continue;
       if (p.state == PhotoState.waiting || p.state == PhotoState.loading) {
