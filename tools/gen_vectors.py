@@ -370,6 +370,10 @@ def hist_msg_body(from_user: int, msg_id: int, sent_at: int, text: str) -> bytes
     return from_user.to_bytes(4, "big") + msg_id.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + text.encode()
 
 
+def photo_info_body(offer: int, salt: bytes, size: int, hash16: bytes, w: int, h: int) -> bytes:
+    return offer.to_bytes(4, "big") + salt + size.to_bytes(3, "big") + hash16 + w.to_bytes(2, "big") + h.to_bytes(2, "big")
+
+
 def ext_vectors(a: int, b: int):
     """Valid EXTENDED bodies (PROTOCOL.md §3.6.3)."""
     def v(name, sender, sent_at, raw, **fields):
@@ -448,6 +452,9 @@ def ext_vectors(a: int, b: int):
           ext="hist_msg", from_user=b, msg_id=0x01020304, orig_sent_at=1767000000, body="gate C at 9 🎤"),
         v("history message, longest", b, 25, inner_ext(b, 25, 16, hist_msg_body(a, 0xFFFFFFFF, 7, "y" * 127 + "…")),
           ext="hist_msg", from_user=a, msg_id=0xFFFFFFFF, orig_sent_at=7, body="y" * 127 + "…"),
+        v("photo info", a, 26, inner_ext(a, 26, 17, photo_info_body(0x55667788, bytes(range(8)), 307200, bytes(range(16)), 1024, 768)),
+          ext="photo_info", offer_msg_id=0x55667788, key_salt_hex=bytes(range(8)).hex(), size=307200,
+          hash_hex=bytes(range(16)).hex(), width=1024, height=768),
     ]
 
 
@@ -458,7 +465,7 @@ def ext_invalid():
     who = bytes(4) + bytes(4) + bytes([0, 0, 0, 9])  # place_id, by, at
     return [
         {"name": "ext without sub", "frame_type": "INNER", "hex": (bytes(8) + bytes([KIND_EXT])).hex()},
-        v("sub 0", 0, b"\x00"), v("sub 17", 17, b"\x00"), v("find 3 bytes", 12, bytes(3)),
+        v("sub 0", 0, b"\x00"), v("sub 18", 18, b"\x00"), v("find 3 bytes", 12, bytes(3)),
         v("rich style 0", 1, b"\x00hi"), v("rich timer 6", 1, b"\x16hi"), v("rich no text", 1, b"\x10"),
         v("rich text 141 bytes", 1, b"\x10" + b"x" * 141), v("rich bad utf8", 1, b"\x10\xc3"),
         v("rich reply short ref", 2, b"\x10\x00\x00\x01"), v("rich reply no text", 2, b"\x10" + bytes(4)),
@@ -492,6 +499,11 @@ def ext_invalid():
         v("history request 21 codes", 15, bytes(65)), v("history request over 6 h", 15, (21601).to_bytes(2, "big")),
         v("history message no text", 16, bytes(12)), v("history message 131 bytes", 16, bytes(12) + b"x" * 131),
         v("history message bad utf8", 16, bytes(12) + b"\xc3"),
+        v("photo info 34 bytes", 17, photo_info_body(1, bytes(8), 9, bytes(16), 1, 1)[:-1]),
+        v("photo info size 0", 17, photo_info_body(1, bytes(8), 0, bytes(16), 1, 1)),
+        v("photo info over 300 KB", 17, photo_info_body(1, bytes(8), 307201, bytes(16), 1, 1)),
+        v("photo info width 0", 17, photo_info_body(1, bytes(8), 9, bytes(16), 0, 1)),
+        v("photo info height 1025", 17, photo_info_body(1, bytes(8), 9, bytes(16), 1, 1025)),
     ]
 
 
@@ -1115,6 +1127,28 @@ def group_code(room_key_: bytes, sender: int, receiver: int, nonce: bytes) -> by
                     hashlib.sha256).digest()[:4]
 
 
+def photo_vectors(k_ab: bytes):
+    """A 400-byte photo: 3 pieces, the last one 40 bytes."""
+    import hmac
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    photo, salt, offer = det_bytes("photo-400", 400), det_bytes("photo-salt", 8), 0x55667788
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=b"lorachat-photo-v1").derive(k_ab)
+    pieces = []
+    for i in range(0, 3):
+        n = i.to_bytes(2, "big")
+        data = photo[i * 180:(i + 1) * 180]
+        ct = aead_seal(key, bytes(10) + n, data, b"\x08" + offer.to_bytes(4, "big") + n)
+        pieces.append({"index": i, "data_hex": data.hex(), "hex": (b"\x08" + offer.to_bytes(4, "big") + n + ct).hex()})
+    gets = []
+    for first, bits in [(0, 0xE0000000), (2, 0x80000000), (0, 0)]:
+        body = offer.to_bytes(4, "big") + first.to_bytes(2, "big") + bits.to_bytes(4, "big")
+        mac = hmac.new(key, b"photo-get" + body, hashlib.sha256).digest()[:8]
+        gets.append({"first": first, "bits": bits, "hex": (b"\x07" + body + mac).hex()})
+    return {"photo_hex": photo.hex(), "hash_hex": hashlib.sha256(photo).digest()[:16].hex(), "key_salt_hex": salt.hex(),
+            "offer_msg_id": offer, "photo_key_hex": key.hex(), "pieces": pieces, "gets": gets}
+
+
 def crypto_vectors():
     rooms = []
     for raw_name, password in [("#mesh", ""), ("Crew", "backstage"),
@@ -1176,6 +1210,7 @@ def crypto_vectors():
         "history": {"nonce_hex": det_bytes("hist-nonce", 8).hex(),
                     "alice_to_bob_hex": group_code(crew, uid_a, uid_b, det_bytes("hist-nonce", 8)).hex(),
                     "bob_to_alice_hex": group_code(crew, uid_b, uid_a, det_bytes("hist-nonce", 8)).hex()},
+        "photo": photo_vectors(k_ab),
     }
 
 
@@ -1225,6 +1260,10 @@ def phone_vectors():
             {"name": "HIST_ITEM over 6 h", "hex": "06005461" + full.hex()},
             {"name": "HIST_ITEM shorter than a frame", "hex": "06000000" + "00" * 12},
             {"name": "HIST_ITEM longer than a frame", "hex": "06000000" + "00" * 201},
+            {"name": "PHOTO_GET 17 bytes", "hex": "07" + "00" * 17},
+            {"name": "PHOTO_GET 19 bytes", "hex": "07" + "00" * 19},
+            {"name": "PHOTO_PIECE with no data", "hex": "08" + "00" * 22},
+            {"name": "PHOTO_PIECE too long", "hex": "08" + "00" * 203},
         ],
         "chunks": [{"max_chunk": n, "chunks_hex": [c.hex() for c in phone_chunks(message, n)]}
                    for n in (20, 182, 244)],

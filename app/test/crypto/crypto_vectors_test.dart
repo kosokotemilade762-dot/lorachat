@@ -6,6 +6,7 @@ import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/image_payloads.dart';
 import 'package:lorachat/protocol/payloads.dart';
+import 'package:lorachat/protocol/phone_message.dart';
 
 import '../support/vectors.dart';
 
@@ -259,6 +260,49 @@ void main() {
         nonce: unhex(h.at('nonce_hex')),
       );
       expect(code.toRadixString(16).padLeft(8, '0'), h[want]);
+    }
+  });
+
+  test('full photos: key, pieces, requests (PROTOCOL.md §5.15, §7.9)', () async {
+    final v = c.obj('photo');
+    final photo = unhex(v.at('photo_hex'));
+    final offer = v.at<int>('offer_msg_id');
+    expect(hex(MeshCrypto.sha256(photo).sublist(0, 16)), v['hash_hex']);
+    final key = await MeshCrypto.photoKey(
+      unhex(c.obj('dm').at('dm_key_hex')),
+      unhex(v.at('key_salt_hex')),
+    );
+    expect(hex(key), v['photo_key_hex']);
+    expect(photoPieces(photo.length), v.objs('pieces').length);
+    final whole = <int>[];
+    for (final p in v.objs('pieces')) {
+      final m = PhoneMessage.decode(unhex(p.at('hex')))! as PhotoPiece;
+      expect([m.offerMsgId, m.index], [offer, p['index']]);
+      expect(hex(m.encode()), p['hex']);
+      final data = await MeshCrypto.openPhotoPiece(key, offer, m.index, m.sealed);
+      expect(hex(data!), p['data_hex']);
+      whole.addAll(data);
+      expect(
+        hex(await MeshCrypto.sealPhotoPiece(key, offer, m.index, data)),
+        hex(m.sealed),
+      );
+      // Not in another place, nor in another photo.
+      for (final (o, i) in [(offer, m.index + 1), (offer ^ 1, m.index)]) {
+        expect(await MeshCrypto.openPhotoPiece(key, o, i, m.sealed), isNull);
+      }
+    }
+    expect(whole, photo);
+    for (final g in v.objs('gets')) {
+      final m = PhoneMessage.decode(unhex(g.at('hex')))! as PhotoGet;
+      expect([m.first, m.bits], [g['first'], g['bits']]);
+      expect(m.wanted, switch (m.bits) {
+        0 => isEmpty,
+        0xE0000000 => [0, 1, 2],
+        _ => [2],
+      });
+      final body = PhotoGet.signedPart(m.offerMsgId, m.first, m.bits);
+      expect(m.mac, await MeshCrypto.photoGetMac(key, body));
+      expect(hex(m.encode()), g['hex']);
     }
   });
 

@@ -461,6 +461,14 @@ void main() {
                 sentAt: f.at('orig_sent_at'),
                 text: f.at('body'),
               ),
+              'photo_info' => PhotoInfoBody(
+                offerMsgId: f.at('offer_msg_id'),
+                keySalt: unhex(f.at('key_salt_hex')),
+                size: f.at('size'),
+                hash: unhex(f.at('hash_hex')),
+                width: f.at('width'),
+                height: f.at('height'),
+              ),
               final x => fail('unknown ext $x'),
             };
             expect(p.ext!.toString(), want.toString());

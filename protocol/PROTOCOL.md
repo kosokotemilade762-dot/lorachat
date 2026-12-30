@@ -325,6 +325,7 @@ update**. Boards see nothing new.
 | 14 | `PLACES_REQ` | §3.6.5 | private rooms |
 | 15 | `HIST_REQ` | §3.6.6 | private rooms |
 | 16 | `HIST_MSG` | §3.6.6 | private rooms |
+| 17 | `PHOTO_INFO` | §3.8.6 | DMs |
 
 Every length is exact unless a text ends the body; anything else is invalid.
 
@@ -448,6 +449,21 @@ cut off.
 - A request that lists something you don't have: ask yourself, after a random 5–30 s, within the limit above.
 
 A member of the room can write any `by` and `at` in a copy. They could already mark and remove everything.
+
+#### 3.8.6 Full photos (DECISIONS #128)
+
+`PHOTO_INFO` (`EXTENDED` sub 17, in a DM) says that a full photo belongs to a thumbnail that was sent. Exactly 35 bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `offer_msg_id`: the `msg_id` of the thumbnail's `IMG_OFFER` |
+| 4 | 8 | `key_salt`: random, for `photo_key` (§5.15) |
+| 12 | 3 | `size` in bytes, 1 … 307,200 |
+| 15 | 16 | `hash`: the first 16 bytes of SHA-256(the whole photo) |
+| 31 | 2 | `width` in pixels, 1 … 1024 |
+| 33 | 2 | `height` in pixels, 1 … 1024 |
+
+The photo itself only goes over a direct phone link (§7.9), never over LoRa.
 
 ### 3.9 ROOM_ACK (DECISIONS #76)
 
@@ -1021,13 +1037,17 @@ Defined in §3.8: `img_key` (HKDF-SHA256 from `dm_key` and the offer's `key_salt
 encryption (ChaCha20-Poly1305, counter nonce, 4-byte AD) and the `IMG_REQ` MAC
 (HMAC-SHA256, truncated to 8 bytes). Vectors: `vectors.json` → `crypto.image`.
 
-### 5.15 Group codes (DECISIONS #127)
+### 5.15 Group codes and photo keys (DECISIONS #127, #128)
 
 - **Group code** (§7.8) = the first 4 bytes of **HMAC-SHA256**(`room_key`, `"hist"` ‖ sender's `user_id` ‖ receiver's
   `user_id` ‖ `nonce`), the ids as 4 bytes, big-endian. Only a member can make or recognize it, and it is new on every
   link, so a stranger can't tell which groups somebody is in, or that two phones share one.
+- `photo_key` = HKDF-SHA256(IKM = `dm_key`, salt = `key_salt` from the `PHOTO_INFO`, info = `"lorachat-photo-v1"`, 32 bytes).
+- A photo piece is sealed with ChaCha20-Poly1305: key `photo_key`, nonce = 10 zero bytes ‖ `index` (2), AD = `0x08` ‖
+  `offer_msg_id` (4) ‖ `index` (2). Each photo has a fresh `key_salt`, so the nonces never repeat under one key.
+- `PHOTO_GET`'s `mac` = the first 8 bytes of HMAC-SHA256(`photo_key`, `"photo-get"` ‖ `offer_msg_id` ‖ `first` ‖ `bits`).
 
-Vectors: `vectors.json` → `crypto.history`.
+Vectors: `vectors.json` → `crypto.history` and `crypto.photo`.
 
 ---
 
@@ -1215,8 +1235,10 @@ can share a phone ID: `to_user` and the tag check decide, as they do for two peo
 | `0x04` | `HIST_ROOMS` | §7.8 |
 | `0x05` | `HIST_HAVE` | §7.8 |
 | `0x06` | `HIST_ITEM` | §7.8 |
+| `0x07` | `PHOTO_GET` | §7.9 |
+| `0x08` | `PHOTO_PIECE` | §7.9 |
 
-Kinds `0x04`–`0x06` stay on one link: never passed on, never to a board.
+Kinds `0x04`–`0x08` stay on one link: never passed on, never to a board.
 
 - The connecting phone sends `HELLO` first; the other one answers with its own. Until both are in,
   `FRAME` is ignored. A link with no `HELLO` after **10 s** is closed.
@@ -1320,3 +1342,15 @@ sealed frames as they were first heard, so sender, `msg_id` and encryption stay 
 | `0x06` | `HIST_ITEM` | `bits` (1: bit 0 = first heard from a board, the rest 0), `age_s` (2, up to 21,600), one `ROOM_MSG` frame (13–200 bytes) |
 
 A body of another length, or a number out of range, makes the message invalid.
+
+### 7.9 Full photos (DECISIONS #128)
+
+A photo is cut into pieces of **180 bytes**; the last one may be shorter.
+
+| kind | Name | Body |
+|---|---|---|
+| `0x07` | `PHOTO_GET` | `offer_msg_id` (4), `first` (2), `bits` (4), `mac` (8, §5.15) |
+| `0x08` | `PHOTO_PIECE` | `offer_msg_id` (4), `index` (2), the sealed piece (17–196) |
+
+The highest of the `bits` asks for piece `first`, the next one for `first` + 1, and so on, 32 at most. All bits 0 means "I have
+it all, or don't want it any more". A repeated `PHOTO_GET` only makes the other phone send the same sealed pieces again.

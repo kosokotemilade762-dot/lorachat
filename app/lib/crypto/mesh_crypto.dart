@@ -254,7 +254,7 @@ abstract final class MeshCrypto {
     return Uint8List.fromList(mac.bytes.sublist(0, 8));
   }
 
-  // ---- Missed messages (§5.15) ----
+  // ---- Missed messages and full photos (§5.15) ----
 
   /// What [sender] calls a group on its link with [receiver].
   static Future<int> groupCode(
@@ -272,6 +272,56 @@ abstract final class MeshCrypto {
       ...nonce,
     ], secretKey: SecretKey(roomKey));
     return ByteData.sublistView(Uint8List.fromList(mac.bytes)).getUint32(0);
+  }
+
+  static Future<Uint8List> photoKey(List<int> dmKey, List<int> keySalt) async {
+    final k = await _hkdf.deriveKey(
+      secretKey: SecretKey(dmKey),
+      nonce: keySalt,
+      info: utf8.encode('lorachat-photo-v1'),
+    );
+    return Uint8List.fromList(await k.extractBytes());
+  }
+
+  static List<int> _photoNonce(int index) => [
+    ...Uint8List(10),
+    (index >> 8) & 0xFF,
+    index & 0xFF,
+  ];
+
+  static Uint8List _photoAd(int offerMsgId, int index) =>
+      (ByteData(7)
+            ..setUint8(0, 0x08)
+            ..setUint32(1, offerMsgId)
+            ..setUint16(5, index))
+          .buffer
+          .asUint8List();
+
+  static Future<Uint8List> sealPhotoPiece(
+    List<int> photoKey,
+    int offerMsgId,
+    int index,
+    List<int> data,
+  ) => seal(photoKey, _photoNonce(index), data, _photoAd(offerMsgId, index));
+
+  /// Null if the tag doesn't verify.
+  static Future<Uint8List?> openPhotoPiece(
+    List<int> photoKey,
+    int offerMsgId,
+    int index,
+    List<int> sealed,
+  ) => open(photoKey, _photoNonce(index), sealed, _photoAd(offerMsgId, index));
+
+  /// PHOTO_GET's mac, over its [body] (offer_msg_id, first, bits).
+  static Future<Uint8List> photoGetMac(
+    List<int> photoKey,
+    List<int> body,
+  ) async {
+    final mac = await _hmac.calculateMac([
+      ...utf8.encode('photo-get'),
+      ...body,
+    ], secretKey: SecretKey(photoKey));
+    return Uint8List.fromList(mac.bytes.sublist(0, 8));
   }
 
   // ---- DM_ACK (§5.5) ----
