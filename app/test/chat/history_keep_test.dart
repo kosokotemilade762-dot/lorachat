@@ -143,7 +143,7 @@ void main() {
         expect(kept(a).single.canPassOn, isFalse);
         // Nor after a restart.
         StoredData? saved;
-        a.store.repo.load().then((d) => saved = d);
+        a.store.flush().then((_) async => saved = await a.store.repo.load());
         fake.flushMicrotasks();
         expect(saved!.recent.single.canPassOn, isFalse);
       }

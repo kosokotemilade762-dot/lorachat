@@ -225,16 +225,18 @@ void main() {
           msgId: ++id,
           payload: payload,
         );
-        final f = frame(Uint8List(0));
+        final inner = InnerPlaintext.extended(
+          sender: kofi.userId,
+          sentAt: now().subtract(age).millisecondsSinceEpoch ~/ 1000,
+          ext: const HistReqBody([], oldestS: 0),
+        ).encode();
+        // As long as the real one: the seal covers the length.
+        final f = frame(Uint8List(2 + 12 + inner.length + 16));
         final nonce = Uint8List(12)..[0] = id & 0xFF;
         MeshCrypto.seal(
           key,
           nonce,
-          InnerPlaintext.extended(
-            sender: kofi.userId,
-            sentAt: now().subtract(age).millisecondsSinceEpoch ~/ 1000,
-            ext: const HistReqBody([], oldestS: 0),
-          ).encode(),
+          inner,
           f.associatedData(),
         ).then((sealed) {
           id--;
