@@ -24,6 +24,7 @@ const _crew = 'room:#crew';
 Future<AppServices> openMap(
   WidgetTester tester, {
   bool radar = false,
+  bool gps = true,
   List<String> rooms = const ['#crew'],
 }) async {
   usePhone(tester);
@@ -47,7 +48,7 @@ Future<AppServices> openMap(
   await tester.pumpWidget(buildApp(s));
   await tester.pump();
   await s.location.start();
-  positions.emit(fixAt(here));
+  if (gps) positions.emit(fixAt(here));
   await tester.pump();
   await tester.tap(find.text('Map'));
   await settle(tester);
@@ -93,6 +94,7 @@ void main() {
     await settle(tester);
     expect(s.store.places, isEmpty);
     expect(find.bySemanticsLabel('Place: Bathroom'), findsNothing);
+    await settle(tester); // the message before it goes first
     await tester.tap(find.text('Undo'));
     await settle(tester);
     expect(s.store.places.single.place.id, p.place.id);
@@ -154,6 +156,7 @@ void main() {
     await stopApp(tester, s);
   });
 
+<<<<<<< HEAD
   testWidgets('on the radar; Find leads there, also if it goes meanwhile', (
     tester,
   ) async {
@@ -196,6 +199,9 @@ void main() {
     await stopApp(tester, s);
   });
 
+=======
+<<<<<<< HEAD
+>>>>>>> places-5-meetup
   testWidgets('a meet-up: pick a time, see it on the map', (tester) async {
     final s = await openMap(tester, radar: true);
     await tester.tap(find.byTooltip('Places'));
@@ -221,6 +227,38 @@ void main() {
     await tester.tap(find.byTooltip('Places'));
     await settle(tester);
     expect(find.textContaining(p.meetText(now)!), findsWidgets);
+=======
+  testWidgets('a full group: putting one back says why not', (tester) async {
+    final s = await openMap(tester, radar: true);
+    for (var i = 1; i <= maxPlaces; i++) {
+      s.store.applyPlace(_crew, place(i, by: 2, at: _now()));
+    }
+    s.store.applyPlace(_crew, place(99, by: 2, at: _now(), there: false));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Places'));
+    await settle(tester);
+    await tester.scrollUntilVisible(
+      find.text('Put back'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('Put back'));
+    await settle(tester);
+    expect(find.text('Removed lately'), findsNothing, reason: 'sheet closed');
+    expect(find.textContaining('already has 30 places'), findsOneWidget);
+    await stopApp(tester, s);
+  });
+
+  testWidgets('no GPS and no places left: Places is still there', (
+    tester,
+  ) async {
+    final s = await openMap(tester, gps: false);
+    s.store.applyPlace(_crew, place(1, by: 2, at: _now(), there: false));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Places'));
+    await settle(tester);
+    expect(find.text('Put back'), findsOneWidget);
+>>>>>>> places-4-sync
     await stopApp(tester, s);
   });
 

@@ -179,28 +179,27 @@ class _MapScreenState extends State<MapScreen> {
                         'have internet, or switch to Radar.',
                   ),
                 ),
-              if (center != null)
-                Positioned(
-                  left: AppSizes.pagePadding,
-                  bottom: AppSizes.pagePadding + 24 + under,
-                  child: Column(
-                    children: [
+              Positioned(
+                left: AppSizes.pagePadding,
+                bottom: AppSizes.pagePadding + 24 + under,
+                child: Column(
+                  children: [
+                    _RoundButton(
+                      icon: AppIcons.places,
+                      label: 'Places',
+                      onTap: () => showPlacesSheet(context),
+                    ),
+                    if (!radar && me != null) ...[
+                      const SizedBox(height: AppSizes.gap),
                       _RoundButton(
-                        icon: AppIcons.places,
-                        label: 'Places',
-                        onTap: () => showPlacesSheet(context),
+                        icon: AppIcons.recenter,
+                        label: 'Center on me',
+                        onTap: () => _recenter(me),
                       ),
-                      if (!radar && me != null) ...[
-                        const SizedBox(height: AppSizes.gap),
-                        _RoundButton(
-                          icon: AppIcons.recenter,
-                          label: 'Center on me',
-                          onTap: () => _recenter(me),
-                        ),
-                      ],
                     ],
-                  ),
+                  ],
                 ),
+              ),
               Positioned(
                 right: AppSizes.pagePadding,
                 bottom: AppSizes.pagePadding + 24 + under,
