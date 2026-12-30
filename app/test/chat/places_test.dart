@@ -69,6 +69,12 @@ void main() {
     return r!;
   }
 
+  /// [p] removes [x], as their phone sends it.
+  void remove(CrewHarness c, DemoPeer p, Place x) {
+    final gone = x.changed(here: false, by: p.userId, now: c.now);
+    c.hear(p, gone, sentAt: gone.at);
+  }
+
   String lastLine(CrewHarness c) => c.room.messages.last.text;
 
   crewTest('A1: marking sends it twice; the group sees what, where, who', (c) {
@@ -117,7 +123,7 @@ void main() {
     change(c, s.markPlace(crew, here, PlaceType.food));
     final mine = c.h.store.places.single.place;
     final ada = c.h.peerNamed('Ada');
-    c.hear(ada, mine.changed(here: false, by: ada.userId, now: c.now));
+    remove(c, ada, mine);
     expect(c.h.store.places, isEmpty);
     expect(c.h.store.removedPlaces.single.place.id, mine.id);
     expect(lastLine(c), 'Ada removed Food from the map');
@@ -140,7 +146,7 @@ void main() {
     final kofi = c.h.peerNamed('Kofi');
     final mark = place(7, by: ada.userId, at: c.now - 60);
     c.hear(ada, mark, sentAt: mark.at);
-    c.hear(kofi, mark.changed(here: false, by: kofi.userId, now: c.now));
+    remove(c, kofi, mark);
     c.hear(ada, mark, sentAt: mark.at);
     expect(c.h.store.places, isEmpty);
     // And one we never saw at all leaves no line in the chat.
