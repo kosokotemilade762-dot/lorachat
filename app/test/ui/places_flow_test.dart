@@ -155,33 +155,6 @@ void main() {
     await stopApp(tester, s);
   });
 
-<<<<<<< HEAD
-  testWidgets('a meet-up: pick a time, see it on the map', (tester) async {
-    final s = await openMap(tester, radar: true);
-    await tester.tap(find.byTooltip('Places'));
-    await settle(tester);
-    await tester.tap(find.text('Mark where I am'));
-    await settle(tester);
-    await tester.tap(find.text('Meet-up'));
-    await tester.pump();
-    await tester.tap(find.text('Meet now'));
-    await settle(tester);
-    await tester.tap(find.text('OK')); // the next full hour
-    await settle(tester);
-    expect(find.textContaining('Meet at '), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Mark it'));
-    await settle(tester);
-    final p = s.store.places.single.place;
-    final now = DateTime.now();
-    expect(p.meetTime!.minute, 0);
-    expect(
-      p.meetTime!.difference(now),
-      allOf(greaterThan(Duration.zero), lessThan(const Duration(hours: 2))),
-    );
-    await tester.tap(find.byTooltip('Places'));
-    await settle(tester);
-    expect(find.textContaining(p.meetText(now)!), findsWidgets);
-=======
   testWidgets('a full group: putting one back says why not', (tester) async {
     final s = await openMap(tester, radar: true);
     for (var i = 1; i <= maxPlaces; i++) {
@@ -212,7 +185,34 @@ void main() {
     await tester.tap(find.byTooltip('Places'));
     await settle(tester);
     expect(find.text('Put back'), findsOneWidget);
->>>>>>> places-4-sync
+    await stopApp(tester, s);
+  });
+
+  testWidgets('a meet-up: pick a time, see it on the map', (tester) async {
+    final s = await openMap(tester, radar: true);
+    await tester.tap(find.byTooltip('Places'));
+    await settle(tester);
+    await tester.tap(find.text('Mark where I am'));
+    await settle(tester);
+    await tester.tap(find.text('Meet-up'));
+    await tester.pump();
+    await tester.tap(find.text('Meet now'));
+    await settle(tester);
+    await tester.tap(find.text('OK')); // the next full hour
+    await settle(tester);
+    expect(find.textContaining('Meet at '), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Mark it'));
+    await settle(tester);
+    final p = s.store.places.single.place;
+    final now = DateTime.now();
+    expect(p.meetTime!.minute, 0);
+    expect(
+      p.meetTime!.difference(now),
+      allOf(greaterThan(Duration.zero), lessThan(const Duration(hours: 2))),
+    );
+    await tester.tap(find.byTooltip('Places'));
+    await settle(tester);
+    expect(find.textContaining(p.meetText(now)!), findsWidgets);
     await stopApp(tester, s);
   });
 
