@@ -15,7 +15,9 @@ mixin _StoredPhotos on _ChatStoreCore {
           blocks: {...s.blocks},
           told: s.told,
         );
-        p.received = min(p.pieces, p.blocks.length * 32);
+        p.received = p.state == PhotoState.complete
+            ? p.pieces
+            : min(p.pieces, p.blocks.length * 32);
       } on PayloadFormatException {
         continue;
       }
@@ -54,6 +56,9 @@ mixin _StoredPhotos on _ChatStoreCore {
       _persist(
         () => repo.savePhotoBlock(conv, m.senderUserId, m.msgId, block, data),
       );
+
+  /// Shown, not saved.
+  void photoChanged() => notifyListeners();
 
   /// Progress: shown, not saved.
   void photoProgress(SharedPhoto p, int received) {

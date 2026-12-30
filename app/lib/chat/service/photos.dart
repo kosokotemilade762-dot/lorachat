@@ -12,14 +12,17 @@ mixin _Photos on _ChatServiceCore {
   void _syncPhotos(PhoneMeshLink phones) {
     phones.photos = _photoExchange = PhotoExchange(
       now: link.now,
-      send: (user, m) => phones.sendWhenIdle(user, m, last: true),
+      send: (user, m, {skip}) =>
+          phones.sendWhenIdle(user, m, last: true, skip: skip),
       keyFor: (user, salt) => cipher.photoKey('dm:$user', salt),
       next: _nextPhoto,
       onLinkedTo: _tellPhotos,
       onProgress: (user, id, n) {
         final p = _photoOf(user, id, mine: false)?.image?.photo;
         if (p == null) return;
-        p.state = PhotoState.loading;
+        p
+          ..state = PhotoState.loading
+          ..paused = false;
         store.photoProgress(p, n);
       },
       onBlock: (user, id, block, data) async {
@@ -38,8 +41,25 @@ mixin _Photos on _ChatServiceCore {
         final bytes = await store.loadPhoto('dm:$user', m!);
         return bytes == null ? null : (bytes: bytes, keySalt: p.info.keySalt);
       },
-      onTaken: (user, id) {},
+      offers: (user, id) =>
+          !store.isBlocked(user) && _photoOf(user, id, mine: true) != null,
+      onPaused: (user, id) => _pausePhoto(
+        _photoOf(user, id, mine: false)?.image?.photo,
+        true,
+      ),
+      onTaken: (user, id) {
+        final m = _photoOf(user, id, mine: true);
+        if (m == null) return;
+        m.image!.photo!.told = true;
+        store.savePhoto('dm:$user', m);
+      },
     );
+  }
+
+  void _pausePhoto(SharedPhoto? p, bool on) {
+    if (p == null || p.paused == on) return;
+    p.paused = on;
+    store.photoChanged();
   }
 
   ChatMessage? _photoOf(int user, int offerMsgId, {required bool mine}) => store
@@ -80,25 +100,26 @@ mixin _Photos on _ChatServiceCore {
     _tellPhoto(peer, m);
   }
 
-  void _tellPhoto(Peer peer, ChatMessage m) {
-    final p = m.image!.photo!;
-    sendExtTo(
-      peer,
-      p.info,
-      onDelivered: () {
-        p.told = true;
-        store.savePhoto('dm:${peer.userId}', m);
-      },
-    );
-  }
+  void _tellPhoto(Peer peer, ChatMessage m) =>
+      sendExtTo(peer, m.image!.photo!.info);
 
-  /// [user]'s phone is linked: tell it about photos it never confirmed.
+  /// At most this many again at each link: some may never want them.
+  static const _tellAgain = 5;
+
+  /// [user]'s phone is linked: tell it about the newest photos it hasn't
+  /// taken yet. It may have missed that, or lost it when the app closed.
   void _tellPhotos(int user) {
     final peer = store.peer(user);
-    final messages = store.conversation('dm:$user')?.messages ?? const <ChatMessage>[];
-    if (peer == null) return;
-    for (final m in messages.toList()) {
-      if (m.outgoing && m.image?.photo?.told == false) _tellPhoto(peer, m);
+    final messages = store.conversation('dm:$user')?.messages;
+    if (peer == null || messages == null || store.isBlocked(user)) return;
+    for (final m in messages) {
+      _pausePhoto(m.image?.photo, false);
+    }
+    final open = messages.where(
+      (m) => m.outgoing && m.image?.photo?.told == false,
+    );
+    for (final m in open.toList().reversed.take(_tellAgain)) {
+      _tellPhoto(peer, m);
     }
   }
 
@@ -144,8 +165,14 @@ mixin _Photos on _ChatServiceCore {
     final m = store.findMessage(conversationId, msgId);
     final p = m?.image?.photo;
     if (m == null || p == null || m.outgoing) return;
-    if (p.state != PhotoState.offered && p.state != PhotoState.failed) return;
-    p.state = PhotoState.waiting;
+    if (p.state != PhotoState.offered &&
+        p.state != PhotoState.failed &&
+        !p.paused) {
+      return;
+    }
+    p
+      ..state = PhotoState.waiting
+      ..paused = false;
     store.savePhoto(conversationId, m);
     _photoExchange?.poke(m.senderUserId);
   }
@@ -155,7 +182,7 @@ mixin _Photos on _ChatServiceCore {
     final all = store.conversation('dm:$user')?.messages;
     for (final m in all ?? const <ChatMessage>[]) {
       final p = m.image?.photo;
-      if (m.outgoing || p == null) continue;
+      if (m.outgoing || p == null || p.paused) continue;
       if (p.state == PhotoState.waiting || p.state == PhotoState.loading) {
         return (info: p.info, blocks: p.blocks);
       }

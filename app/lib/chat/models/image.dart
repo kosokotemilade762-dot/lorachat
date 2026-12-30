@@ -30,6 +30,7 @@ class SharedImage {
     required this.size,
     required this.chunks,
     this.bytes,
+    this.near = false,
     ImageState? state,
     int? received,
   }) : state =
@@ -45,6 +46,9 @@ class SharedImage {
   /// Bytes of the whole image, and how many chunks it has (PROTOCOL §3.8.1).
   final int size;
   final int chunks;
+
+  /// Offered phone to phone: the rest only comes that way too.
+  final bool near;
 
   /// The WebP bytes, once complete.
   Uint8List? bytes;
@@ -68,6 +72,7 @@ class SharedImage {
     size: size,
     chunks: chunks,
     bytes: bytes,
+    near: near,
     state: state,
     received: received,
   )

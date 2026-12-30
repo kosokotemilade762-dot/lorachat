@@ -32,8 +32,11 @@ class SharedPhoto {
   /// Saved blocks of 32 pieces, while it isn't complete.
   final Set<int> blocks;
 
-  /// Ours: their phone confirmed that it knows about it.
+  /// Ours: their phone has it all, or doesn't want it any more.
   bool told;
+
+  /// Loading stopped although their phone is linked. Not saved.
+  bool paused = false;
 
   /// Pieces here so far.
   int received = 0;

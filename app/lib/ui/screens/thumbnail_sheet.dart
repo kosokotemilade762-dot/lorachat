@@ -184,6 +184,7 @@ class ThumbnailSheet extends StatelessWidget {
   }) {
     final text = Theme.of(context).textTheme;
     final service = context.read<ChatService>();
+    context.watch<NodeLink>(); // they may come close, or walk away
     final conv = service.store.conversation(conversationId);
     final near =
         photo != null &&

@@ -1,5 +1,6 @@
 // Full photos over one link, both ends by hand
 // (docs/design/missed-messages.md part E, PROTOCOL.md §7.9).
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
@@ -26,9 +27,10 @@ class _Pair {
     final now = fake.getClock(DateTime(2026, 12, 30)).now;
     PhotoExchange side(int me) => PhotoExchange(
       now: now,
-      send: (user, m) async {
+      send: (user, m, {skip}) async {
         await Future<void>.delayed(const Duration(milliseconds: 20));
-        if (!up) return false;
+        if (me == _kofi) await busy;
+        if (!up || (skip?.call() ?? false)) return false;
         sent.add(m);
         if (!lost(m)) (user == _ada ? ada : kofi).onMessage(me, m);
         return true;
@@ -38,17 +40,21 @@ class _Pair {
       onLinkedTo: (_) {},
       onProgress: (_, _, n) => progress.add(n),
       onBlock: (_, _, block, data) async {
+        if (diskFull) throw StateError('disk full');
         saved.add(block);
         blocks[block] = data;
         if (!wanted) done = true;
         return wanted;
       },
       onDone: (_, _, t) async {
+        if (diskFull) throw StateError('disk full');
         done = true;
         took = t;
       },
       serve: (_, id) async =>
           id == _offer ? (bytes: photo, keySalt: Uint8List(8)) : null,
+      offers: (_, _) => offered,
+      onPaused: (_, _) => paused++,
       onTaken: (_, _) => taken++,
     );
     ada = side(_ada);
@@ -60,6 +66,9 @@ class _Pair {
   late final PhotoExchange ada, kofi;
   Uint8List kofiKey = Uint8List(32);
   bool up = true, done = false, wanted = true;
+  bool offered = true, diskFull = false;
+  Future<void>? busy; // for what Kofi sends
+  int paused = 0;
   Duration? took;
   int taken = 0;
   bool Function(PhoneMessage m) lost = (_) => false;
@@ -144,6 +153,54 @@ void main() {
     p.sent.clear();
     fake.elapse(const Duration(minutes: 10));
     expect(p.sent, isEmpty);
+  });
+
+  both('no longer hers to give (deleted, or he is blocked): it stops', (p, fake) {
+    p.link();
+    while (p.saved.isEmpty) {
+      fake.elapse(const Duration(milliseconds: 20));
+    }
+    p.offered = false;
+    final before = p.pieces.length;
+    fake.elapse(const Duration(minutes: 2));
+    expect(p.pieces.length, lessThanOrEqualTo(before + 1));
+    expect(p.paused, 1);
+  });
+
+  both('waiting for a free moment is not a stall', (p, fake) {
+    final free = Completer<void>();
+    p.busy = free.future;
+    p.link();
+    fake.elapse(const Duration(minutes: 1));
+    free.complete();
+    p.busy = null;
+    fake.elapse(const Duration(seconds: 10));
+    expect(p.got, p.photo);
+    expect(p.paused, 0);
+    expect(p.sent.whereType<PhotoGet>().map((g) => g.first).toSet(),
+        hasLength(p.sent.whereType<PhotoGet>().length - 1)); // the last: done
+  });
+
+  both('a block that could not be saved comes again', (p, fake) {
+    p.diskFull = true;
+    p.link();
+    fake.elapse(const Duration(seconds: 5));
+    expect(p.saved, isEmpty);
+    p.diskFull = false;
+    fake.elapse(const Duration(seconds: 30));
+    expect(p.got, p.photo);
+  });
+
+  both('could not be finished: the next one is not held up', (p, fake) {
+    p.saved.addAll([0, 1, 2, 3]); // all of it, from before
+    p.diskFull = true;
+    p.link();
+    fake.elapse(const Duration(seconds: 5));
+    expect(p.done, isFalse);
+    p.diskFull = false;
+    p.kofi.poke(_ada);
+    fake.elapse(const Duration(seconds: 5));
+    expect(p.done, isTrue);
   });
 
   both('not wanted any more: it says so and stops', (p, fake) {

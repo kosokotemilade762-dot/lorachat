@@ -180,7 +180,7 @@ class ThumbnailBubbleContent extends StatelessWidget {
         ),
       if (p.state == PhotoState.offered)
         _action(context, 'Load full photo', photo!.get)
-      else if (p.state == PhotoState.failed)
+      else if (p.state == PhotoState.failed || (photo!.near && p.paused))
         _action(context, 'Load it again', photo!.get),
     ];
   }

@@ -92,9 +92,11 @@ mixin _Images on _ChatServiceCore {
     final peer = store.peer(conv.peerUserId ?? -1);
     if (peer == null) return 'Unknown contact';
     final known = images.incoming(peer.userId, msgId);
-    final route = known == null ? _imageRoute(peer) : _route(phones: known.near);
+    // The sender only answers on the network it was offered on.
+    final near = known?.near ?? img.near;
+    final route = _route(phones: near);
     if (route == null) {
-      return known?.near ?? link.isPhones
+      return near
           ? 'Get closer to ${peer.displayName} to load it'
           : 'Connect a board to load';
     }
@@ -245,6 +247,7 @@ mixin _Images on _ChatServiceCore {
               size: offer.size,
               chunks: offer.chunks,
               bytes: img.bytes, // tiny images arrive whole in the offer
+              near: viaPhones,
             ),
             timer: conv.timer,
           ),

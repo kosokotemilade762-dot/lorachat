@@ -136,6 +136,7 @@ class ChatMessage {
     'mf': ?missedFrom,
     if (copied) 'mc': true,
     if (carriedBy > 0) 'cb': carriedBy,
+    if (image?.near ?? false) 'in': true,
   });
 
   /// The fields in [encodeExtra]'s JSON, for the database.
@@ -150,6 +151,7 @@ class ChatMessage {
     String? missedFrom,
     bool copied,
     int carriedBy,
+    bool imageNear,
   })
   decodeExtra(String? s) {
     final j = decodeExtraJson(s);
@@ -165,6 +167,7 @@ class ChatMessage {
       missedFrom: j['mf'] as String?,
       copied: j['mc'] == true,
       carriedBy: j['cb'] as int? ?? 0,
+      imageNear: j['in'] == true,
     );
   }
 

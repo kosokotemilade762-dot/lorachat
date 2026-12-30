@@ -1381,10 +1381,12 @@ The highest of the `bits` asks for piece `first`, the next one for `first` + 1, 
 it all, or don't want it any more". A repeated `PHOTO_GET` only makes the other phone send the same sealed pieces again.
 
 - The receiver asks for one block of 32 pieces at a time and saves each whole block, so a photo goes on where it stopped at the
-  next link. Nothing new for **10 s**: it asks again, at most 3 times in a row, then waits for the next link.
+  next link. Nothing new for **10 s** after a question went out: it asks again, at most 3 times in a row, then stops until the next link or a tap.
 - Only one photo at a time per link and direction. A new `PHOTO_GET` replaces the pieces still going out for the last one.
 - A `PHOTO_GET` with a wrong `mac`, or for a photo that person wasn't offered, gets no answer. A piece that wasn't asked for, or
   doesn't open, is dropped.
 - Pieces wait until nothing else is waiting for that link: texts and SOS go first, then missed messages (§7.8), then photos.
+- At each new link the sender repeats `PHOTO_INFO` for the newest 5 photos the other phone hasn't taken. Deleting the message, or
+  blocking them, stops the pieces at once.
 - The whole photo is only kept if its size and `hash` are those in `PHOTO_INFO`.
 - It loads by itself from somebody you verified or wrote to, else only after a tap; never from somebody you blocked.

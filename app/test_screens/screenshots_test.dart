@@ -158,6 +158,10 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pump();
     await shot(tester, '07_thread_after');
+    // A late receipt celebrates now, over the whole screen.
+    for (var i = 0; i < 20 && find.text("You're on the air").evaluate().isNotEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
 
     // Back to chats, join #crew via the sheet.
     await tester.tap(find.byTooltip('Back'));

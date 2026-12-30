@@ -460,7 +460,7 @@ class SqliteChatRepository implements ChatRepository {
     replyTo: r['reply_to'] as int?,
     reactions: _decodeReactions(r['reactions'] as String?),
     location: _decodeLocation(r['location'] as String?),
-    image: _decodeImage(r['image_offer'], r['image_bytes']),
+    image: _decodeImage(r['image_offer'], r['image_bytes'], near: x.imageNear),
     sentAt: r['sent_at_ms'] == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(r['sent_at_ms'] as int),
@@ -481,7 +481,11 @@ class SqliteChatRepository implements ChatRepository {
 
   /// A thumbnail from its stored offer (null when missing or unreadable).
   /// Without the bytes it comes back as "tap to load".
-  static SharedImage? _decodeImage(Object? offer, Object? bytes) {
+  static SharedImage? _decodeImage(
+    Object? offer,
+    Object? bytes, {
+    required bool near,
+  }) {
     if (offer is! List<int>) return null;
     try {
       final inner = ImageOfferInner.decode(Uint8List.fromList(offer));
@@ -492,6 +496,7 @@ class SqliteChatRepository implements ChatRepository {
         size: inner.size,
         chunks: inner.chunks,
         bytes: bytes is List<int> ? Uint8List.fromList(bytes) : null,
+        near: near,
       );
     } catch (_) {
       return null;
@@ -641,14 +646,13 @@ class SqliteChatRepository implements ChatRepository {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
-  Future<void> deleteConversation(String id) async {
-    await _db.delete('messages', where: 'conversation_id = ?', whereArgs: [id]);
-    await _db.delete('recent', where: 'room = ?', whereArgs: [id]);
-    for (final t in ['photos', 'photo_data']) {
-      await _db.delete(t, where: 'conversation_id = ?', whereArgs: [id]);
+  Future<void> deleteConversation(String id) => _db.transaction((t) async {
+    await t.delete('recent', where: 'room = ?', whereArgs: [id]);
+    for (final table in ['messages', 'photos', 'photo_data']) {
+      await t.delete(table, where: 'conversation_id = ?', whereArgs: [id]);
     }
-    await _db.delete('conversations', where: 'id = ?', whereArgs: [id]);
-  }
+    await t.delete('conversations', where: 'id = ?', whereArgs: [id]);
+  });
 
   @override
   Future<void> upsertMessage(String conversationId, ChatMessage m) =>
@@ -678,15 +682,16 @@ class SqliteChatRepository implements ChatRepository {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
-  Future<void> deleteMessage(String conversationId, ChatMessage m) async {
-    for (final t in ['messages', 'photos', 'photo_data']) {
-      await _db.delete(
-        t,
-        where: _oneMessage,
-        whereArgs: [conversationId, m.senderUserId, m.msgId],
-      );
-    }
-  }
+  Future<void> deleteMessage(String conversationId, ChatMessage m) =>
+      _db.transaction((t) async {
+        for (final table in ['messages', 'photos', 'photo_data']) {
+          await t.delete(
+            table,
+            where: _oneMessage,
+            whereArgs: [conversationId, m.senderUserId, m.msgId],
+          );
+        }
+      });
 
   @override
   Future<void> upsertPeer(Peer peer) => _db.insert('peers', {

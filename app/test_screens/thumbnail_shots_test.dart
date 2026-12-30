@@ -127,7 +127,7 @@ void main() {
     // No photo picker in tests: look like a platform without one for the
     // tap, so demo mode offers its sample thumbnail.
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    await tester.tap(find.byTooltip('Send a thumbnail'));
+    await tester.tap(find.byTooltip('Send a picture'));
     debugDefaultTargetPlatformOverride = null;
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 500));
