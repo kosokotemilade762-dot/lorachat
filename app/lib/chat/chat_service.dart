@@ -1351,6 +1351,7 @@ abstract class _ChatServiceCore {
     int? sentAt,
     bool sos,
     bool repeat,
+    bool sayIfRefused,
   });
   List<Conversation> get placeGroups;
   void catchUpOnPlaces();

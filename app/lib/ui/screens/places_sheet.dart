@@ -56,12 +56,14 @@ String placeByLine(ChatStore store, Place p, DateTime now) {
       '${formatLocationAge(p.changedAt, now)}';
 }
 
-/// Removes a place, or puts it back, and says how it went.
+/// Removes a place, or puts it back, and says how it went. [onRefused] closes
+/// what would cover that.
 Future<void> _setHere(
   ChatService service,
   ScaffoldMessengerState messenger,
   GroupPlace p, {
   required bool here,
+  VoidCallback? onRefused,
 }) async {
   AppHaptics.send();
   final id = p.place.id;
@@ -71,6 +73,7 @@ Future<void> _setHere(
   messenger.hideCurrentSnackBar();
   final String text;
   if (r.error != null) {
+    onRefused?.call();
     text = r.error!;
   } else if (!here) {
     text = r.sent
@@ -240,8 +243,15 @@ class _PlacesSheet extends StatelessWidget {
                     '${p.groupName} · ${placeByLine(store, p.place, now)}',
                   ),
                   trailing: TextButton(
-                    onPressed: () =>
-                        _setHere(service, messenger, p, here: true),
+                    onPressed: () => _setHere(
+                      service,
+                      messenger,
+                      p,
+                      here: true,
+                      onRefused: () {
+                        if (nav.mounted) nav.pop();
+                      },
+                    ),
                     child: const Text('Put back'),
                   ),
                 ),
