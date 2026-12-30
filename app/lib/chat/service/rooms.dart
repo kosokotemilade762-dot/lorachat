@@ -92,6 +92,7 @@ mixin _Rooms on _ChatServiceCore {
       joined: true,
       protectedRoom: protected,
     );
+    _placesJoined(id);
     return id;
   }
 

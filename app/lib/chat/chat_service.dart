@@ -29,6 +29,7 @@ part 'service/announcing.dart';
 part 'service/images.dart';
 part 'service/location_lists.dart';
 part 'service/locations.dart';
+part 'service/place_sync.dart';
 part 'service/places.dart';
 part 'service/polls_and_pins.dart';
 part 'service/receiving.dart';
@@ -175,6 +176,7 @@ class ChatService extends _ChatServiceCore
         _Images,
         _LocationLists,
         _Locations,
+        _PlaceSync,
         _Places,
         _PollsAndPins,
         _RoomConfirmations,
@@ -1079,6 +1081,7 @@ abstract class _ChatServiceCore {
     if (up != _phonesUp) {
       _phonesUp = up;
       if (up && !link.isPhones) _announceOn(near!);
+      if (up) _placesLinkUp();
     }
     if (s == _lastState) return;
     final wasConnected = _lastState == LinkState.connected;
@@ -1090,6 +1093,7 @@ abstract class _ChatServiceCore {
       _scheduleAnnounce();
       _repeatTimer?.cancel();
       _repeatTimer = Timer(announceRepeat, announceNow);
+      _placesLinkUp();
     } else if (wasConnected) {
       _announceTimer?.cancel();
       _repeatTimer?.cancel();
@@ -1326,6 +1330,7 @@ abstract class _ChatServiceCore {
       t.cancel();
     }
     _disposeLists();
+    _disposePlaces();
   }
 
   // ------------------------------------------- what the core uses of its parts
@@ -1345,7 +1350,19 @@ abstract class _ChatServiceCore {
     ExtBody ext, {
     int? sentAt,
     bool sos,
+    bool repeat,
   });
+  List<Conversation> get placeGroups;
+  void catchUpOnPlaces();
+  Future<bool> _sendPlace(String conversationId, PlaceBody p);
+  void _askSoon(String room);
+  void _askLater(String room);
+  void _onPlacesReq(Conversation conv, PlacesReqBody req);
+  void _placeHeard(Conversation conv, PlaceBody p);
+  void _placeUnsent(String room, int id);
+  void _placesLinkUp();
+  void _placesJoined(String room);
+  void _disposePlaces();
   void _onPlace(
     Conversation conv,
     Frame f,

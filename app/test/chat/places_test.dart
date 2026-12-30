@@ -72,7 +72,6 @@ void main() {
   String lastLine(CrewHarness c) => c.room.messages.last.text;
 
   crewTest('A1: marking sends it twice; the group sees what, where, who', (c) {
-    final before = c.h.link.sent.length;
     final r = change(
       c,
       c.h.service.markPlace(crew, here, PlaceType.bathroom, name: ' By B '),
@@ -86,11 +85,11 @@ void main() {
     expect(c.h.store.places.single.place.id, p.id);
     expect(c.h.store.places.single.groupName, '#crew');
     expect(lastLine(c), 'You marked By B on the map');
+    final id = c.h.link.sent
+        .lastWhere((s) => s.type == FrameType.roomMsg)
+        .msgId;
     c.fake.elapse(const Duration(seconds: 25));
-    expect(
-      c.h.link.sent.skip(before).where((s) => s.type == FrameType.roomMsg),
-      hasLength(2),
-    );
+    expect(c.h.link.sent.where((s) => s.msgId == id), hasLength(2));
 
     final ada = c.h.peerNamed('Ada');
     c.hear(ada, place(7, by: ada.userId, at: c.now, type: 2));

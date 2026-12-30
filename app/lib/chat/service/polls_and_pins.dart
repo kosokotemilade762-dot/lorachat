@@ -3,7 +3,7 @@ part of '../chat_service.dart';
 /// Extended messages: polls, pinned messages and disappearing messages.
 mixin _PollsAndPins on _ChatServiceCore {
   /// Sends an EXTENDED body to a chat. In rooms it goes out twice, 20 s
-  /// apart; in DMs it's ACKed and retried.
+  /// apart (once without [repeat]); in DMs it's ACKed and retried.
   @override
   Future<String?> _sendExt(
     String conversationId,
@@ -11,6 +11,7 @@ mixin _PollsAndPins on _ChatServiceCore {
     int? sentAt,
     int? msgId,
     bool sos = false,
+    bool repeat = true,
   }) async {
     final (conv, peer, route, error) = _ready(conversationId, sos: sos);
     if (error != null) return error;
@@ -24,7 +25,7 @@ mixin _PollsAndPins on _ChatServiceCore {
         sentAt: sentAt ?? _nowS(),
         ext: ext,
       ).encode(),
-      repeat: true,
+      repeat: repeat,
     );
     return null;
   }
@@ -301,6 +302,8 @@ mixin _PollsAndPins on _ChatServiceCore {
         _onPollUpdate(conv.id, inner.sender, inner.sentAt, ext);
       case PlaceBody() when isRoom:
         _onPlace(conv, f, inner, ext, at);
+      case PlacesReqBody() when isRoom:
+        _onPlacesReq(conv, ext);
       case SosSeenBody() when isRoom:
         if (ext.toUser == store.me.userId) {
           store.addSosSeen(conv.id, ext.sosId, inner.sender);
