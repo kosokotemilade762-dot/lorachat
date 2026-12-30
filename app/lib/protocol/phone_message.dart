@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'crc16.dart';
 import 'frame.dart';
+import 'payloads.dart';
 
 /// Phone <-> phone Bluetooth messages (PROTOCOL.md §7).
 
@@ -24,6 +25,12 @@ sealed class PhoneMessage {
         return PhoneFrame(Uint8List.fromList(b.sublist(1)));
       case PhoneBye.kind when b.length == 1:
         return const PhoneBye();
+      case HistRooms.kind:
+        return HistRooms._decode(b);
+      case HistHave.kind:
+        return HistHave._decode(b);
+      case HistItem.kind:
+        return HistItem._decode(b);
       default:
         return null;
     }
@@ -65,6 +72,113 @@ class PhoneBye extends PhoneMessage {
   Uint8List encode() => Uint8List.fromList(const [kind]);
 }
 
+// ------------------------------ missed group messages (§7.8, DECISIONS #127)
+
+/// The groups this phone is in, in codes only their members can read.
+class HistRooms extends PhoneMessage {
+  const HistRooms(this.nonce, this.codes);
+  static const kind = 0x04;
+  static const codeNonceLength = 8;
+  static const maxCodes = 20;
+  final Uint8List nonce;
+  final List<int> codes;
+
+  static HistRooms? _decode(Uint8List b) {
+    const start = 1 + codeNonceLength;
+    if (b.length < start ||
+        (b.length - start) % 4 != 0 ||
+        b.length > start + 4 * maxCodes) {
+      return null;
+    }
+    return HistRooms(Uint8List.fromList(b.sublist(1, start)), [
+      for (var i = start; i < b.length; i += 4) readU32(b, i),
+    ]);
+  }
+
+  @override
+  Uint8List encode() {
+    final out = BytesBuilder()
+      ..addByte(kind)
+      ..add(nonce);
+    codes.take(maxCodes).forEach((c) => writeU32(out, c));
+    return out.toBytes();
+  }
+}
+
+/// What this phone has of one group.
+class HistHave extends PhoneMessage {
+  const HistHave({required this.room, required this.oldestS, required this.ids});
+  static const kind = 0x05;
+  static const maxIds = 60;
+
+  /// The group's code, as the other phone sent it.
+  final int room;
+
+  /// Age of the oldest one listed; 0 if the list is complete.
+  final int oldestS;
+
+  /// Message codes ([messageCode]).
+  final List<int> ids;
+
+  static HistHave? _decode(Uint8List b) {
+    if (b.length < 7 || (b.length - 7) % 3 != 0 || b.length > 7 + 3 * maxIds) {
+      return null;
+    }
+    final oldest = readU16(b, 5);
+    if (oldest > historyFor.inSeconds) return null;
+    return HistHave(
+      room: readU32(b, 1),
+      oldestS: oldest,
+      ids: [for (var i = 7; i < b.length; i += 3) readU24(b, i)],
+    );
+  }
+
+  @override
+  Uint8List encode() {
+    final out = BytesBuilder()..addByte(kind);
+    writeU32(out, room);
+    writeU16(out, oldestS);
+    ids.take(maxIds).forEach((i) => writeU24(out, i));
+    return out.toBytes();
+  }
+}
+
+/// One group message as it was first heard, still sealed.
+class HistItem extends PhoneMessage {
+  const HistItem({
+    required this.fromBoard,
+    required this.ageS,
+    required this.frame,
+  });
+  static const kind = 0x06;
+
+  /// First heard from a board, not from a phone.
+  final bool fromBoard;
+  final int ageS;
+  final Uint8List frame;
+
+  static HistItem? _decode(Uint8List b) {
+    if (b.length < 4 + frameOverhead || b.length > 4 + maxFrame || b[1] > 1) {
+      return null;
+    }
+    final age = readU16(b, 2);
+    if (age > historyFor.inSeconds) return null;
+    return HistItem(
+      fromBoard: b[1] == 1,
+      ageS: age,
+      frame: Uint8List.fromList(b.sublist(4)),
+    );
+  }
+
+  @override
+  Uint8List encode() {
+    final out = BytesBuilder()..add([kind, if (fromBoard) 1 else 0]);
+    writeU16(out, ageS);
+    out.add(frame);
+    return out.toBytes();
+  }
+}
+
 const _first = 0x80;
 const _last = 0x40;
 
@@ -92,7 +206,7 @@ class PhoneSplitter {
 
 /// Puts the pieces back together; a message with a missing piece is dropped.
 class PhoneJoiner {
-  static const maxMessage = maxFrame + 1;
+  static const maxMessage = maxFrame + 4; // a HistItem
   BytesBuilder? _parts;
   int _next = 0;
 

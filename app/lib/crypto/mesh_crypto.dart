@@ -254,6 +254,26 @@ abstract final class MeshCrypto {
     return Uint8List.fromList(mac.bytes.sublist(0, 8));
   }
 
+  // ---- Missed messages (§5.15) ----
+
+  /// What [sender] calls a group on its link with [receiver].
+  static Future<int> groupCode(
+    List<int> roomKey, {
+    required int sender,
+    required int receiver,
+    required List<int> nonce,
+  }) async {
+    final ids = ByteData(8)
+      ..setUint32(0, sender)
+      ..setUint32(4, receiver);
+    final mac = await _hmac.calculateMac([
+      ...utf8.encode('hist'),
+      ...ids.buffer.asUint8List(),
+      ...nonce,
+    ], secretKey: SecretKey(roomKey));
+    return ByteData.sublistView(Uint8List.fromList(mac.bytes)).getUint32(0);
+  }
+
   // ---- DM_ACK (§5.5) ----
 
   /// ROOM_ACK MAC (PROTOCOL.md §5.10). [ackerSrc] is the node sending it.
