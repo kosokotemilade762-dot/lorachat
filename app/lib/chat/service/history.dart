@@ -4,8 +4,10 @@ part of '../chat_service.dart';
 mixin _History on _ChatServiceCore {
   HistoryExchange? _exchange;
 
-  /// Swaps missed group messages with phones linked over [phones].
+  /// Swaps missed group messages, and photos, with phones linked over
+  /// [phones].
   void syncHistory(PhoneMeshLink phones) {
+    _syncPhotos(phones);
     phones.history = _exchange = HistoryExchange(
       userId: store.me.userId,
       now: link.now,

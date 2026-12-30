@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'photo.dart';
+
 /// Where a thumbnail bubble is (UI_GUIDELINES: placeholder → progress → image).
 enum ImageState {
   /// Received the offer; "Tap to load".
@@ -54,6 +56,9 @@ class SharedImage {
   /// Sender side: chunk frames the board has transmitted (incl. resends).
   int chunksSent = 0;
 
+  /// The full photo, if there is one (docs/design/missed-messages.md part E).
+  SharedPhoto? photo;
+
   double get progress => chunks == 0 ? 0 : received / chunks;
 
   SharedImage copy() => SharedImage(
@@ -65,7 +70,9 @@ class SharedImage {
     bytes: bytes,
     state: state,
     received: received,
-  )..chunksSent = chunksSent;
+  )
+    ..chunksSent = chunksSent
+    ..photo = photo;
 
   /// The text stored with the message (chat list preview, notifications).
   static const previewText = '🖼 Thumbnail';

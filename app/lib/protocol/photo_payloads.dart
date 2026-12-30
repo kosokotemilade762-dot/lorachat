@@ -31,6 +31,14 @@ class PhotoInfoBody extends ExtBody {
   @override
   int get sub => 17;
 
+  /// As saved in the database.
+  static PhotoInfoBody fromBytes(Uint8List b) => _decode(b);
+  Uint8List toBytes() {
+    final out = BytesBuilder();
+    _write(out);
+    return out.toBytes();
+  }
+
   static PhotoInfoBody _decode(Uint8List b) {
     ExtBody._length(b, 35, 'photo info');
     final p = PhotoInfoBody(

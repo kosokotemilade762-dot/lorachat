@@ -43,6 +43,8 @@ class TestCipher implements PayloadCipher {
   Future<Uint8List?> ackMac(String keyId, int ackedMsgId) async =>
       MeshCrypto.ackMac(_key(keyId)!, ackedMsgId);
   @override
+  Future<Uint8List?> photoKey(String keyId, Uint8List keySalt) async => null;
+  @override
   Future<Uint8List?> imageKey(String keyId, Uint8List keySalt) async {
     final k = _key(keyId);
     return k == null ? null : MeshCrypto.imageKey(k, keySalt);

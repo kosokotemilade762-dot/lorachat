@@ -39,6 +39,9 @@ abstract class PayloadCipher {
   /// [keyId] and the offer's [keySalt]. Null if there's no key for [keyId].
   Future<Uint8List?> imageKey(String keyId, Uint8List keySalt);
 
+  /// The same for a full photo (PROTOCOL.md §5.15).
+  Future<Uint8List?> photoKey(String keyId, Uint8List keySalt);
+
   /// 8-byte IMG_REQ MAC (PROTOCOL.md §3.8.4), or null if there's no key.
   Future<Uint8List?> imageReqMac(String keyId, int imgId, Uint8List bitmap);
 }

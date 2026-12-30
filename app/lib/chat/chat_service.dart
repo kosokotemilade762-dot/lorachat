@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import '../link/history_exchange.dart';
 import '../link/node_link.dart';
 import '../link/phone_mesh_link.dart';
+import '../link/photo_exchange.dart';
 import '../media/image_shrink.dart';
 import '../media/image_transfer.dart';
 import '../protocol/ble_message.dart';
@@ -33,6 +34,7 @@ part 'service/history_lora.dart';
 part 'service/images.dart';
 part 'service/location_lists.dart';
 part 'service/locations.dart';
+part 'service/photos.dart';
 part 'service/place_sync.dart';
 part 'service/places.dart';
 part 'service/polls_and_pins.dart';
@@ -182,6 +184,7 @@ class ChatService extends _ChatServiceCore
         _Images,
         _LocationLists,
         _Locations,
+        _Photos,
         _PlaceSync,
         _Places,
         _PollsAndPins,
@@ -975,9 +978,16 @@ abstract class _ChatServiceCore {
     if (img != null) {
       final bytes = img.bytes;
       if (bytes == null) return null;
+      final p = img.photo;
+      final full = p == null
+          ? null
+          : await store.loadPhoto(conversationId, found.$2);
       final error = await sendImage(
         conversationId,
         Thumbnail(bytes: bytes, width: img.width, height: img.height),
+        photo: full == null
+            ? null
+            : (bytes: full, width: p!.info.width, height: p.info.height),
       );
       if (error == null) store.removeMessage(conversationId, msgId);
       return error;
@@ -1043,6 +1053,7 @@ abstract class _ChatServiceCore {
       _repeatTimers.remove(m.msgId)?.cancel();
       _repeatFrame.remove(m.msgId);
     }
+    _forgetPhotos(conversationId, gone);
     store.deleteForMe(conversationId, gone, link.now());
     return gone.length;
   }
@@ -1347,13 +1358,18 @@ abstract class _ChatServiceCore {
     _disposePlaces();
     _disposeHistory();
     _disposeHistoryLora();
+    _disposePhotos();
   }
 
   // ------------------------------------------- what the core uses of its parts
 
   Future<bool> announceNow({bool signed});
   void _scheduleAnnounce();
-  Future<String?> sendImage(String conversationId, Thumbnail thumb);
+  Future<String?> sendImage(
+    String conversationId,
+    Thumbnail thumb, {
+    FullPhoto? photo,
+  });
   void _onIncomingImage(IncomingImage img);
   void _onOutgoingImage(OutgoingImage o);
   void _keepRecent(
@@ -1372,6 +1388,17 @@ abstract class _ChatServiceCore {
   void _onHistReq(Conversation conv, HistReqBody req, int sender, int sentAt);
   void _onHistMsg(Conversation conv, HistMsgBody b, int sender);
   void _disposeHistoryLora();
+  void _syncPhotos(PhoneMeshLink phones);
+  void _offerPhoto(Peer peer, int msgId, FullPhoto f);
+  void _onPhotoInfo(Conversation conv, PhotoInfoBody info, int sender);
+  void _photoFor(Conversation conv, ChatMessage m);
+  void _forgetPhotos(String conversationId, Iterable<ChatMessage> gone);
+  void _disposePhotos();
+  Future<String?> sendExtTo(
+    Peer peer,
+    ExtBody ext, {
+    void Function()? onDelivered,
+  });
   bool _haveRoom(Conversation conv, int userId, int msgId);
   void _replaceCopy(
     Conversation conv,

@@ -15,6 +15,7 @@ import 'ble_transport.dart';
 import 'history_exchange.dart';
 import 'node_link.dart';
 import 'phone_transport.dart';
+import 'photo_exchange.dart';
 
 class _Phone {
   _Phone(this.linkId, this.deviceId, {required this.outgoing});
@@ -33,6 +34,9 @@ class _Phone {
 
   /// Writes not finished yet.
   int writing = 0;
+
+  /// Missed messages waiting for a free moment: photos let them go first.
+  int patient = 0;
 
   double _relays = PhoneMeshLink.relayBurst.toDouble();
   DateTime? _relaysAt;
@@ -136,6 +140,9 @@ class PhoneMeshLink extends NodeLink {
 
   /// Missed group messages, from link to link (PROTOCOL.md §7.8).
   HistoryExchange? history;
+
+  /// Full photos (§7.9), after everything else.
+  PhotoExchange? photos;
 
   /// Gets every new frame that isn't for this phone's user.
   void Function(Frame f, {required bool direct})? onPassing;
@@ -285,7 +292,7 @@ class PhoneMeshLink extends NodeLink {
     _connecting.clear();
     for (final p in _phones.values) {
       p.helloTimer?.cancel();
-      if (p.userId != null) history?.onClosed(p.userId!);
+      if (p.userId case final user?) _sideClosed(user);
     }
     _phones.clear();
     _retryAt.clear();
@@ -400,7 +407,7 @@ class PhoneMeshLink extends NodeLink {
       case HistRooms() || HistHave() || HistItem():
         if (p.userId != null) history?.onMessage(p.userId!, m);
       case PhotoGet() || PhotoPiece():
-        break; // read, but not used yet (missed-messages.md S10)
+        if (p.userId != null) photos?.onMessage(p.userId!, m);
     }
   }
 
@@ -426,8 +433,8 @@ class PhoneMeshLink extends NodeLink {
       if (extra.outgoing) unawaited(_close(extra));
       return;
     }
-    history?.onLinked(user);
     if (state == LinkState.connected) {
+      _sideOpened(user);
       final a = _announce;
       if (a != null) {
         unawaited(_write(p, PhoneFrame(_frame(a, msgId: _newId()).encode())));
@@ -446,6 +453,17 @@ class PhoneMeshLink extends NodeLink {
       ).encode(),
     );
     setState(LinkState.connected); // ChatService announces us now
+    _sideOpened(user);
+  }
+
+  void _sideOpened(int user) {
+    history?.onLinked(user);
+    photos?.onLinked(user);
+  }
+
+  void _sideClosed(int user) {
+    history?.onClosed(user);
+    photos?.onClosed(user);
   }
 
   int _newId() => _rng.nextInt(0xFFFFFFFF) + 1;
@@ -643,7 +661,7 @@ class PhoneMeshLink extends NodeLink {
     _far.removeWhere((_, via) => (via..remove(p)).isEmpty);
     if (_bridge == p) _bridge = _bridgeAt = null;
     if (p.userId != null && !near.contains(p.userId)) {
-      history?.onClosed(p.userId!);
+      _sideClosed(p.userId!);
     }
     if (state == LinkState.connected && nearby == 0) {
       setState(LinkState.scanning);
@@ -714,14 +732,16 @@ class PhoneMeshLink extends NodeLink {
     return f.dst == phoneIdOf(user);
   }
 
-  /// For what can wait (missed messages): goes out once nothing else is
-  /// waiting for this link. False if it didn't get there.
-  Future<bool> sendWhenIdle(int user, PhoneMessage m) async {
+  /// For what can wait (missed messages, and photos [last]): goes out once
+  /// nothing else is waiting for this link. False if it didn't get there.
+  Future<bool> sendWhenIdle(int user, PhoneMessage m, {bool last = false}) async {
     while (true) {
       final p = _phones.values.where((p) => p.userId == user).firstOrNull;
       if (p == null) return false;
-      if (p.writing == 0) return _write(p, m);
+      if (p.writing == 0 && !(last && p.patient > 0)) return _write(p, m);
+      if (!last) p.patient++;
       await p.tail;
+      if (!last) p.patient--;
     }
   }
 
