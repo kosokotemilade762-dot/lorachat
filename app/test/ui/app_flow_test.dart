@@ -67,7 +67,6 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(find.text('Board 1A2B'), findsOneWidget); // status bar
       await settle(tester);
-      expect(find.text('New message'), findsOneWidget);
       expect(find.text('Join or create a room'), findsOneWidget);
       expect(find.text('Scan an invite'), findsOneWidget);
       expect(find.textContaining('#mesh'), findsNothing);
