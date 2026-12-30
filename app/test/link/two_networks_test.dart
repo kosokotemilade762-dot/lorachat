@@ -46,6 +46,7 @@ void main() {
     kofi.link.real.connect(_board);
     ada.link.setUsePhones(true);
     fake.elapse(settle);
+    kofi.board.writes.clear(); // the group's first question about places
     return (ada, kofi);
   }
 
@@ -320,12 +321,17 @@ void main() {
         fake.elapse(const Duration(seconds: 2));
         kofi.chat.sendText(testGroup, 'for the old room');
         fake.elapse(const Duration(seconds: 1));
+        final held = kofi.store.conversation(testGroup)!.messages.single;
         kofi.store.removeConversation(testGroup);
         joinGroup(fake, kofi.chat);
         kofi.board.failConnect = false;
         fake.elapse(const Duration(minutes: 1));
         expect(kofi.link.state, LinkState.connected);
-        expect(lora(kofi, FrameType.roomMsg), isEmpty);
+        // The new room asks for its places, but the text stays here.
+        expect(
+          lora(kofi, FrameType.roomMsg).map((m) => m.msgId),
+          isNot(contains(held.msgId)),
+        );
       });
     });
 

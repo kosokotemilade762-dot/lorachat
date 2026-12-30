@@ -433,6 +433,7 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
         joinGroup(fake, h.service, quiet: true);
+        h.link.sent.clear();
         final positions = FakePositions();
         final loc = LocationService(
           service: h.service,
@@ -617,8 +618,9 @@ void main() {
           headings: NoHeadingSource(),
           now: h2.link.now,
         );
-        // Both harnesses seed Random(3); draw one id so h2's next id isn't
+        // Both harnesses seed Random(3); draw two ids so h2's next id isn't
         // the same as the old bubble's by coincidence.
+        h2.service.announceNow();
         h2.service.announceNow();
         loc.resumeSos();
         fake.elapse(const Duration(seconds: 1));
@@ -774,6 +776,7 @@ void main() {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity)..connect(fake);
       joinGroup(fake, h.service, quiet: true);
+      h.link.sent.clear();
       h.service.sendPin(testGroup, fixAt(here));
       final ada = h.peerNamed('Ada');
       final dm = h.service.openDirect(h.store.peer(ada.userId)!);
