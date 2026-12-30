@@ -15,7 +15,7 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S3b: formats for photos | `missed-8-photo-formats` | #46, on #45 | app tests green |
 | S4: keep the last 6 hours | `missed-9-keep` | #47, on #46 | app tests green |
 | S5: two phones | `missed-10-two-phones` | #48, on #47 | app tests green |
-| S6: what you see | `missed-11-what-you-see` | #49, on #48 | see the pull request |
+| S6: what you see | `missed-11-what-you-see` | #49, on #48 | app tests green |
 | S7: onward and limits | not started | goes on top of #49 | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
