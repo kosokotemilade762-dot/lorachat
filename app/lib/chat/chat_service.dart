@@ -29,6 +29,7 @@ part 'service/announcing.dart';
 part 'service/images.dart';
 part 'service/location_lists.dart';
 part 'service/locations.dart';
+part 'service/places.dart';
 part 'service/polls_and_pins.dart';
 part 'service/receiving.dart';
 part 'service/room_confirmations.dart';
@@ -174,6 +175,7 @@ class ChatService extends _ChatServiceCore
         _Images,
         _LocationLists,
         _Locations,
+        _Places,
         _PollsAndPins,
         _RoomConfirmations,
         _Receiving {
@@ -1338,7 +1340,19 @@ abstract class _ChatServiceCore {
     GeoFix fix, {
     bool approximate = false,
   });
-  Future<String?> _sendExt(String conversationId, ExtBody ext, {bool sos});
+  Future<String?> _sendExt(
+    String conversationId,
+    ExtBody ext, {
+    int? sentAt,
+    bool sos,
+  });
+  void _onPlace(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    PlaceBody p,
+    DateTime at,
+  );
   Future<String?> sendPoll(
     String conversationId,
     String question,

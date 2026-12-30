@@ -299,6 +299,8 @@ mixin _PollsAndPins on _ChatServiceCore {
         }
       case VoteBody() || PollCloseBody() when isRoom:
         _onPollUpdate(conv.id, inner.sender, inner.sentAt, ext);
+      case PlaceBody() when isRoom:
+        _onPlace(conv, f, inner, ext, at);
       case SosSeenBody() when isRoom:
         if (ext.toUser == store.me.userId) {
           store.addSosSeen(conv.id, ext.sosId, inner.sender);
