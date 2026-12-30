@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../protocol/payloads.dart' show DisappearTimer;
 import 'extra_json.dart';
 import 'message.dart';
+import 'place.dart';
 
 enum ConversationKind { room, direct }
 
@@ -58,6 +59,10 @@ class Conversation {
           .take(maxPins)
           .toList();
 
+  /// Marks on the map for this group, by place id: the ones there, and the
+  /// ones removed lately (PROTOCOL.md §3.6.5).
+  final Map<int, Place> places = {};
+
   /// A picture for a room, picked on this phone (an avatar code), or null.
   int? avatar;
 
@@ -72,6 +77,7 @@ class Conversation {
       'pm': [
         for (final p in pins.values) [p.msgId, p.at, p.on ? 1 : 0, p.by],
       ],
+    if (places.isNotEmpty) 'pl': [for (final p in places.values) p.toJson()],
     if (avatar != null) 'av': avatar,
     if (pinOrder != null) 'pin': pinOrder,
     if (mutedUntil != null) 'mu': mutedUntil!.millisecondsSinceEpoch,
@@ -91,6 +97,11 @@ class Conversation {
     for (final p in (j['pm'] as List? ?? const []).cast<List<Object?>>()) {
       final v = p.cast<int>();
       pins[v[0]] = MessagePin(msgId: v[0], at: v[1], on: v[2] == 1, by: v[3]);
+    }
+    places.clear();
+    for (final e in (j['pl'] as List? ?? const []).cast<List<Object?>>()) {
+      final p = placeFromJson(e);
+      places[p.id] = p;
     }
     final mu = j['mu'] as int?;
     mutedUntil = mu == null ? null : DateTime.fromMillisecondsSinceEpoch(mu);
