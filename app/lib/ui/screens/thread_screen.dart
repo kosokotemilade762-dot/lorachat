@@ -407,15 +407,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
       onCancelReply: () => setState(() => _replyTo = null),
       onLocation: () => showShareLocationSheet(context, conv.id),
       onAttach: isRoom ? null : () => showThumbnailSheet(context, conv.id),
-      onPoll: isRoom && conv.id != ChatService.meshRoomId
+      onPoll: isRoom
           ? () => showPollSheet(context, conv.id)
           : null,
-      canBeUrgent: conv.id != ChatService.meshRoomId,
       onSendOptions: (t) async {
-        final how = await showSendOptions(
-          context,
-          public: conv.id == ChatService.meshRoomId,
-        );
+        final how = await showSendOptions(context);
         if (how == null || !context.mounted) return false;
         unawaited(how.urgent ? AppHaptics.urgent() : AppHaptics.send());
         final quoted = _replyTo;

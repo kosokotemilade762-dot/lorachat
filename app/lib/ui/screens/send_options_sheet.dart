@@ -9,11 +9,8 @@ import '../widgets/glass.dart';
 /// How to send the message you typed (long-press on Send).
 typedef SendChoice = ({MessageEffect effect, bool urgent});
 
-/// Asks for an effect or Urgent. In #mesh ([public]) only the small effects.
-Future<SendChoice?> showSendOptions(
-  BuildContext context, {
-  required bool public,
-}) => showGlassSheet<SendChoice>(
+/// Asks for an effect or Urgent.
+Future<SendChoice?> showSendOptions(BuildContext context) => showGlassSheet<SendChoice>(
   context: context,
   isScrollControlled: true,
   builder: (sheet) {
@@ -64,14 +61,13 @@ Future<SendChoice?> showSendOptions(
               ),
               child: Text('Send with…', style: text.titleLarge),
             ),
-            if (!public)
-              option(
-                AppIcons.warning,
-                'Urgent',
-                'Rings and repeats until they open it',
-                (effect: MessageEffect.none, urgent: true),
-                color: AppColors.warning,
-              ),
+            option(
+              AppIcons.warning,
+              'Urgent',
+              'Rings and repeats until they open it',
+              (effect: MessageEffect.none, urgent: true),
+              color: AppColors.warning,
+            ),
             heading('Bubble'),
             for (final (e, d) in const [
               (MessageEffect.slam, 'Lands hard'),
@@ -85,28 +81,13 @@ Future<SendChoice?> showSendOptions(
                 d,
                 (effect: e, urgent: false),
               ),
-            if (!public) ...[
-              heading('Full screen'),
-              for (final (e, d) in const [
-                (MessageEffect.confetti, 'Falls over the whole screen'),
-                (MessageEffect.fireworks, 'Bursts at the top'),
-                (MessageEffect.lasers, 'Sweeping light beams'),
-              ])
-                option(AppIcons.party, e.label, d, (
-                  effect: e,
-                  urgent: false,
-                )),
-            ] else
-              Padding(
-                padding: const EdgeInsets.all(AppSizes.pagePadding),
-                child: Text(
-                  'Urgent and full-screen effects work in direct messages and '
-                  'private rooms. For an emergency here, use SOS on the map.',
-                  style: text.bodyMedium?.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ),
+            heading('Full screen'),
+            for (final (e, d) in const [
+              (MessageEffect.confetti, 'Falls over the whole screen'),
+              (MessageEffect.fireworks, 'Bursts at the top'),
+              (MessageEffect.lasers, 'Sweeping light beams'),
+            ])
+              option(AppIcons.party, e.label, d, (effect: e, urgent: false)),
             const SizedBox(height: AppSizes.gap),
           ],
         ),

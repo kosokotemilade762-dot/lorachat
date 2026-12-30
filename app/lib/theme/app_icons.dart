@@ -36,7 +36,6 @@ abstract final class AppIcons {
   static IconData get advanced => PhosphorLight.slidersHorizontal;
   static IconData get close => PhosphorLight.x;
   static IconData get lock => PhosphorLight.lockSimple;
-  static IconData get publicRoom => PhosphorLight.globe;
   static IconData get leave => PhosphorLight.signOut;
   static IconData get fingerprint => PhosphorLight.fingerprint;
   static IconData get edit => PhosphorLight.pencilSimple;
