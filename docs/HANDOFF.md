@@ -31,14 +31,14 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | CodeRabbit: missed messages in the chat | `missed-22-history-chat` | #62, on #61 | app tests green |
 | CodeRabbit: photos | `missed-23-photo-fixes` | #63, on #62 | app tests green |
 | Group codes count for one link only (#134) | `missed-24-fresh-codes` | #64, on #63 | app tests green |
-| CodeRabbit, last round | `missed-25-last-fixes` | #65, on #64 | see its checks |
+| CodeRabbit, last round | `missed-25-last-fixes` | #65, on #64 | app tests green |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. #40 to #59 show the red `mesh-core` check; from #60 on it is green, with the check unchanged.
 
 **All slices are built and reviewed**, by us and by CodeRabbit (2026-12-30, #39 to #57 and #59; its findings are fixed in #60 to #63, not in the
-pull request they were found in). Its second round (#60 to #63) is fixed in #65. **Next:** the owner's `docs/PHASE_HISTORY.md`, after tests 1 to 6 of
+pull request they were found in). Its second round (#60 to #63) is fixed in #65; there is no third. **Next:** the owner's `docs/PHASE_HISTORY.md`, after tests 1 to 6 of
 `docs/PHASE_BLUETOOTH.md`. Merge nothing. `tmp-debug-s8` is a scratch branch with code broken on purpose: never merge it.
 
 **Known:** two screenshot tests fail when asked for with `[shots]`: `big_update_shots_test.dart` dark (an SOS starts Bluetooth, which tests don't have) and
