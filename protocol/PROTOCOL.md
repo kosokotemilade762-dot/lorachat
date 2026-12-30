@@ -435,7 +435,7 @@ cut off.
 
 - **Ask** a random 2–20 s after the board or the first phone connects, after joining a room, and when the map
   opens. While a room has places, also about every 30 min. At most once per 10 min and room: earlier
-  questions wait until then.
+  questions wait until then. One that didn't get out is tried again after 30 s, 5 times at most.
 - **Answer** with every version you have that isn't in the list, newest first: the first after a random
   1–8 s, then one every 6 s. When somebody else sends one, skip that one; if
   their `user_id` is lower than yours, also wait 13–16 s, so that one phone does the work. Another request

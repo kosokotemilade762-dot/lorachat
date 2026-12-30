@@ -124,7 +124,11 @@ mixin _Places on _ChatServiceCore {
     if (p.at > _nowS() + _maxAheadS) return;
     final before = conv.places[p.id];
     final news = store.applyPlace(conv.id, p);
-    _placeHeard(conv, p, inner.sender);
+    // Not what the board kept while we were away: that says nothing about who
+    // has it now.
+    if (link.now().difference(at) < const Duration(seconds: 30)) {
+      _placeHeard(conv, p, inner.sender);
+    }
     if (!news) return;
     _askLater(conv.id);
     // A copy for somebody who missed it isn't news.

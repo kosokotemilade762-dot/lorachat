@@ -85,6 +85,7 @@ mixin _Rooms on _ChatServiceCore {
       // Same name, different password: a different room. Start it fresh.
       store.removeConversation(id);
     }
+    final isNew = store.conversation(id) == null;
     store.ensureRoom(
       id,
       name,
@@ -92,7 +93,7 @@ mixin _Rooms on _ChatServiceCore {
       joined: true,
       protectedRoom: protected,
     );
-    _placesJoined(id);
+    isNew ? _placesJoined(id) : catchUpOnPlaces();
     return id;
   }
 

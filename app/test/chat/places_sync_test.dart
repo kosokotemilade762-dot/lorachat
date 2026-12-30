@@ -10,6 +10,7 @@ import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/link/node_link.dart';
+import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/secret_store.dart';
@@ -156,6 +157,37 @@ void main() {
       expect(one.link.state, LinkState.connected);
       expect([shown(two), shown(three)], everyElement({'Water'}));
       expect(lines(three).last, contains('One'));
+    });
+  });
+
+  test('a board that says late who it is: the question still goes out', () {
+    fakeAsync((fake) {
+      final ([one, two, _], _) = scene(fake, members: 1);
+      mark(fake, one, PlaceType.food);
+      fake.elapse(const Duration(minutes: 1));
+      two.board.failConnect = true;
+      two.board.drop();
+      fake.elapse(const Duration(seconds: 5));
+      join(fake, two);
+      two.board
+        ..failConnect = false
+        ..noInfo = true;
+      fake.elapse(const Duration(seconds: 50));
+      expect(two.store.places, isEmpty);
+      two.board
+        ..noInfo = false
+        ..toPhone(
+          BleNodeInfo(
+            nodeId: 0x0202,
+            protoVer: 1,
+            defaultTtl: 3,
+            queueDepth: 0,
+            batteryMv: 0,
+            fwVersion: '0.4.0',
+          ),
+        );
+      fake.elapse(const Duration(minutes: 3));
+      expect(shown(two), {'Food'});
     });
   });
 
