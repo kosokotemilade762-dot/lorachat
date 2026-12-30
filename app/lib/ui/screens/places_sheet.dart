@@ -38,8 +38,10 @@ Future<void> showPlacesSheet(BuildContext context) {
   );
 }
 
-/// "Bathroom · #crew · 240 m NE" (what it is only if it has its own name).
-String placeLine(GroupPlace p, GeoPoint? me) => [
+/// "21:30 · Meet-up · #crew · 240 m NE" (what it is only if it has its own
+/// name).
+String placeLine(GroupPlace p, GeoPoint? me, DateTime now) => [
+  ?p.place.meetText(now),
   if (p.place.name.isNotEmpty) p.place.kind.label,
   p.groupName,
   if (me != null)
@@ -121,7 +123,7 @@ class _PlaceSheet extends StatelessWidget {
             Text(p.place.label, style: text.headlineSmall),
             const SizedBox(height: 4),
             Text(
-              placeLine(p, me),
+              placeLine(p, me, now),
               style: text.titleMedium?.copyWith(color: AppColors.accent),
             ),
             const SizedBox(height: 4),
@@ -217,7 +219,7 @@ class _PlacesSheet extends StatelessWidget {
                   color: AppColors.accent,
                 ),
                 title: Text(p.place.label),
-                subtitle: Text(placeLine(p, me)),
+                subtitle: Text(placeLine(p, me, now)),
                 onTap: () {
                   nav.pop();
                   if (map.mounted) showPlaceSheet(map, p);

@@ -116,39 +116,57 @@ mixin _Places on _ChatServiceCore {
     _placeHeard(conv, p);
     if (!news) return;
     _askLater(conv.id);
-    // A copy for somebody who missed it isn't news.
-    if (inner.sender == p.by && inner.sentAt == p.at) {
-      _placeNotice(conv, before, p, f.msgId, at);
+    // A copy for somebody who missed it isn't news, unless they can still go.
+    final meet = _isNewMeetUp(before, p);
+    if (meet || inner.sender == p.by && inner.sentAt == p.at) {
+      final line = _placeNotice(conv, before, p, f.msgId, at);
+      if (meet && line != null) store.announceMeetUp(conv.id, line);
     }
   }
 
+  /// A meet-up without a time means about now.
+  static const _meetNowFor = Duration(minutes: 30);
+
+  /// Somebody else's meet-up, new or put back, that you can still make.
+  bool _isNewMeetUp(Place? before, Place p) {
+    if (!p.here || p.kind != PlaceType.meetUp) return false;
+    if (before != null && before.here || p.by == store.me.userId) return false;
+    if (store.isBlocked(p.by)) return false;
+    final now = link.now();
+    return (p.meetTime ?? p.changedAt.add(_meetNowFor)).isAfter(now);
+  }
+
   /// "Sam marked Bathroom on the map", as a small line in the chat.
-  void _placeNotice(
+  ChatMessage? _placeNotice(
     Conversation c,
     Place? before,
     Place p,
     int msgId,
     DateTime at,
   ) {
-    if (!p.here && !(before?.here ?? false)) return; // we never showed it
+    if (!p.here && !(before?.here ?? false)) return null; // never showed it
     final mine = p.by == store.me.userId;
     final who = mine ? 'You' : store.peer(p.by)?.displayName ?? 'Someone';
-    store.addNotice(
-      c.id,
-      ChatMessage(
-        msgId: msgId,
-        text: !p.here
-            ? '$who removed ${p.label} from the map'
-            : before != null && !before.here
-            ? '$who put ${p.label} back on the map'
-            : '$who marked ${p.label} on the map',
-        outgoing: mine,
-        at: at,
-        senderUserId: p.by,
-        senderName: who,
-        status: DeliveryStatus.delivered,
-        notice: true,
-      ),
+    final time = p.meetText(link.now());
+    final line = ChatMessage(
+      msgId: msgId,
+      text: !p.here
+          ? '$who removed ${p.label} from the map'
+          : before != null && !before.here
+          ? '$who put ${p.label} back on the map'
+          : p.kind == PlaceType.meetUp
+          ? '$who set a meet-up'
+                '${p.name.isEmpty ? '' : ': ${p.name}'}'
+                '${time == null ? '' : ', $time'}'
+          : '$who marked ${p.label} on the map',
+      outgoing: mine,
+      at: at,
+      senderUserId: p.by,
+      senderName: who,
+      status: DeliveryStatus.delivered,
+      notice: true,
     );
+    store.addNotice(c.id, line);
+    return line;
   }
 }

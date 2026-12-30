@@ -34,6 +34,9 @@ enum ChatEventKind {
 
   /// Disappearing messages went away: their notification goes too.
   expired,
+
+  /// Someone set a meet-up on the map; [ChatEvent.message] says so.
+  meetUp,
 }
 
 class ChatEvent {

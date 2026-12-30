@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -68,6 +70,9 @@ abstract class NotificationSink {
   });
   Future<void> requestPermission();
   Future<void> show(MessageAlert alert);
+
+  /// Shows [alert] later, unless it's cancelled (or planned again) first.
+  Future<void> showAt(MessageAlert alert, DateTime at);
   Future<void> cancel(int id);
 }
 
@@ -80,6 +85,8 @@ class NoNotifications implements NotificationSink {
   Future<void> requestPermission() async {}
   @override
   Future<void> show(MessageAlert alert) async {}
+  @override
+  Future<void> showAt(MessageAlert alert, DateTime at) async {}
   @override
   Future<void> cancel(int id) async {}
 }
@@ -231,6 +238,52 @@ class PluginNotificationSink implements NotificationSink {
     if (kIsWeb) return;
     if (a.urgent) return _showUrgent(a);
     if (a.sosMsgId != null) return _showSos(a);
+    try {
+      await _plugin.show(
+        id: a.id,
+        title: a.title,
+        body: a.body,
+        notificationDetails: _details(a),
+        payload: a.conversationId,
+      );
+    } catch (e) {
+      debugPrint('Notification failed: $e');
+    }
+  }
+
+  /// Notifications waiting for their time (Android).
+  final Map<int, Timer> _later = {};
+
+  /// iOS keeps the plan itself, also with the app closed. On Android the app
+  /// keeps running while the board is connected, so a timer does it: the
+  /// system's own scheduler can be many minutes late.
+  @override
+  Future<void> showAt(MessageAlert a, DateTime at) async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      _later[a.id]?.cancel();
+      _later[a.id] = Timer(at.difference(DateTime.now()), () {
+        _later.remove(a.id);
+        show(a);
+      });
+      return;
+    }
+    try {
+      await _plugin.zonedSchedule(
+        id: a.id,
+        title: a.title,
+        body: a.body,
+        scheduledDate: tz.TZDateTime.from(at, tz.UTC),
+        notificationDetails: _details(a),
+        androidScheduleMode: AndroidScheduleMode.inexact,
+        payload: a.conversationId,
+      );
+    } catch (e) {
+      debugPrint('Reminder failed: $e');
+    }
+  }
+
+  static NotificationDetails _details(MessageAlert a) {
     final android = AndroidNotificationDetails(
       a.loud ? _loudChannel : _quietChannel,
       a.loud ? 'Messages' : 'Messages while the app is open',
@@ -263,17 +316,7 @@ class PluginNotificationSink implements NotificationSink {
       presentList: true,
       presentSound: a.loud,
     );
-    try {
-      await _plugin.show(
-        id: a.id,
-        title: a.title,
-        body: a.body,
-        notificationDetails: NotificationDetails(android: android, iOS: ios),
-        payload: a.conversationId,
-      );
-    } catch (e) {
-      debugPrint('Notification failed: $e');
-    }
+    return NotificationDetails(android: android, iOS: ios);
   }
 
   /// URGENT (fix 10): highest priority, sound and a long vibration, and the
@@ -403,6 +446,7 @@ class PluginNotificationSink implements NotificationSink {
   @override
   Future<void> cancel(int id) async {
     if (kIsWeb) return;
+    _later.remove(id)?.cancel();
     try {
       await _plugin.cancel(id: id);
       await _cancelSosRepeats(id);

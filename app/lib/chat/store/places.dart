@@ -34,6 +34,10 @@ mixin _StoredPlaces on _ChatStoreCore {
     return c.places.containsKey(p.id);
   }
 
+  void announceMeetUp(String conversationId, ChatMessage line) => _events.add(
+    ChatEvent(ChatEventKind.meetUp, conversationId, message: line),
+  );
+
   void _keepNewest(Conversation c, bool Function(Place p) test, int most) {
     final all = c.places.values.where(test).toList();
     if (all.length <= most) return;
