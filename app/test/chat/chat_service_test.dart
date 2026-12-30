@@ -22,6 +22,8 @@ import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
+import '../support/group.dart';
+
 /// FakeNodeLink that also records every SEND the app gives the board.
 class RecordingLink extends FakeNodeLink {
   RecordingLink({required super.world, super.random, super.now, super.timings});
@@ -160,14 +162,15 @@ void main() {
   });
 
   test(
-    '#mesh message: handed -> on air -> delivered, heard by 2 (ROOM_ACK)',
+    'group message: handed -> on air -> delivered, heard by 2 (ROOM_ACK)',
     () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
-        h.service.sendText(ChatService.meshRoomId, 'hello venue');
+        joinGroup(fake, h.service);
+        h.service.sendText(testGroup, 'hello venue');
         fake.flushMicrotasks();
-        final msg = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+        final msg = h.store.conversation(testGroup)!.messages.last;
         expect(msg.status, DeliveryStatus.handed);
         fake.elapse(const Duration(seconds: 1));
         expect(msg.status, DeliveryStatus.transmitted);
@@ -186,14 +189,15 @@ void main() {
   );
 
   test(
-    '#mesh message nobody ACKs: retried after 15 s and 30 s, stays on air',
+    'group message nobody ACKs: retried after 15 s and 30 s, stays on air',
     () {
       fakeAsync((fake) {
         final h = Harness(fake, lossyWorld, identity);
         h.connect(fake);
-        h.service.sendText(ChatService.meshRoomId, 'anyone?');
+        joinGroup(fake, h.service);
+        h.service.sendText(testGroup, 'anyone?');
         fake.flushMicrotasks();
-        final msg = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+        final msg = h.store.conversation(testGroup)!.messages.last;
         fake.elapse(const Duration(minutes: 2));
         final sends = h.link.sent.where((s) => s.msgId == msg.msgId).toList();
         expect(sends, hasLength(3)); // first + 2 retries
@@ -297,27 +301,29 @@ void main() {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity);
       h.connect(fake);
-      h.service.sendText(ChatService.meshRoomId, 'going...');
+      joinGroup(fake, h.service);
+      h.service.sendText(testGroup, 'going...');
       fake.flushMicrotasks();
       h.link.simulateSignalLoss();
       fake.flushMicrotasks();
       expect(
-        h.store.conversation(ChatService.meshRoomId)!.messages.last.status,
+        h.store.conversation(testGroup)!.messages.last.status,
         DeliveryStatus.failed,
       );
     });
   });
 
-  test('#mesh chatter is decrypted and counts as unread', () {
+  test('group chatter is decrypted and counts as unread', () {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity, timings: fastChatter);
       h.connect(fake);
+      joinGroup(fake, h.service);
       fake.elapse(const Duration(seconds: 30));
-      final room = h.store.conversation(ChatService.meshRoomId)!;
+      final room = h.store.conversation(testGroup)!;
       expect(room.messages.where((m) => !m.outgoing), isNotEmpty);
       expect(room.unread, greaterThan(0));
-      expect(room.messages.first.senderName, isIn(['Ada', 'Kofi', 'Mia']));
-      expect(room.messages.first.text, isIn(DemoWorld.roomLines));
+      expect(room.messages.first.senderName, isIn(['Kofi', 'Mia']));
+      expect(room.messages.first.text, isIn(DemoWorld.crewLines));
     });
   });
 
@@ -391,8 +397,8 @@ void main() {
   );
 
   group('room ACKs (PROTOCOL.md §5.11)', () {
-    /// A #mesh text from Ada's board, sealed with the #mesh key.
-    Frame meshText(
+    /// A group text from Ada's board, sealed with the group's key.
+    Frame groupText(
       Harness h,
       FakeAsync fake,
       int msgId, {
@@ -400,8 +406,8 @@ void main() {
       int ttl = 3, // straight from Ada's board (the app's TTL is 3)
     }) {
       final ada = h.peerNamed('Ada');
-      final key = h.keys.room(MeshCrypto.meshRoomName)!;
-      final tag = h.store.conversation(ChatService.meshRoomId)!.roomTag!;
+      final key = h.keys.room(DemoWorld.crewRoom)!;
+      final tag = h.store.conversation(testGroup)!.roomTag!;
       final inner = InnerPlaintext(
         sender: ada.userId,
         sentAt: 1797457260,
@@ -433,7 +439,7 @@ void main() {
     }
 
     Frame ackFrom(Harness h, FakeAsync fake, int fromNode, Frame acked) {
-      final key = h.keys.room(MeshCrypto.meshRoomName)!;
+      final key = h.keys.room(DemoWorld.crewRoom)!;
       late Uint8List mac;
       MeshCrypto.roomAckMac(
         key,
@@ -450,7 +456,7 @@ void main() {
         dst: broadcastId,
         msgId: 0x0A000000 + fromNode,
         payload: RoomAckPayload(
-          roomTag: h.store.conversation(ChatService.meshRoomId)!.roomTag!,
+          roomTag: h.store.conversation(testGroup)!.roomTag!,
           ackedSrc: acked.src,
           ackedMsgId: acked.msgId,
           mac: mac,
@@ -467,7 +473,8 @@ void main() {
         fakeAsync((fake) {
           final h = Harness(fake, world, identity);
           h.connect(fake);
-          final f = meshText(h, fake, 0x51000001);
+          joinGroup(fake, h.service);
+          final f = groupText(h, fake, 0x51000001);
           h.link.hearFrame(f);
           fake.elapse(const Duration(milliseconds: 900));
           expect(acksSent(h), isEmpty, reason: 'waits at least 1 s');
@@ -479,7 +486,7 @@ void main() {
           expect([a.ackedSrc, a.ackedMsgId], [f.src, f.msgId]);
           late Uint8List mac;
           MeshCrypto.roomAckMac(
-            h.keys.room(MeshCrypto.meshRoomName)!,
+            h.keys.room(DemoWorld.crewRoom)!,
             h.link.nodeInfo!.nodeId,
             f.src,
             f.msgId,
@@ -488,7 +495,7 @@ void main() {
           expect(a.mac, mac);
           // The message shows its send time from sent_at.
           final m = h.store
-              .conversation(ChatService.meshRoomId)!
+              .conversation(testGroup)!
               .messages
               .firstWhere((m) => m.msgId == f.msgId);
           expect(m.sentAt, DateTime.fromMillisecondsSinceEpoch(1797457260000));
@@ -502,12 +509,13 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
-        h.link.hearFrame(meshText(h, fake, 0x51000009, ttl: 2));
+        joinGroup(fake, h.service);
+        h.link.hearFrame(groupText(h, fake, 0x51000009, ttl: 2));
         fake.elapse(const Duration(seconds: 10));
         expect(acksSent(h), isEmpty);
         expect(
           h.store
-              .conversation(ChatService.meshRoomId)!
+              .conversation(testGroup)!
               .messages
               .where((m) => m.msgId == 0x51000009),
           hasLength(1),
@@ -522,6 +530,7 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
+        joinGroup(fake, h.service);
         for (var i = 0; i < 60; i++) {
           h.link.hearFrame(
             Frame(
@@ -535,7 +544,7 @@ void main() {
           );
         }
         for (var i = 0; i < 200; i++) {
-          h.link.hearFrame(meshText(h, fake, 0x52000000 + i));
+          h.link.hearFrame(groupText(h, fake, 0x52000000 + i));
         }
         fake.elapse(const Duration(seconds: 10));
         expect(acksSent(h).length, inInclusiveRange(5, 45));
@@ -549,11 +558,12 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
-        final f = meshText(h, fake, 0x51000010);
+        joinGroup(fake, h.service);
+        final f = groupText(h, fake, 0x51000010);
         h.link.storedFrame(f, 600); // heard 10 min ago, phone was away
         fake.elapse(const Duration(seconds: 10));
         final m = h.store
-            .conversation(ChatService.meshRoomId)!
+            .conversation(testGroup)!
             .messages
             .firstWhere((m) => m.msgId == f.msgId);
         expect(m.at, h.link.now().subtract(const Duration(seconds: 610)));
@@ -568,7 +578,8 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
-        final f = meshText(h, fake, 0x51000002);
+        joinGroup(fake, h.service);
+        final f = groupText(h, fake, 0x51000002);
         h.link.hearFrame(f);
         h.link.hearFrame(ackFrom(h, fake, 0x0C01, f));
         h.link.hearFrame(ackFrom(h, fake, 0x0C02, f));
@@ -583,7 +594,8 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
-        final f = meshText(h, fake, 0x51000003);
+        joinGroup(fake, h.service);
+        final f = groupText(h, fake, 0x51000003);
         h.link.hearFrame(f);
         h.link.hearFrame(ackFrom(h, fake, 0x0C01, f));
         fake.elapse(const Duration(seconds: 10));
@@ -597,12 +609,13 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
-        h.link.hearFrame(meshText(h, fake, 0x51000004, nonceByte: 1));
+        joinGroup(fake, h.service);
+        h.link.hearFrame(groupText(h, fake, 0x51000004, nonceByte: 1));
         fake.elapse(const Duration(seconds: 7));
-        h.link.hearFrame(meshText(h, fake, 0x51000004, nonceByte: 2));
+        h.link.hearFrame(groupText(h, fake, 0x51000004, nonceByte: 2));
         fake.elapse(const Duration(seconds: 7));
         final shown = h.store
-            .conversation(ChatService.meshRoomId)!
+            .conversation(testGroup)!
             .messages
             .where((m) => m.msgId == 0x51000004);
         expect(shown, hasLength(1));
@@ -616,9 +629,10 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, lossyWorld, identity);
         h.connect(fake);
-        h.service.sendText(ChatService.meshRoomId, 'mine');
+        joinGroup(fake, h.service);
+        h.service.sendText(testGroup, 'mine');
         fake.elapse(const Duration(seconds: 1));
-        final msg = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+        final msg = h.store.conversation(testGroup)!.messages.last;
         h.link.hearFrame(
           Frame(
             type: FrameType.roomAck,
@@ -627,7 +641,7 @@ void main() {
             dst: broadcastId,
             msgId: 77,
             payload: RoomAckPayload(
-              roomTag: h.store.conversation(ChatService.meshRoomId)!.roomTag!,
+              roomTag: h.store.conversation(testGroup)!.roomTag!,
               ackedSrc: h.link.nodeInfo!.nodeId,
               ackedMsgId: msg.msgId,
               mac: Uint8List(8),
@@ -647,9 +661,10 @@ void main() {
     fakeAsync((fake) {
       final h = Harness(fake, lossyWorld, identity);
       h.connect(fake);
-      h.service.sendText(ChatService.meshRoomId, 'mine');
+      joinGroup(fake, h.service);
+      h.service.sendText(testGroup, 'mine');
       fake.elapse(const Duration(seconds: 1));
-      final conv = h.store.conversation(ChatService.meshRoomId)!;
+      final conv = h.store.conversation(testGroup)!;
       final msg = conv.messages.last;
       final me = h.link.nodeInfo!.nodeId;
       late Uint8List mac;
@@ -810,6 +825,16 @@ void main() {
         ad,
       );
       final otherGroup = roomFrame(crewTag, sealed, 2);
+      final again = await MeshCrypto.seal(
+        crewKey,
+        Uint8List(nonceLength),
+        inner,
+        roomFrame(
+          crewTag,
+          Uint8List(inner.length + macTagLength),
+          3,
+        ).associatedData(),
+      );
 
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
@@ -833,32 +858,14 @@ void main() {
         expect(shown.where((m) => m.senderUserId == 0x01020304), isEmpty);
         expect(h.events.length, eventsBefore);
 
-        // Control: the same path does deliver a real #mesh message.
-        final meshKey = h.keys.room(MeshCrypto.meshRoomName)!;
-        final meshInner = InnerPlaintext(
-          sender: 0x01020304,
-          sentAt: 0,
-          text: 'same group',
-        ).encode();
-        Uint8List? meshCt;
-        MeshCrypto.seal(
-          meshKey,
-          Uint8List(nonceLength),
-          meshInner,
-          roomFrame(
-            meshTag,
-            Uint8List(meshInner.length + macTagLength),
-            3,
-          ).associatedData(),
-        ).then((v) => meshCt = v);
-        fake.flushMicrotasks();
-        fake.elapse(const Duration(milliseconds: 10));
-        h.link.hearFrame(roomFrame(meshTag, meshCt!, 3));
+        // Control: once in that group, the same path does deliver.
+        joinGroup(fake, h.service);
+        h.link.hearFrame(roomFrame(crewTag, again, 3));
         fake.elapse(const Duration(milliseconds: 500));
         expect(
           h.store.allConversations
               .expand((c) => c.messages)
-              .where((m) => m.text == 'same group'),
+              .where((m) => m.text == 'other group secret'),
           hasLength(1),
         );
         h.link.disconnect();
@@ -896,14 +903,13 @@ void main() {
   test('cannot send without a board, or over 140 bytes', () {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity);
+      joinGroup(fake, h.service);
       String? err;
-      h.service.sendText(ChatService.meshRoomId, 'hi').then((e) => err = e);
+      h.service.sendText(testGroup, 'hi').then((e) => err = e);
       fake.flushMicrotasks();
       expect(err, 'Connect a board to send');
       h.connect(fake);
-      h.service
-          .sendText(ChatService.meshRoomId, 'x' * 141)
-          .then((e) => err = e);
+      h.service.sendText(testGroup, 'x' * 141).then((e) => err = e);
       fake.flushMicrotasks();
       expect(err, 'Message is too long');
     });

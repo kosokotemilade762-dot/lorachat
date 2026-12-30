@@ -8,7 +8,6 @@ import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/chat/room_invite.dart';
 import 'package:lorachat/crypto/identity.dart';
-import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/bridge_payload.dart';
@@ -18,10 +17,9 @@ import 'package:lorachat/protocol/phone_message.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 import '../link/phone_mesh_link_test.dart' show App, FakeAir;
+import '../support/group.dart';
 import '../support/lora_air.dart';
 import 'location_test.dart' show fixAt, here;
-
-const _mesh = ChatService.meshRoomId;
 
 void main() {
   late DemoWorld world;
@@ -35,7 +33,7 @@ void main() {
         await IdentityStore(MemorySecretStore())
             .loadOrCreate(random: Random(60 + i)),
     ];
-    await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    await groupKey();
   });
 
   /// One has no board and is near everyone in [near]; those and Three have
@@ -51,6 +49,9 @@ void main() {
     final two = App(fake, air, 'Two', ids[1], world);
     final three = App(fake, air, 'Three', ids[2], world);
     final four = bridges > 1 ? App(fake, air, 'Four', ids[3], world) : null;
+    for (final a in [one, two, three, ?four]) {
+      joinGroup(fake, a.chat);
+    }
     for (final n in ['One', 'Two', 'Four']) {
       air.tooFar.add({'Three', n});
     }
@@ -124,11 +125,11 @@ void main() {
     fakeAsync((fake) {
       final (apps: [one, two, three], lora: _) = scene(fake);
       two.board.failWrites = true;
-      one.chat.sendText(_mesh, 'wait for it');
+      one.chat.sendText(testGroup, 'wait for it');
       fake.elapse(const Duration(seconds: 6));
       two.board.failWrites = false;
       fake.elapse(const Duration(seconds: 15));
-      expect(texts(three, _mesh), ['wait for it']);
+      expect(texts(three, testGroup), ['wait for it']);
     });
   });
 
@@ -137,36 +138,36 @@ void main() {
       final (apps: [one, two, three], :lora) = scene(fake);
       lora.sent.clear();
       two.board.queueFull = true;
-      one.chat.sendText(_mesh, 'wait for it');
+      one.chat.sendText(testGroup, 'wait for it');
       fake.elapse(const Duration(seconds: 6));
-      expect(texts(three, _mesh), isEmpty);
+      expect(texts(three, testGroup), isEmpty);
       two.board.queueFull = false;
       fake.elapse(const Duration(seconds: 15));
-      expect(texts(three, _mesh), ['wait for it']);
+      expect(texts(three, testGroup), ['wait for it']);
       expect(lora.of(FrameType.bridged), hasLength(1));
 
       // Switched off and on meanwhile: what was waiting is forgotten.
       two.board.queueFull = true;
-      one.chat.sendText(_mesh, 'too late');
+      one.chat.sendText(testGroup, 'too late');
       fake.elapse(const Duration(seconds: 4));
       two.link.bridge!
         ..enabled = false
         ..enabled = true;
       two.board.queueFull = false;
       fake.elapse(const Duration(seconds: 40));
-      expect(texts(three, _mesh), ['wait for it']);
+      expect(texts(three, testGroup), ['wait for it']);
     });
   });
 
   test('A3: group messages, an SOS and its end, both ways', () {
     fakeAsync((fake) {
       final (apps: [one, two, three], lora: _) = scene(fake);
-      one.chat.sendText(_mesh, 'from one');
-      three.chat.sendText(_mesh, 'from three');
+      one.chat.sendText(testGroup, 'from one');
+      three.chat.sendText(testGroup, 'from three');
       fake.elapse(const Duration(seconds: 10));
       for (final a in [one, two, three]) {
-        expect(texts(a, _mesh).toSet(), {'from one', 'from three'});
-        expect(texts(a, _mesh), hasLength(2));
+        expect(texts(a, testGroup).toSet(), {'from one', 'from three'});
+        expect(texts(a, testGroup), hasLength(2));
       }
       for (final (from, to) in [(one, three), (three, one)]) {
         int? id;
@@ -175,7 +176,7 @@ void main() {
             .then((r) => id = r.$1);
         fake.elapse(const Duration(seconds: 10));
         SharedLocation sos() => to.store
-            .conversation(_mesh)!
+            .conversation(ChatService.meshRoomId)!
             .messages
             .lastWhere((m) => m.senderUserId == from.userId)
             .location!;
@@ -215,7 +216,7 @@ void main() {
       final (apps: [one, two, three, four], :lora) = scene(fake, bridges: 2);
       lora.sent.clear();
       for (var i = 0; i < 20; i++) {
-        one.chat.sendText(_mesh, 'g$i');
+        one.chat.sendText(testGroup, 'g$i');
         fake.elapse(const Duration(seconds: 30));
       }
       final crossed = lora
@@ -226,7 +227,7 @@ void main() {
       // About one in four times both pick nearly the same moment.
       expect(crossed, inInclusiveRange(20, 32));
       for (final a in [two, three, four]) {
-        expect(texts(a, _mesh), [for (var i = 0; i < 20; i++) 'g$i']);
+        expect(texts(a, testGroup), [for (var i = 0; i < 20; i++) 'g$i']);
       }
     });
   });
@@ -235,8 +236,8 @@ void main() {
     fakeAsync((fake) {
       final (apps: [one, _, three, _], :lora) = scene(fake, bridges: 2);
       lora.sent.clear();
-      one.chat.sendText(_mesh, 'hi');
-      three.chat.sendText(_mesh, 'ho');
+      one.chat.sendText(testGroup, 'hi');
+      three.chat.sendText(testGroup, 'ho');
       fake.elapse(const Duration(minutes: 5));
       final inner = [
         for (final f in lora.of(FrameType.bridged))
@@ -251,13 +252,13 @@ void main() {
   test('A6: with the switch off nothing crosses', () {
     fakeAsync((fake) {
       final (apps: [one, two, three], :lora) = scene(fake, help: false);
-      one.chat.sendText(_mesh, 'near only');
-      three.chat.sendText(_mesh, 'far only');
+      one.chat.sendText(testGroup, 'near only');
+      three.chat.sendText(testGroup, 'far only');
       fake.elapse(const Duration(minutes: 1));
       expect(lora.of(FrameType.bridged), isEmpty);
-      expect(texts(one, _mesh), ['near only']);
-      expect(texts(three, _mesh), ['far only']);
-      expect(texts(two, _mesh).toSet(), {'near only', 'far only'});
+      expect(texts(one, testGroup), ['near only']);
+      expect(texts(three, testGroup), ['far only']);
+      expect(texts(two, testGroup).toSet(), {'near only', 'far only'});
       expect(one.phones.loraVia, isNull);
     });
   });
@@ -266,10 +267,10 @@ void main() {
     fakeAsync((fake) {
       final (apps: [_, two, three, four], :lora) = scene(fake, bridges: 2);
       lora.sent.clear();
-      four.chat.sendText(_mesh, 'mine');
-      two.chat.sendText(_mesh, 'also mine');
+      four.chat.sendText(testGroup, 'mine');
+      two.chat.sendText(testGroup, 'also mine');
       fake.elapse(const Duration(seconds: 20));
-      expect(texts(three, _mesh), hasLength(2));
+      expect(texts(three, testGroup), hasLength(2));
       expect(
         lora
             .of(FrameType.bridged)
@@ -315,14 +316,14 @@ void main() {
           payload: payload,
         );
         final sealed = await four.chat.cipher.seal(
-          _mesh,
+          testGroup,
           inner,
           nonce: nonce,
           ad: frame(
             Uint8List(2 + nonceLength + inner.length + macTagLength),
           ).associatedData(),
         );
-        final room = four.store.conversation(_mesh)!;
+        final room = four.store.conversation(testGroup)!;
         final f = frame(
           RoomMsgPayload(
             roomTag: room.roomTag!,
@@ -343,12 +344,12 @@ void main() {
 
       forge(two, 7);
       fake.elapse(const Duration(seconds: 5));
-      final m = three.store.conversation(_mesh)!.messages.single;
+      final m = three.store.conversation(testGroup)!.messages.single;
       expect((m.text, m.otherBoard), ('forged 7', true));
       // Somebody who really has no board isn't suspected.
-      one.chat.sendText(_mesh, 'really me');
+      one.chat.sendText(testGroup, 'really me');
       fake.elapse(const Duration(seconds: 10));
-      final real = three.store.conversation(_mesh)!.messages.last;
+      final real = three.store.conversation(testGroup)!.messages.last;
       expect((real.text, real.otherBoard), ('really me', false));
       expect(lora.of(FrameType.bridged), isNotEmpty);
     });
@@ -375,7 +376,7 @@ void main() {
       // Never more than the burst of 8 and 1 per 5 s, over these 3 minutes.
       expect(lora.of(FrameType.bridged).length, lessThanOrEqualTo(8 + 180 ~/ 5));
       expect(two.link.bridge!.couriers.length, lessThanOrEqualTo(10));
-      expect(two.store.conversation(_mesh)!.messages, isEmpty);
+      expect(two.store.conversation(testGroup)!.messages, isEmpty);
     });
   });
 

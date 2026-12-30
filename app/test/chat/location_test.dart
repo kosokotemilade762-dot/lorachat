@@ -18,6 +18,7 @@ import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
+import '../support/group.dart';
 import 'chat_service_test.dart' show Harness;
 import 'replies_reactions_test.dart' show openLastSend;
 
@@ -41,12 +42,14 @@ void main() {
   late DemoWorld world;
   late Identity identity;
   late Uint8List meshKey;
+  late Uint8List crewKey;
 
   setUp(() async {
     world = await DemoWorld.create(random: Random(1), ackLossRate: 0);
     identity = await IdentityStore(MemorySecretStore())
         .loadOrCreate(random: Random(9));
     meshKey = await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    crewKey = await groupKey();
   });
 
   Uint8List dmKeyFor(FakeAsync fake, DemoPeer p) {
@@ -257,7 +260,7 @@ void main() {
         sos: const SosBody(),
       ).encode();
       Frame? f;
-      // replies_reactions_test.meshFrame builds a room frame for any key.
+      // replies_reactions_test.groupFrame builds a room frame for any key.
       _roomFrame(crewKey!, mia, inner).then((x) => f = x);
       fake.flushMicrotasks();
       h.link.hearFrame(f!);
@@ -345,6 +348,7 @@ void main() {
     test('until-stopped share runs for hours, ignores +1 h, ends on Stop', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
+        joinGroup(fake, h.service);
         final positions = FakePositions();
         final loc = LocationService(
           service: h.service,
@@ -358,20 +362,20 @@ void main() {
         positions.emit(fixAt(here));
         fake.flushMicrotasks();
 
-        loc.startLive(ChatService.meshRoomId, untilStopped: true);
+        loc.startLive(testGroup, untilStopped: true);
         fake.elapse(const Duration(seconds: 1));
         expect(loc.live!.untilStopped, isTrue);
-        var inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        var inner = opened(fake, h, FrameType.roomMsg, crewKey);
         expect(inner.location!.minutesLeft, 255);
         expect(inner.location!.untilStopped, isTrue);
 
         fake.elapse(const Duration(hours: 5));
         expect(loc.live, isNotNull, reason: 'no time limit');
-        inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        inner = opened(fake, h, FrameType.roomMsg, crewKey);
         expect(inner.location!.mode, LocationMode.live);
         expect(inner.location!.minutesLeft, 255);
         final bubble = h.store
-            .conversation(ChatService.meshRoomId)!
+            .conversation(testGroup)!
             .messages
             .lastWhere((m) => m.outgoing)
             .location!;
@@ -385,7 +389,7 @@ void main() {
         loc.stopLive();
         fake.elapse(const Duration(seconds: 1));
         expect(loc.live, isNull);
-        inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        inner = opened(fake, h, FrameType.roomMsg, crewKey);
         expect(inner.location!.mode, LocationMode.liveEnd);
         loc.dispose();
       });
@@ -394,6 +398,7 @@ void main() {
     test('timed shares stay under 255 minutes (255 means until stopped)', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
+        joinGroup(fake, h.service);
         final positions = FakePositions();
         final loc = LocationService(
           service: h.service,
@@ -406,14 +411,14 @@ void main() {
         fake.flushMicrotasks();
         positions.emit(fixAt(here));
         fake.flushMicrotasks();
-        loc.startLive(ChatService.meshRoomId);
+        loc.startLive(testGroup);
         fake.elapse(const Duration(seconds: 1));
         for (var i = 0; i < 6; i++) {
           loc.extendLive();
           fake.flushMicrotasks();
         }
         fake.elapse(const Duration(seconds: 1));
-        final inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        final inner = opened(fake, h, FrameType.roomMsg, crewKey);
         expect(inner.location!.minutesLeft, 254);
         expect(inner.location!.untilStopped, isFalse);
         loc.stopLive();
@@ -426,6 +431,7 @@ void main() {
         'and ends itself after 60 min', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
+        joinGroup(fake, h.service, quiet: true);
         final positions = FakePositions();
         final loc = LocationService(
           service: h.service,
@@ -439,7 +445,7 @@ void main() {
         positions.emit(fixAt(here));
         fake.flushMicrotasks();
 
-        loc.startLive(ChatService.meshRoomId);
+        loc.startLive(testGroup);
         fake.elapse(const Duration(seconds: 1));
         expect(loc.live, isNotNull);
         // Distinct frames (each room location frame also goes out a second
@@ -476,10 +482,10 @@ void main() {
 
         fake.elapse(const Duration(minutes: 33));
         expect(loc.live, isNull);
-        final last = opened(fake, h, FrameType.roomMsg, meshKey);
+        final last = opened(fake, h, FrameType.roomMsg, crewKey);
         expect(last.location!.mode, LocationMode.liveEnd);
         final bubbles = h.store
-            .conversation(ChatService.meshRoomId)!
+            .conversation(testGroup)!
             .messages
             .where((m) => m.outgoing);
         expect(bubbles, hasLength(1));
@@ -570,36 +576,35 @@ void main() {
     test('an SOS left on when the app closed resumes; live shares end', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
+        joinGroup(fake, h.service);
         // Yesterday's session: an SOS that was never cancelled + a live share.
         h.service.sendSos(active: true, fix: fixAt(here), note: 'stuck');
         h.service.sendLive(
-          ChatService.meshRoomId,
+          testGroup,
           fixAt(here),
           until: h.link.now().add(const Duration(hours: 1)),
         );
         fake.elapse(const Duration(seconds: 2));
-        final saved = h.store
-            .conversation(ChatService.meshRoomId)!
-            .messages
-            .where((m) => m.outgoing)
-            .map((m) => m.copy())
-            .toList();
-        final sosBubble = saved.firstWhere(
-          (m) => m.location!.kind == LocationKind.sos,
-        );
+        Conversation saved(String id) {
+          final c = h.store.conversation(id)!;
+          return c.copyWithoutMessages()..messages.addAll(
+            c.messages.where((m) => m.outgoing).map((m) => m.copy()),
+          );
+        }
+
+        final sosBubble = saved(ChatService.meshRoomId).messages.single;
 
         // "Restart": a fresh store hydrated from what was saved.
         final h2 = Harness(fake, world, identity)..connect(fake);
-        final mesh = h2.store.conversation(ChatService.meshRoomId)!;
         h2.store.hydrate(
           StoredData(
-            conversations: [mesh.copyWithoutMessages()..messages.addAll(saved)],
+            conversations: [saved(ChatService.meshRoomId), saved(testGroup)],
             peers: const [],
             settings: const {},
           ),
         );
         final live = h2.store
-            .conversation(ChatService.meshRoomId)!
+            .conversation(testGroup)!
             .messages
             .firstWhere((m) => m.location!.kind == LocationKind.live);
         expect(live.location!.ended, isTrue);
@@ -640,6 +645,7 @@ void main() {
     test('no GPS: sharing explains why', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
+        joinGroup(fake, h.service);
         final loc = LocationService(
           service: h.service,
           store: h.store,
@@ -648,7 +654,7 @@ void main() {
           now: h.link.now,
         );
         String? error;
-        loc.sendPin(ChatService.meshRoomId).then((e) => error = e);
+        loc.sendPin(testGroup).then((e) => error = e);
         fake.flushMicrotasks();
         expect(error, 'Allow location access first');
         loc.dispose();
@@ -658,6 +664,7 @@ void main() {
     test('approximate pin: snapped to the ~1 km grid, accuracy 255', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
+        joinGroup(fake, h.service);
         final positions = FakePositions();
         final loc = LocationService(
           service: h.service,
@@ -670,10 +677,10 @@ void main() {
         fake.flushMicrotasks();
         positions.emit(fixAt(here));
         fake.flushMicrotasks();
-        loc.sendPin(ChatService.meshRoomId, approximate: true);
+        loc.sendPin(testGroup, approximate: true);
         fake.elapse(const Duration(seconds: 1));
 
-        final inner = opened(fake, h, FrameType.roomMsg, meshKey);
+        final inner = opened(fake, h, FrameType.roomMsg, crewKey);
         final sent = GeoPoint.fromE7(
           inner.location!.latE7,
           inner.location!.lonE7,
@@ -683,7 +690,7 @@ void main() {
         expect(Geo.distanceM(sent, here), lessThan(1000));
         expect(inner.location!.accuracy, 255);
         final bubble = h.store
-            .conversation(ChatService.meshRoomId)!
+            .conversation(testGroup)!
             .messages
             .last;
         expect(bubble.location!.approximate, isTrue);
@@ -695,6 +702,7 @@ void main() {
     test('history limit deletes old positions but keeps the bubbles', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity)..connect(fake);
+        joinGroup(fake, h.service);
         final positions = FakePositions();
         final loc = LocationService(
           service: h.service,
@@ -708,12 +716,12 @@ void main() {
         fake.flushMicrotasks();
         positions.emit(fixAt(here));
         fake.flushMicrotasks();
-        loc.sendPin(ChatService.meshRoomId);
-        loc.startLive(ChatService.meshRoomId);
+        loc.sendPin(testGroup);
+        loc.startLive(testGroup);
         fake.elapse(const Duration(seconds: 1));
         loc.startHistoryCleanup();
         List<SharedLocation> mine() => h.store
-            .conversation(ChatService.meshRoomId)!
+            .conversation(testGroup)!
             .messages
             .where((m) => m.outgoing && m.location != null)
             .map((m) => m.location!)
@@ -764,7 +772,8 @@ void main() {
   test('room location frames go out twice; DM ones once', () {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity)..connect(fake);
-      h.service.sendPin(ChatService.meshRoomId, fixAt(here));
+      joinGroup(fake, h.service, quiet: true);
+      h.service.sendPin(testGroup, fixAt(here));
       final ada = h.peerNamed('Ada');
       final dm = h.service.openDirect(h.store.peer(ada.userId)!);
       h.service.sendPin(dm, fixAt(here));
@@ -783,7 +792,7 @@ void main() {
         reason: 'DMs are ACKed instead',
       );
       // Text messages aren't repeated.
-      h.service.sendText(ChatService.meshRoomId, 'hi');
+      h.service.sendText(testGroup, 'hi');
       fake.elapse(const Duration(seconds: 30));
       expect(rooms(), hasLength(3));
     });
