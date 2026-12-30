@@ -14,6 +14,7 @@ import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/protocol/phone_message.dart';
+import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 import '../link/phone_mesh_link_test.dart' show App, FakeAir;
@@ -242,6 +243,43 @@ void main() {
     });
   });
 
+  test('E3: and with the app closed in between', () {
+    fakeAsync((fake) {
+      final air = FakeAir();
+      final repo = MemoryChatRepository();
+      App open() => App(fake, air, 'Kofi', ids[1], world, repo: repo);
+      final ada = App(fake, air, 'Ada', ids[0], world);
+      final before = open();
+      for (final a in [ada, before]) {
+        a.link.setUsePhones(true);
+      }
+      fake.elapse(const Duration(minutes: 1));
+      friends(fake, ada, before);
+      final photo = picture(100 * 1024);
+      sendFull(fake, ada, before, photo);
+      fake.elapse(const Duration(seconds: 3));
+      final had = {...photoOf(before, ada)!.blocks};
+      expect(had, isNotEmpty);
+      before
+        ..phones.dispose()
+        ..chat.dispose();
+      air.part('Ada', 'Kofi');
+      air.phones.remove(before.radio);
+      fake.elapse(const Duration(minutes: 1));
+
+      final after = open();
+      repo.load().then(after.store.hydrate);
+      fake.flushMicrotasks();
+      expect(photoOf(after, ada)!.state, PhotoState.waiting);
+      expect(photoOf(after, ada)!.blocks, containsAll(had));
+      after.link.setUsePhones(true);
+      air.meet('Ada', 'Kofi');
+      fake.elapse(const Duration(minutes: 1));
+      expect(photoOf(after, ada)!.state, PhotoState.complete);
+      expect(saved(fake, after, ada), photo);
+    });
+  });
+
   test('E4: two phones away: the preview, and the photo once linked', () {
     fakeAsync((fake) {
       final [ada, kofi, mia] = phones(fake, apart: {'Ada', 'Mia'});
@@ -336,6 +374,26 @@ void main() {
       final m = kofi.withApp(ada).last;
       expect(saved(fake, kofi, ada), isNotNull);
       kofi.chat.deleteForMe('dm:${ada.userId}', [m]);
+      Uint8List? left;
+      kofi.store.loadPhoto('dm:${ada.userId}', m).then((b) => left = b);
+      fake.flushMicrotasks();
+      expect(left, isNull);
+    });
+  });
+
+  test('E8: and so does its timer', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = phones(fake);
+      friends(fake, ada, kofi);
+      ada.chat.setTimer(ada.dm(kofi), DisappearTimer.fiveMinutes);
+      fake.elapse(const Duration(seconds: 5));
+      sendFull(fake, ada, kofi, picture(20000));
+      fake.elapse(const Duration(seconds: 30));
+      final m = kofi.withApp(ada).last;
+      expect(saved(fake, kofi, ada), isNotNull);
+      kofi.store.markRead('dm:${ada.userId}', m.at);
+      fake.elapse(const Duration(minutes: 7));
+      expect(kofi.withApp(ada).where((x) => x.image != null), isEmpty);
       Uint8List? left;
       kofi.store.loadPhoto('dm:${ada.userId}', m).then((b) => left = b);
       fake.flushMicrotasks();
