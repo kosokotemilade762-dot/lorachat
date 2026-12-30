@@ -1090,6 +1090,27 @@ are ACKed, the busiest board hears the channel busy 15% of the time; 50 people 9
 43%, about 11 transmissions per message. CI checks ≥ 90% room, ≥ 95% DM, ≤ 15 transmissions
 per frame and ≤ 50% busy.
 
+### 6.5 Relay cache (firmware 0.8.0, DECISIONS #124)
+
+Boards keep sealed DMs that nobody confirmed, for boards that are away. No wire change: boards with older
+firmware work with it and just don't keep any.
+
+| Rule | Value |
+|---|---|
+| Kept | `DM` frames heard over the radio for another board, with TTL above 0. Not `BRIDGED`, group messages or `IMG_*` |
+| How many | **20**, at most **5** per `src`, for **30 min** after they were first heard, in RAM. A board's oldest makes room for its next one, then the oldest of all. A retry (same `src` and `msg_id`, another payload) replaces the copy before it |
+| Let go | when its `DM_ACK` (§3.4) comes by from the DM's `dst`, and after 2 sends |
+| Sent | when a frame is heard **straight** from the DM's `dst` (TTL not below the default of 3, or a `ROOM_ACK`), and at least **2 min** after the last copy: the sender's own tries (§5.8) are over by then |
+| How | unchanged but for **TTL 0**, after a random 0–5 s, at most one per 5 s, within the relay limits (§6.4), and not while the channel is over 30% busy. Not if the same copy is heard from another board meanwhile; that counts as sent |
+| Receipt | if this board sent the DM from its cache, the `DM_ACK` takes its place and goes out once, the same way, when the sender's board is heard |
+
+A board can't check a `DM_ACK`'s MAC, so a made-up one makes it let go of a DM. The sender still sees the truth: its app
+checks the MAC.
+
+Simulator (as in §6.4, 8 layouts): 20 people whose boards are each off for 10 of 60 minutes get **97%** of their DMs, 84% without
+the cache. With 50 people and nobody away, text delivery is the same with and without it (91% room, 99% DM), at 1 point more busy
+channel. Sent with TTL 3 by every board that kept it, group delivery fell by 3 points; hence one hop, and only one board.
+
 ### 6.3 Regulatory note (US 915 MHz, FCC Part 15) — not legal advice
 
 The owner asked whether the packet sizes and air rates fit the FCC 400 ms dwell-time limit.

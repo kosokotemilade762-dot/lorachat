@@ -99,6 +99,8 @@ struct Options {
   int imgBusyPermille = MeshConfig{}.imageBusyPermille;
   int imgSuppress = MeshConfig{}.imageSuppressAfter;
   int imgBudget = MeshConfig{}.imageBudgetFrames;
+  bool relayCache = MeshConfig{}.relayCache;
+  double awayMin = 0;  // every board is off once, for this many minutes
 };
 
 // ---------------------------------------------------------------- timings
@@ -203,6 +205,8 @@ struct World {
   std::priority_queue<Delivery, std::vector<Delivery>, std::greater<Delivery>> deliveries;
   std::map<uint32_t, SentMsg> sent;   // by msg_id
   uint32_t now = 0;
+  std::vector<uint32_t> awayFrom, awayUntil;  // when each board is off
+  bool away(int i) const { return now >= awayFrom[i] && now < awayUntil[i]; }
   uint64_t airtimeTotal = 0;
   std::vector<uint64_t> airtimeByNode;
   std::vector<uint64_t> busyAirByNode;  // time the channel at a node was in use
@@ -247,6 +251,7 @@ struct World {
     }
     std::uniform_real_distribution<double> u(0, 1);
     for (int to : neighbours[from]) {
+      if (away(to)) continue;
       Reception rx{to, now, now + air, std::vector<uint8_t>(d, d + n),
                    static_cast<int8_t>(rssiTo[from][to]), false};
       if (radios[to]->txUntil > now) rx.corrupt = true;  // they're talking
@@ -979,6 +984,8 @@ void usage() {
       "  --radio rak|e220   (rak)      RAK3172 LoRa presets, or the E220\n"
       "  --lbt / --no-lbt              listen-before-talk (default on: E220 LBT, RAK CAD)\n"
       "  --no-announce                 phones don't ANNOUNCE\n"
+      "  --no-relay-cache              boards keep no DMs for boards that are away\n"
+      "  --away M           (0 = off)  every board is off once, for M minutes\n"
       "  --no-room-acks                no ROOM_ACKs or room retries (fix 4)\n"
       "  --groups G         (1)        split phones into G groups (fix 7)\n"
       "  crowd checks (exit 1): --max-tx-per-msg F  --max-busy PCT  --max-relays N  --min-dm F\n"
@@ -1015,6 +1022,8 @@ bool parse(int argc, char** argv, Options& o) {
       o.lbt = 1;
     } else if (a == "--no-lbt") {
       o.lbt = 0;
+    } else if (a == "--no-relay-cache") {
+      o.relayCache = false;
     } else if (a == "--no-announce") {
       o.announce = false;
     } else if (a == "--no-room-acks") {
@@ -1067,6 +1076,7 @@ bool parse(int argc, char** argv, Options& o) {
       else if (a == "--img-busy") o.imgBusyPermille = static_cast<int>(v);
       else if (a == "--img-suppress") o.imgSuppress = static_cast<int>(v);
       else if (a == "--img-budget") o.imgBudget = static_cast<int>(v);
+      else if (a == "--away") o.awayMin = v;
       else if (a == "--groups") o.groups = static_cast<int>(v);
       else if (a == "--max-tx-per-msg") o.maxTxPerMsg = v;
       else if (a == "--max-busy") o.maxBusy = v;
@@ -1100,6 +1110,7 @@ double percentile(std::vector<uint32_t> v, double p) {
 }
 
 struct Results {
+  uint32_t cacheKept = 0, cacheSent = 0;
   bool ok = false;  // graph built
   double roomRate = 0, dmRate = 0, ackRate = 0;
   size_t lists = 0;
@@ -1167,6 +1178,7 @@ Results runOnce(const Options& opt) {
     cfg.imageBusyPermille = static_cast<uint16_t>(w.opt.imgBusyPermille);
     cfg.imageSuppressAfter = static_cast<uint8_t>(w.opt.imgSuppress);
     cfg.imageBudgetFrames = static_cast<uint8_t>(w.opt.imgBudget);
+    cfg.relayCache = w.opt.relayCache;
     observers.push_back(std::make_unique<SimObserver>(&w, i));
     w.nodes.push_back(std::make_unique<MeshNode>(cfg, *w.radios[i], *w.rngs[i], w.phones[i].get(),
                                                  observers.back().get()));
@@ -1207,23 +1219,37 @@ Results runOnce(const Options& opt) {
     for (double& t : nextList) t = locPhase(locRng);
   }
 
+  // A board is off once, somewhere between minute 5 and 10 minutes before the
+  // end, so what waited for it has time to arrive.
+  w.awayFrom.assign(n, 0);
+  w.awayUntil.assign(n, 0);
+  const uint32_t awayMs = static_cast<uint32_t>(w.opt.awayMin * 60000);
+  if (awayMs > 0 && end > awayMs + 900000) {
+    std::mt19937 awayRng(w.opt.seed * 32452843 + 1);
+    for (int i = 0; i < n; i++) {
+      w.awayFrom[i] = 300000 + awayRng() % (end - awayMs - 900000 + 1);
+      w.awayUntil[i] = w.awayFrom[i] + awayMs;
+    }
+  }
+
   for (w.now = 0; w.now < end; w.now++) {
     w.finishReceptions();
     while (!w.deliveries.empty() && w.deliveries.top().at <= w.now) {
       Delivery d = w.deliveries.top();
       w.deliveries.pop();
+      if (w.away(d.to)) continue;
       w.nodes[d.to]->onRadioPacket(d.bytes.data(), d.bytes.size(), d.rssi, w.now);
     }
     for (int i = 0; i < n; i++) {
       if (w.now < stopSending) {
         if (w.now >= nextRoom[i]) {
-          w.phones[i]->sendRoom();
+          if (!w.away(i)) w.phones[i]->sendRoom();
           nextRoom[i] += roomGap(sched);
         }
         if (w.now >= nextDm[i]) {
           int to = pick(sched);
           while (to == i || w.groupOf[to] != w.groupOf[i]) to = pick(sched);
-          w.phones[i]->sendDm(to);
+          if (!w.away(i)) w.phones[i]->sendDm(to);
           nextDm[i] += dmGap(sched);
         }
       }
@@ -1241,6 +1267,8 @@ Results runOnce(const Options& opt) {
         w.phones[i]->sendImage(to);
         nextImg[i] += imgGap(imgRng);
       }
+      if (w.away(i)) continue;
+      if (awayMs > 0 && w.now == w.awayUntil[i]) w.phones[i]->nextAnnounceAt = w.now;
       w.phones[i]->tick();
       w.nodes[i]->tick(w.now);
     }
@@ -1305,6 +1333,8 @@ Results runOnce(const Options& opt) {
     res.sum.relayRateDrops += s.relayRateDrops;
     res.sum.relayAlone += s.relayAlone;
     res.sum.evicted += s.evicted;
+    res.cacheKept += node->cache().kept();
+    res.cacheSent += node->cache().sent();
   }
   uint64_t busiestHeard = 0;
   for (int i = 0; i < n; i++) {
@@ -1379,6 +1409,8 @@ void report(const Options& o, const Results& r, const char* label) {
               r.rooms, 100 * r.roomRate, r.roomAvg, r.roomP95);
   std::printf("  DMs           : %u sent, delivered %.1f%%, ACK back %.1f%% (with app retries), latency avg %.2f s, p95 %.2f s\n",
               r.dms, 100 * r.dmRate, 100 * r.ackRate, r.dmAvg, r.dmP95);
+  std::printf("  relay cache   : %s, %u DMs kept, %u frames sent from it\n", o.relayCache ? "on" : "off",
+              r.cacheKept, r.cacheSent);
   if (r.lists > 0) {
     std::printf("  location lists: %zu sent (%d people each), reached %.1f%% of the other boards\n",
                 r.lists, o.locPeople, 100 * r.listRate);

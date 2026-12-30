@@ -244,6 +244,11 @@ void printBle() {
                 (unsigned)in.size(), (unsigned long)node->stats().inboxKept,
                 (unsigned long)node->stats().inboxHanded, (unsigned long)in.dropped(),
                 (unsigned long)in.expired());
+  const auto& c = node->cache();
+  Serial.printf("relay cache (DMs for boards that are away): %u waiting | kept %lu, sent %lu, "
+                "confirmed %lu\n",
+                (unsigned)c.size(), (unsigned long)c.kept(), (unsigned long)c.sent(),
+                (unsigned long)c.confirmed());
 }
 
 void printPeers() {

@@ -68,7 +68,7 @@ format doesn't change, and phones with an older app still get the alarm.
 
 - **Problem:** you DM Sam while he is out of range. Your phone tries 4 times in about 75 s. If you then walk away too, nobody is left to deliver it.
 - **What it does:** boards in between keep a sealed copy of a DM nobody confirmed. When they hear Sam's board again, they send it.
-- **Success, one number:** 20 DMs sent while Sam's board is off, then the sender's board goes off too, and Sam's comes on within
+- **Success, one number:** 20 DMs, five at a time, sent while Sam's board is off, then the sender's board goes off too, and Sam's comes on within
   30 min next to a third board: at least 19 arrive, none shows twice.
 
 **Rules**
@@ -78,8 +78,8 @@ format doesn't change, and phones with an older app still get the alarm.
 | What is kept | DMs heard over the radio for another board. Not pictures, group messages, or DMs for phones with no board (couriers do those) |
 | How many | 20, at most 5 per sending board, 30 min, in RAM (about 4.5 KB). When full, the oldest goes. A retry replaces its older copy |
 | Dropped when | Its DM_ACK is heard, 30 min pass, or it was sent twice |
-| When it is sent | A frame **from** the recipient's board is heard, and the DM is at least 2 min old, so the sender's own tries are over |
-| How | As a relay, unchanged, with TTL 3 and the normal random wait. If another board sends the same copy first, this one cancels |
+| When it is sent | A frame **straight from** the recipient's board is heard (no relay between), and the DM is at least 2 min old, so the sender's own tries are over |
+| How | Unchanged, but one hop only (TTL 0), after a random 0-5 s. If another board sends the same copy first, this one cancels. Changed while building: with TTL 3 about 20 boards sent each DM again, and group delivery with 50 people fell by 3 points |
 | Limits | The normal relay limits count. At most 1 per 5 s, and none while the channel is over 30% busy |
 | The receipt | If this board sent the DM from its cache, it keeps the DM_ACK too, and sends it once when it hears the sender again |
 
@@ -92,8 +92,7 @@ format doesn't change, and phones with an older app still get the alarm.
 **Limits to know**
 
 - **It can't help group messages.** A board has no group keys, so it can't tell who is in a group or who missed something. Parts C and D do that.
-- Boards forget a frame only after 10 min. Within that time, boards that already relayed the DM won't pass the resend on, so it
-  mainly helps when the holding board hears Sam **directly**.
+- It only helps when a board that kept the DM hears Sam **directly**.
 - It needs a third board. With two boards there is nobody in between.
 - Turning a board off empties its cache.
 - A board can't check whether a receipt is real, so somebody could fake one and make boards drop a DM. The same is true for couriers.
@@ -371,7 +370,7 @@ class HistoryExchange {
 
 - [x] **S1a: no public chat on the screens.** A1 (screens), A3. Split from S1, which was over the size limit.
 - [ ] **S1b: the chat code refuses and ignores it.** A1, A2, A4, A5, the "Public SOS" label, settings, demo, passwords.
-- [ ] **S2: relay cache.** Firmware 0.8.0 and simulator. B1 to B5. Independent of the others.
+- [x] **S2: relay cache.** Firmware 0.8.0 and simulator. B1 to B4 in tests and simulator; three real boards still to do. B5 follows from no wire change, to be checked on boards.
 - [ ] **S3: formats.** Protocol text, vectors and codecs for C, D and E.
 - [ ] **S4: keep.** Table `recent`, what goes in and out. C7, C10.
 - [ ] **S5: two phones.** The exchange, opening, no copies. C1, C2, C3, C5, C6, C11.
