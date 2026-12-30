@@ -212,6 +212,9 @@ void main() {
       p.meetTime!.difference(now),
       allOf(greaterThan(Duration.zero), lessThan(const Duration(hours: 2))),
     );
+    // "Saved on your phone" covers the button for a moment.
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
     await tester.tap(find.byTooltip('Places'));
     await settle(tester);
     expect(find.textContaining(p.meetText(now)!), findsWidgets);
