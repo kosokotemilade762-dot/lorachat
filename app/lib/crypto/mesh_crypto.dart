@@ -272,7 +272,7 @@ abstract final class MeshCrypto {
       ...utf8.encode('hist'),
       ...ids.buffer.asUint8List(),
       ...senderNonce,
-      ...receiverNonce,
+      ...receiverNonce.map((_) => 0),
     ], secretKey: SecretKey(roomKey));
     return ByteData.sublistView(Uint8List.fromList(mac.bytes)).getUint32(0);
   }
