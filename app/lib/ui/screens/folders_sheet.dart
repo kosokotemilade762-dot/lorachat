@@ -110,7 +110,7 @@ class _FoldersSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    chat == null ? 'Folders' : 'Folders for ${chat.name}',
+                    chat == null ? 'Folders' : 'Folders for ${chat.title}',
                     style: text.titleLarge,
                   ),
                   if (folders.isEmpty)
