@@ -39,7 +39,7 @@ The simulator averages over layouts with `--compare --layouts N`. Next free deci
 Tests: `history_sync_test.dart` has three phones, each with a board; `history_exchange_test.dart` plays the other phone by hand.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.
 
-**Tests that need a group:** `app/test/support/group.dart`. A group asks for its places 2 to 20 s after joining or connecting, and the
+**Tests that need a group:** `app/test/support/group.dart`. A group asks for its places 2 to 20 s after joining or connecting (up to 10 min later if it asked shortly before, and again 30 s after a failed try), and the
 demo people chat in #crew every 18 to 35 s: tests that count frames or unread messages have to allow for both.
 
 **Working here**

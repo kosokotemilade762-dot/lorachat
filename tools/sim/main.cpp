@@ -1114,6 +1114,22 @@ bool parse(int argc, char** argv, Options& o) {
       o.locPeople < 1 || o.locPeople > 16 || o.locTtl < 0 || o.locTtl > 7) {
     return false;
   }
+  // Every board is away once, between minute 5 and 10 minutes before the end.
+  if (o.awayMin < 0 || (o.awayMin > 0 && o.minutes <= o.awayMin + 15)) {
+    std::printf("--away M needs --minutes above M + 15\n");
+    return false;
+  }
+  // The average only looks at the effect on text.
+  if (o.compare && o.layouts > 1 &&
+      (o.minRoom > 0 || o.minDm > 0 || o.minDmAck > 0 || o.minLoc > 0 || o.maxLatencyRise > 0 ||
+       o.maxTxPerMsg > 0 || o.maxBusy > 0 || o.maxRelays >= 0)) {
+    std::printf("--layouts only goes with --max-text-drop\n");
+    return false;
+  }
+  if (o.layouts > 1 && !o.compare) {
+    std::printf("--layouts needs --compare\n");
+    return false;
+  }
   // Each group needs at least 2 phones.
   return o.nodes >= 2 && o.groups >= 1 && (o.groups == 1 || o.groups <= o.nodes / 2) &&
          o.ttl >= 0 && o.ttl <= 7 && o.imgBytes >= 1 &&
@@ -1174,6 +1190,8 @@ Results runOnce(const Options& opt) {
   w.busyUntilByNode.assign(n, 0);
   for (int i = 0; i < n; i++) w.groupOf.push_back(i % w.opt.groups);
   std::vector<std::unique_ptr<SimObserver>> observers;
+  std::vector<MeshConfig> cfgs;
+  std::vector<std::unique_ptr<MeshNode>> off;  // boards before they were switched off
   for (int i = 0; i < n; i++) {
     uint8_t mac[6] = {0x02, 0, 0, 0, static_cast<uint8_t>(0x10 + i / 256), static_cast<uint8_t>(i)};
     w.ids.push_back(nodeIdFromMac(mac));
@@ -1196,6 +1214,7 @@ Results runOnce(const Options& opt) {
     cfg.imageSuppressAfter = static_cast<uint8_t>(w.opt.imgSuppress);
     cfg.imageBudgetFrames = static_cast<uint8_t>(w.opt.imgBudget);
     cfg.relayCache = w.opt.relayCache;
+    cfgs.push_back(cfg);
     observers.push_back(std::make_unique<SimObserver>(&w, i));
     w.nodes.push_back(std::make_unique<MeshNode>(cfg, *w.radios[i], *w.rngs[i], w.phones[i].get(),
                                                  observers.back().get()));
@@ -1295,18 +1314,24 @@ Results runOnce(const Options& opt) {
         }
       }
       if (w.now < stopSending && w.now >= nextList[i]) {
-        w.phones[i]->sendList(locRng);
+        if (!w.away(i)) w.phones[i]->sendList(locRng);
         nextList[i] += w.opt.locEverySec * 1000;
       }
       if (extras && w.now < stopSending && w.now >= nextExtra[i]) {
-        w.phones[i]->sendExtra(extraRng);
+        if (!w.away(i)) w.phones[i]->sendExtra(extraRng);
         nextExtra[i] += extraGap(extraRng);
       }
       if (images && w.now < stopImages && w.now >= nextImg[i]) {
         int to = static_cast<int>(imgRng() % n);
         while (to == i || w.groupOf[to] != w.groupOf[i]) to = static_cast<int>(imgRng() % n);
-        w.phones[i]->sendImage(to);
+        if (!w.away(i)) w.phones[i]->sendImage(to);
         nextImg[i] += imgGap(imgRng);
+      }
+      if (awayMs > 0 && w.now == w.awayFrom[i]) {
+        // Switched off: what it kept in RAM is gone.
+        off.push_back(std::move(w.nodes[i]));
+        w.nodes[i] = std::make_unique<MeshNode>(cfgs[i], *w.radios[i], *w.rngs[i],
+                                                w.phones[i].get(), observers[i].get());
       }
       if (w.away(i)) continue;
       if (awayMs > 0 && w.now == w.awayUntil[i]) w.phones[i]->nextAnnounceAt = w.now;
@@ -1358,6 +1383,7 @@ Results runOnce(const Options& opt) {
       imgLat.push_back(r.completeAt - r.offeredAt);
     }
   }
+  for (auto& node : off) w.nodes.push_back(std::move(node));
   for (const auto& node : w.nodes) {
     const MeshStats& s = node->stats();
     res.sum.relayed += s.relayed;

@@ -1164,7 +1164,7 @@ firmware work with it and just don't keep any.
 | How many | **20**, at most **5** per `src`, for **30 min** after they were first heard, in RAM. A board's oldest makes room for its next one, then the oldest of all. A retry (same `src` and `msg_id`, another payload) replaces the copy before it |
 | Let go | when its `DM_ACK` (§3.4) comes by from the DM's `dst`, and after 2 sends |
 | Sent | when a frame is heard **straight** from the DM's `dst` (TTL not below the default of 3, or a `ROOM_ACK`), and at least **2 min** after the last copy: the sender's own tries (§5.8) are over by then |
-| How | unchanged but for **TTL 0**, after a random 0–5 s, at most one per 5 s, within the relay limits (§6.4), and not while the channel is over 30% busy. Not if the same copy is heard from another board meanwhile; that counts as sent |
+| How | unchanged but for **TTL 0**, after a random 0–5 s, at most one per 5 s, within the relay limits (§6.4; held back by them it isn't sent, and tried again), and not while the channel is over 30% busy. Pace and channel count when it goes on the air. Not if its `DM_ACK` comes first, nor if the same copy is heard from another board meanwhile; that counts as sent |
 | Receipt | if this board sent the DM from its cache, the `DM_ACK` takes its place and goes out once, the same way, when the sender's board is heard |
 
 A board can't check a `DM_ACK`'s MAC, so a made-up one makes it let go of a DM. The sender still sees the truth: its app

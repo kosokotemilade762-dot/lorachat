@@ -289,7 +289,7 @@ void MeshNode::sendCached(uint32_t nowMs) {
   if (cacheSent_ && nowMs - cacheSentMs_ < cfg_.cacheIntervalMs) return;
   if (channelBusyPermille(nowMs) > cfg_.cacheBusyPermille) return;
   uint8_t n = 0;
-  const uint8_t* bytes = cache_.next(nowMs, n);
+  const uint8_t* bytes = cache_.next(nowMs, n, true);
   if (bytes == nullptr) return;
   cacheSent_ = true;
   cacheSentMs_ = nowMs;
@@ -297,8 +297,9 @@ void MeshNode::sendCached(uint32_t nowMs) {
   if (decodeFrame(bytes, n, f) != FrameError::Ok) return;
   if (!takeRelayToken(f.src, nowMs)) {
     stats_.relayRateDrops++;
-    return;
+    return;  // still counts as unsent: tried again in a moment
   }
+  cache_.next(nowMs, n);
   f.ttl = 0;
   TxItem item{};
   item.n = static_cast<uint8_t>(encodeFrame(f, item.bytes, sizeof(item.bytes)));
@@ -313,6 +314,23 @@ void MeshNode::sendCached(uint32_t nowMs) {
   // So that the same copy from another board counts as one.
   remember(DedupeKey{f.src, f.msgId, item.payloadCrc}, nowMs);
   if (enqueue(item)) stats_.relayQueued++;
+}
+
+// Sam has it after all: a copy that is still waiting needn't go.
+void MeshNode::dropConfirmed(const Frame& ack) {
+  if (ack.type != static_cast<uint8_t>(FrameType::DmAck) || ack.len != 16) return;
+  const uint32_t acked = (static_cast<uint32_t>(ack.payload[4]) << 24) |
+                         (static_cast<uint32_t>(ack.payload[5]) << 16) |
+                         (static_cast<uint32_t>(ack.payload[6]) << 8) | ack.payload[7];
+  for (size_t i = queueLen_; i-- > 0;) {
+    const TxItem& it = queue_[i];
+    if (!it.cached || it.type != static_cast<uint8_t>(FrameType::Dm) || it.msgId != acked ||
+        it.src != ack.dst) {
+      continue;
+    }
+    Frame dm;
+    if (decodeFrame(it.bytes, it.n, dm) == FrameError::Ok && dm.dst == ack.src) removeAt(i);
+  }
 }
 
 // ------------------------------------------------------------------ channel busy
@@ -422,9 +440,12 @@ int MeshNode::pickNext(uint32_t nowMs) {
   // The channel may have become busy since the image frame was queued.
   const bool busy = cfg_.imageBusyPermille != 0 && imageQueued() > 0 &&
                     channelBusyPermille(nowMs) > cfg_.imageBusyPermille;
+  if (cacheTx_ && nowMs - cacheTxMs_ >= cfg_.cacheIntervalMs) cacheTx_ = false;
   for (size_t i = 0; i < queueLen_; i++) {
     const TxItem& it = queue_[i];
     if (!atOrAfter(nowMs, it.notBeforeMs)) continue;
+    // Queued a while ago: the pace and the busy channel count now.
+    if (it.cached && (cacheTx_ || channelBusyPermille(nowMs) > cfg_.cacheBusyPermille)) continue;
     const bool image = isImageType(it.type);
     // Images have their own budget (taken when queued) and pacing instead of
     // the origin guard: one full-frame slot after each image frame.
@@ -497,6 +518,10 @@ void MeshNode::tick(uint32_t nowMs) {
   addAirtime(nowMs, air);
   stats_.txCount++;
   stats_.txAirMs += air;
+  if (item.cached) {
+    cacheTx_ = true;
+    cacheTxMs_ = nowMs;
+  }
   const bool image = isImageType(item.type);
   if (item.relay) {
     stats_.relayed++;
@@ -560,11 +585,13 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
   remember(key, nowMs);
   if (observer_ != nullptr) observer_->onHeard(f, rssi, nowMs);
   if (cfg_.relayCache) {
-    // No relay spent a hop: apps send with at least the default TTL, and a
-    // ROOM_ACK never goes further than one hop.
-    const bool direct = f.ttl >= cfg_.defaultTtl ||
+    // No relay spent a hop: apps send with at least TTL 3 (PROTOCOL.md §6.5,
+    // whatever this board uses itself), and a ROOM_ACK never goes further than
+    // one hop.
+    const bool direct = f.ttl >= kSentTtl ||
                         f.type == static_cast<uint8_t>(FrameType::RoomAck);
     cache_.onFrame(f, data, n, cfg_.nodeId, direct, nowMs);
+    dropConfirmed(f);
   }
 
   if (f.type == static_cast<uint8_t>(FrameType::Announce)) cachePeer(data, n, f.src, rssi, nowMs);
