@@ -18,16 +18,17 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S6: what you see | `missed-11-what-you-see` | #49, on #48 | app tests green |
 | S7: onward and limits | `missed-12-onward` | #50, on #49 | app tests green |
 | S8a: LoRa "Get the last 5", asking and answering | `missed-13-last-five` | #51, on #50 | app tests green |
-| S8b: its line in the chat, simulator | not started | goes on top of #51 | next |
+| S8b: its line in the chat, simulator | `missed-14-catch-up-line` | on #51 | see the pull request |
+| S9: photo previews over Bluetooth, speed test | not started | goes on top of S8b | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. Every pull request on top of #40 shows the same red `mesh-core` check.
 
-**S8b, what to do** (part D): `ChatService.catchUp` (room -> `mayMiss`, `asking`, `nothing`) and `getLastMissed(room)` are there. Missing: the
-line in `thread_screen.dart` under the pins ("You may have missed messages · Get the last 5", "Asking…", "Nobody in range had more"),
-a UI test, and D5 in `tools/sim/main.cpp` (30 people, 9 boards, 3 ask in the same minute: at most 1 point less text delivery).
-`history_lora_test.dart` covers D1 to D4 and D6. Next free decision number: 131.
+**S9, what to do** (part E): `IMG_OFFER`, `IMG_CHUNK`, `IMG_REQ` also over phone links and passed on by phones (PROTOCOL.md §7.6 says no
+now; `PhoneMeshLink._relayLater`, `ChatService.sendImage` with `noPicturesYet`, `receiving.dart` drops them `viaPhones`). Then a speed test of a
+direct link that the owner can start on two phones (E4, E6). The codecs for S10 are there: `PhotoInfoBody`, `PhotoGet`, `PhotoPiece`.
+The simulator averages over layouts with `--compare --layouts N`. Next free decision number: 132.
 Tests: `history_sync_test.dart` has three phones, each with a board; `history_exchange_test.dart` plays the other phone by hand.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.
 

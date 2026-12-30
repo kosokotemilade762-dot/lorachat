@@ -138,6 +138,12 @@ jobs:
               --room-every 300 --dm-every 600 --seed $seed --compare \
               --loc-every 120 --loc-people 3 --loc-ttl 2 --min-loc 0.88 --max-text-drop 0.05
           done
+          # "Get the last 5" (missed-messages.md D5): 9 boards, and every 10
+          # minutes 3 people ask within the same minute. At most 1 point less
+          # text on average.
+          ./build/sim/lorachat_sim --nodes 9 --area 1000 --range 600 --minutes 60 \
+            --room-every 300 --dm-every 600 --compare --layouts 6 --ask-every 600 \
+            --max-text-drop 0.01
 
   app:
     runs-on: ubuntu-24.04

@@ -89,6 +89,8 @@ struct Options {
   // Votes, pins, timer changes (PROTOCOL.md §3.6.3): 58-byte room frames sent
   // twice, 20 s apart, never ACKed. Per node, mean (0 = none).
   double extraEverySec = 0;
+  double askEverySec = 0;     // "Get the last 5": 3 people ask within a minute, this often
+  int layouts = 1;            // --compare: average of this many seeds
   double locEverySec = 0;    // one location list per board (PROTOCOL.md §3.11)
   int locPeople = 4;         // people in each list
   int locTtl = 0;            // hops for lists
@@ -731,6 +733,17 @@ struct SimPhone : PhoneLink {
     extras.push_back(ExtraPending{id, payload, world->now + 20000});
   }
 
+  /// One frame of "Get the last 5" (PROTOCOL.md §3.6.6): the question with 20
+  /// codes, or an answer with a 40-byte text.
+  void sendCatchUp(std::mt19937& rng, bool question) {
+    std::vector<uint8_t> payload(2 + 12 + 10 + (question ? 2 + 60 : 12 + 40) + 16);
+    for (auto& b : payload) b = static_cast<uint8_t>(rng());
+    const int tag = world->groupOf[index] + 1;
+    payload[0] = static_cast<uint8_t>(tag >> 8);
+    payload[1] = static_cast<uint8_t>(tag);
+    send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, rng(), payload);
+  }
+
   // Encrypted, so only the size matters here: tag, nonce, 16 + 8 per person, tag.
   void sendList(std::mt19937& rng) {
     std::vector<uint8_t> payload(2 + 12 + 16 + 8 * world->opt.locPeople + 16);
@@ -994,6 +1007,8 @@ void usage() {
       "  --shrink-range                higher rates hear less far (range x0.8 per doubling)\n"
       "  --img-every S      (0 = off)  per node, average; each to a random node\n"
       "  --extra-every S    (0 = off)  votes/pins per node, average, each sent twice\n"
+      "  --ask-every S      (0 = off)  3 phones tap \"Get the last 5\" within a minute, this often\n"
+      "  --layouts N        (1)        --compare: average the effect over N seeds\n"
       "  --loc-every S      (0 = off)  one location list per board, on a fixed beat\n"
       "  --loc-people N (4)  --loc-ttl T (0)  --min-loc F: people and hops, lowest share that arrives\n"
       "  --img-bytes B      (900)      thumbnail size\n"
@@ -1066,6 +1081,8 @@ bool parse(int argc, char** argv, Options& o) {
       else if (a == "--slots") o.relaySlots = static_cast<int>(v);
       else if (a == "--img-every") o.imgEverySec = v;
       else if (a == "--extra-every") o.extraEverySec = v;
+      else if (a == "--ask-every") o.askEverySec = v;
+      else if (a == "--layouts") o.layouts = std::max(1, static_cast<int>(v));
       else if (a == "--loc-every") o.locEverySec = v;
       else if (a == "--loc-people") o.locPeople = static_cast<int>(v);
       else if (a == "--loc-ttl") o.locTtl = static_cast<int>(v);
@@ -1211,6 +1228,26 @@ Results runOnce(const Options& opt) {
   std::vector<double> nextExtra(n);
   for (int i = 0; i < n; i++) nextExtra[i] = extras ? extraGap(extraRng) : 1e18;
 
+  // "Get the last 5": 3 people ask within the same minute; somebody else
+  // answers each with 5 texts, one every 6 s.
+  std::vector<std::pair<double, std::pair<int, bool>>> catchUps;  // when, who, question
+  if (w.opt.askEverySec > 0) {
+    std::mt19937 askRng(w.opt.seed * 49979687 + 9);
+    for (double t = 120000; t < stopSending; t += w.opt.askEverySec * 1000) {
+      for (int k = 0; k < 3; k++) {
+        const int who = static_cast<int>(askRng() % n);
+        const int helper = (who + 1 + static_cast<int>(askRng() % (n - 1))) % n;
+        const double at = t + askRng() % 60000;
+        catchUps.push_back({at, {who, true}});
+        const double first = at + 1000 + askRng() % 7000;
+        for (int a = 0; a < 5; a++) catchUps.push_back({first + a * 6000, {helper, false}});
+      }
+    }
+    std::sort(catchUps.begin(), catchUps.end());
+  }
+  std::mt19937 catchRng(w.opt.seed * 86028121 + 1);
+  size_t nextCatchUp = 0;
+
   // Lists go out on a fixed beat, each board from its own moment.
   std::mt19937 locRng(w.opt.seed * 15485863 + 3);
   std::uniform_real_distribution<double> locPhase(0, w.opt.locEverySec * 1000);
@@ -1239,6 +1276,10 @@ Results runOnce(const Options& opt) {
       w.deliveries.pop();
       if (w.away(d.to)) continue;
       w.nodes[d.to]->onRadioPacket(d.bytes.data(), d.bytes.size(), d.rssi, w.now);
+    }
+    for (; nextCatchUp < catchUps.size() && catchUps[nextCatchUp].first <= w.now; nextCatchUp++) {
+      const auto& c = catchUps[nextCatchUp].second;
+      if (!w.away(c.first)) w.phones[c.first]->sendCatchUp(catchRng, c.second);
     }
     for (int i = 0; i < n; i++) {
       if (w.now < stopSending) {
@@ -1463,11 +1504,39 @@ int main(int argc, char** argv) {
   }
   bool ok = true;
   Results base;
+  if (opt.compare && opt.layouts > 1) {
+    // One layout alone swings by a few points: only the average says something.
+    double room = 0, dm = 0;
+    for (int i = 0; i < opt.layouts; i++) {
+      Options with = opt;
+      with.seed = opt.seed + i;
+      Options without = with;
+      without.imgEverySec = without.extraEverySec = without.locEverySec = without.askEverySec = 0;
+      const Results a = runOnce(without), b = runOnce(with);
+      if (!a.ok || !b.ok) {
+        std::printf("Couldn't place %d nodes; widen --range.\n", opt.nodes);
+        return 2;
+      }
+      std::printf("  seed %u: room delivery %.1f%% -> %.1f%%, DM ACK %.1f%% -> %.1f%%, busy %.1f%% -> %.1f%%\n",
+                  static_cast<unsigned>(with.seed), 100 * a.roomRate, 100 * b.roomRate, 100 * a.ackRate,
+                  100 * b.ackRate, a.busyPct, b.busyPct);
+      room += (a.roomRate - b.roomRate) / opt.layouts;
+      dm += (a.ackRate - b.ackRate) / opt.layouts;
+    }
+    std::printf("  average effect on text over %d layouts: room delivery %+.1f pts, DM ACK %+.1f pts\n",
+                opt.layouts, -100 * room, -100 * dm);
+    if (opt.maxTextDrop > 0 && (room > opt.maxTextDrop || dm > opt.maxTextDrop)) {
+      std::printf("FAIL: text delivery dropped more than %.1f pts on average\n", 100 * opt.maxTextDrop);
+      return 1;
+    }
+    return 0;
+  }
   if (opt.compare) {
     Options noImg = opt;
     noImg.imgEverySec = 0;
     noImg.extraEverySec = 0;
     noImg.locEverySec = 0;
+    noImg.askEverySec = 0;
     base = runOnce(noImg);
     if (!base.ok) {
       std::printf("Couldn't place %d nodes so that all are within %d hops; widen --range.\n",
@@ -1483,7 +1552,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   report(opt, r, opt.compare ? (opt.imgEverySec > 0 ? " [text + thumbnails]"
-                                            : opt.locEverySec > 0 ? " [text + location lists]" : " [text + votes and pins]") : "");
+                                            : opt.locEverySec > 0 ? " [text + location lists]"
+                                            : opt.askEverySec > 0 ? " [text + get the last 5]" : " [text + votes and pins]") : "");
 
   if (opt.compare) {
     const double roomDrop = base.roomRate - r.roomRate, dmDrop = base.ackRate - r.ackRate;

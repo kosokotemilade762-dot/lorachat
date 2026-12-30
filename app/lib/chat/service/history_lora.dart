@@ -32,6 +32,9 @@ mixin _HistoryLora on _ChatServiceCore {
     room: ?c,
   };
 
+  /// The user closed the line.
+  void closeCatchUp(String room) => _say(room, null);
+
   // ------------------------------------------------------------ being away
 
   DateTime? _heardAt;
