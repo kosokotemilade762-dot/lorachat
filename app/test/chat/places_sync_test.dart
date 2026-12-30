@@ -162,17 +162,21 @@ void main() {
 
   test('a board that says late who it is: the question still goes out', () {
     fakeAsync((fake) {
-      final ([one, two, _], _) = scene(fake, members: 1);
+      final air = FakeAir();
+      final lora = LoraAir();
+      final one = App(fake, air, 'One', ids[0], world);
+      final two = App(fake, air, 'Two', ids[1], world);
+      air.tooFar.add({'One', 'Two'});
+      lora.give(one, 0x0101);
+      join(fake, one);
+      fake.elapse(const Duration(minutes: 1));
       mark(fake, one, PlaceType.food);
       fake.elapse(const Duration(minutes: 1));
-      two.board.failConnect = true;
-      two.board.drop();
-      fake.elapse(const Duration(seconds: 5));
       join(fake, two);
-      two.board
-        ..failConnect = false
-        ..noInfo = true;
-      fake.elapse(const Duration(seconds: 50));
+      two.board.noInfo = true;
+      lora.give(two, 0x0202);
+      fake.elapse(const Duration(seconds: 25)); // past the first question
+      expect(two.link.state, LinkState.connected);
       expect(two.store.places, isEmpty);
       two.board
         ..noInfo = false
