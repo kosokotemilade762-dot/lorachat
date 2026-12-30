@@ -447,8 +447,9 @@ void main() {
                 name: f.at('label'),
               ),
               'places_req' => PlacesReqBody([
-                for (final v in f['versions'] as List)
-                  placeVersionHash(id: v[0] as int, at: v[1] as int, by: v[2] as int),
+                for (final [id as int, at as int, by as int]
+                    in (f['versions'] as List).cast<List<Object?>>())
+                  placeVersionHash(id: id, at: at, by: by),
               ]),
               final x => fail('unknown ext $x'),
             };
