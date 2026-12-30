@@ -111,18 +111,18 @@ mixin _PlaceSync on _ChatServiceCore {
     }
   }
 
-  /// Somebody sent [p]: everyone near has that version now. If we were about to
-  /// send some too, let them go on: two phones in step would send everything
-  /// twice.
+  /// [sender] sent [p]: everyone near has that version now. If we were about to
+  /// send some too, the lower user id goes on and the other waits: two phones
+  /// in step would send everything twice.
   @override
-  void _placeHeard(Conversation conv, PlaceBody p) {
+  void _placeHeard(Conversation conv, PlaceBody p, int sender) {
     final ours = conv.places[p.id];
     if (ours == null || !ours.beats(p)) _answers[conv.id]?.remove(p.id);
     final running = _answering[conv.id];
-    if (running == null) return;
+    if (running == null || store.me.userId < sender) return;
     running.cancel();
     _answering[conv.id] = Timer(
-      _between(7, 10),
+      _between(13, 16),
       () => _answerNext(conv.id),
     );
   }
