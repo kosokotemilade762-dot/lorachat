@@ -335,7 +335,6 @@ class _MapScreenState extends State<MapScreen> {
         ),
         MarkerLayer(
           markers: [
-            // Below you and the others.
             for (final p in places.reversed)
               Marker(
                 point: _ll(p.place.point),

@@ -68,7 +68,6 @@ void main() {
     final mark = find.widgetWithText(FilledButton, 'Mark it');
     expect(tester.widget<FilledButton>(mark).onPressed, isNull);
 
-    // "Something else" needs a name; a bathroom doesn't.
     await tester.tap(find.text('Something else'));
     await tester.pump();
     expect(tester.widget<FilledButton>(mark).onPressed, isNull);
