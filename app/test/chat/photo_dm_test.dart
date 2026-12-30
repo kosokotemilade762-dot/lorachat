@@ -156,8 +156,12 @@ void main() {
     fake.elapse(const Duration(seconds: 3));
   }
 
+  /// Starts like a WebP of 1024 x 768.
   Uint8List picture(int size) =>
-      Uint8List.fromList(List.generate(size, (i) => i * 13 & 0xFF));
+      Uint8List.fromList(List.generate(size, (i) => i * 13 & 0xFF))
+        ..setAll(0, 'RIFF'.codeUnits)
+        ..setAll(8, 'WEBPVP8X'.codeUnits)
+        ..setAll(24, [0xFF, 3, 0, 0xFF, 2, 0]);
 
   SharedPhoto? photoOf(App to, App from) =>
       to.withApp(from).lastOrNull?.image?.photo;
@@ -363,6 +367,52 @@ void main() {
       fake.elapse(const Duration(seconds: 30));
       expect(photoOf(kofi, ada)!.state, PhotoState.failed);
       expect(saved(fake, kofi, ada), isNull);
+    });
+  });
+
+  test('something else than a WebP of the size they said: refused', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = phones(fake);
+      friends(fake, ada, kofi);
+      final gif = picture(5000)..setAll(0, 'GIF89a'.codeUnits);
+      final larger = picture(5000)..[25] = 15; // 4096 wide
+      final narrower = picture(5000)..[25] = 1;
+      for (final file in [gif, larger, narrower]) {
+        sendFull(fake, ada, kofi, file);
+        fake.elapse(const Duration(seconds: 30));
+        expect(photoOf(kofi, ada)!.state, PhotoState.failed);
+        expect(saved(fake, kofi, ada), isNull);
+      }
+    });
+  });
+
+  test('E8: deleted before they heard of the photo: nothing stays', () {
+    fakeAsync((fake) {
+      final air = FakeAir();
+      final repo = MemoryChatRepository();
+      final ada = App(fake, air, 'Ada', ids[0], world, repo: repo);
+      final kofi = App(fake, air, 'Kofi', ids[1], world);
+      for (final a in [ada, kofi]) {
+        a.link.setUsePhones(true);
+      }
+      fake.elapse(const Duration(minutes: 1));
+      friends(fake, ada, kofi);
+      ada.chat.sendImage(
+        ada.dm(kofi),
+        thumb,
+        photo: (bytes: picture(5000), width: 1024, height: 768),
+      );
+      while (photoOf(ada, kofi) == null) {
+        fake.elapse(const Duration(milliseconds: 1));
+      }
+      final m = ada.withApp(kofi).last;
+      expect(m.image!.photo!.told, isFalse);
+      ada.chat.deleteForMe(ada.dm(kofi), [m]);
+      fake.elapse(const Duration(seconds: 30));
+      StoredData? data;
+      repo.load().then((d) => data = d);
+      fake.flushMicrotasks();
+      expect(data!.photos, isEmpty);
     });
   });
 

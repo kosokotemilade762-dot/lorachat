@@ -102,6 +102,9 @@ TEST_CASE("relay cache: a confirmed DM is let go") {
   Frame wrong = ackOf(dm(2));
   wrong.src = kEve;  // not from where the DM went
   r.hear(wrong);
+  Frame odd = ackOf(dm(2));
+  odd.len = 20;  // not a receipt
+  r.hear(odd);
   r.hear(ackOf(dm(1)));
   CHECK(r.c.size() == 1);
   r.now += 5 * kMin;
@@ -182,6 +185,17 @@ TEST_CASE("relay cache: only for a board heard directly, and not if another boar
   CHECK(q.c.kept() == 1);
 }
 
+TEST_CASE("relay cache: a board heard a while ago may be gone again") {
+  Rig r;
+  r.hear(dm(1));
+  r.now += 5 * kMin;
+  r.hear(hello(kSam, 90));
+  r.now += 3 * kMin;
+  CHECK(r.next() == 0);
+  r.hear(hello(kSam, 91));
+  CHECK(r.next() == 1);
+}
+
 TEST_CASE("relay cache: works across the 49-day clock wrap") {
   Rig r;
   r.now = 0xFFFFFFFFu - kMin;
@@ -218,9 +232,8 @@ struct Net {
   };
   std::vector<Sent> air;
   std::vector<Sent> log;
-  explicit Net(const std::vector<uint16_t>& ids, bool cache = true) {
+  explicit Net(const std::vector<uint16_t>& ids, bool cache = true, MeshConfig c = MeshConfig{}) {
     for (size_t i = 0; i < ids.size(); i++) {
-      MeshConfig c;
       c.nodeId = ids[i];
       c.relayCache = cache;
       radio[i].net = this;
@@ -282,6 +295,14 @@ TEST_CASE("B1, B3: Sam is away, Ada leaves, the board between them delivers and 
   net.run(kMin);
   CHECK(net.node[2]->inbox().size() == 5);  // all of them, once each
   for (uint32_t id = 1; id <= 5; id++) CHECK(net.sentBy(1, kDm, id) == 1);
+  Frame last;  // for one hop only
+  for (const Net::Sent& s : net.log) {
+    Frame f;
+    if (s.from == 1 && decodeFrame(s.b.data(), s.b.size(), f) == FrameError::Ok && f.type == kDm) {
+      last = f;
+    }
+  }
+  CHECK(last.ttl == 0);
   // Sam's phone confirms the first; Ada comes back.
   const Frame a = ackOf(dm(1));
   net.from(2, kAck, kAda, a.msgId, Bytes(a.payload, a.payload + a.len));
@@ -301,6 +322,26 @@ TEST_CASE("without the cache none of that arrives") {
   net.from(2, kAnnounce, 0xFFFF, 50, kHello);
   net.run(kMin);
   CHECK(net.node[2]->inbox().size() == 0);
+}
+
+TEST_CASE("nothing from the cache on a busy channel, or past the relay limits") {
+  const auto arrived = [](const MeshConfig& c) {
+    Net net({kAda, kMid, kSam}, true, c);
+    net.on[2] = false;
+    net.from(0, kDm, kSam, 1, Bytes(40, 1));
+    net.run(4 * kMin);
+    net.on[2] = true;
+    net.from(2, kAnnounce, 0xFFFF, 50, kHello);
+    net.run(kMin);
+    return net.node[2]->inbox().size();
+  };
+  CHECK(arrived(MeshConfig{}) == 1);
+  MeshConfig busy;
+  busy.cacheBusyPermille = 0;  // the announce alone is too much
+  CHECK(arrived(busy) == 0);
+  MeshConfig limited;
+  limited.relayTotalBurst = 0;
+  CHECK(arrived(limited) == 0);
 }
 
 TEST_CASE("B2: a DM that arrived is never sent again; two holders send it once") {
