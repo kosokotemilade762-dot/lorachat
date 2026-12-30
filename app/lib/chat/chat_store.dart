@@ -40,6 +40,9 @@ enum ChatEventKind {
 
   /// Someone set a meet-up on the map; [ChatEvent.message] says so.
   meetUp,
+
+  /// Another phone brought [ChatEvent.count] messages we missed.
+  missed,
 }
 
 class ChatEvent {
@@ -49,6 +52,7 @@ class ChatEvent {
     this.message,
     this.byUserId,
     this.reaction,
+    this.count = 0,
   });
   final ChatEventKind kind;
   final String conversationId;
@@ -59,6 +63,9 @@ class ChatEvent {
   /// [reaction]: who reacted, and with what (1–6).
   final int? byUserId;
   final int? reaction;
+
+  /// [missed]: how many.
+  final int count;
 }
 
 /// Chat state for the UI. Every change is written through to [repo]
@@ -534,7 +541,12 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     ChatEventKind event = ChatEventKind.incoming,
   }) {
     final c = _conversations[conversationId]!;
-    c.messages.add(m);
+    final missed = m.missedFrom != null;
+    // One we missed goes where it would have been.
+    final after = missed
+        ? c.messages.lastIndexWhere((x) => !x.at.isAfter(m.at)) + 1
+        : c.messages.length;
+    c.messages.insert(after, m);
     _persist(() => repo.upsertMessage(c.id, m));
     if (!m.outgoing) {
       if (!isReading(conversationId)) {
@@ -544,10 +556,17 @@ abstract class _ChatStoreCore extends ChangeNotifier {
         m.readAt = m.at;
         _persist(() => repo.upsertMessage(c.id, m));
       }
-      _events.add(ChatEvent(event, conversationId, message: m));
+      if (!missed) {
+        _events.add(ChatEvent(event, conversationId, message: m));
+      }
     }
     notifyListeners();
   }
+
+  /// All that another phone had for us is in: one event, not one each.
+  void notifyMissed(String conversationId, int count) => _events.add(
+    ChatEvent(ChatEventKind.missed, conversationId, count: count),
+  );
 
   // ------------------------------------------------------------- locations
 

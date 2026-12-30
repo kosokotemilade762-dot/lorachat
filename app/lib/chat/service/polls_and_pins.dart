@@ -227,6 +227,7 @@ mixin _PollsAndPins on _ChatServiceCore {
     int? rssi,
     DateTime at, {
     bool otherBoard = false,
+    String? missedFrom,
   }) {
     final ext = inner.ext!;
     final isRoom = conv.kind == ConversationKind.room;
@@ -290,6 +291,7 @@ mixin _PollsAndPins on _ChatServiceCore {
             poll: PollState(question: ext.question, choices: ext.choices),
             timer: conv.timer,
             otherBoard: otherBoard,
+            missedFrom: missedFrom,
           ),
         );
         if (conv.timer != DisappearTimer.off) _watchExpiry();

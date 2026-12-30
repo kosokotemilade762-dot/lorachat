@@ -24,7 +24,12 @@ mixin _History on _ChatServiceCore {
   @override
   void _historyJoined(String room) => _exchange?.joined(room);
   @override
-  void _disposeHistory() => _exchange?.dispose();
+  void _disposeHistory() {
+    _exchange?.dispose();
+    for (final (_, t) in _missedCount.values) {
+      t.cancel();
+    }
+  }
 
   /// Somebody passed on what was said while we were away. True if it was for
   /// one of [groups].
@@ -52,7 +57,7 @@ mixin _History on _ChatServiceCore {
       if (plain == null) continue;
       if (!identical(store.conversation(id), conv)) return false;
       try {
-        _missed(conv, f, InnerPlaintext.decode(plain), i);
+        _missed(conv, f, InnerPlaintext.decode(plain), i, fromUser);
       } on PayloadFormatException {
         return false;
       }
@@ -61,7 +66,31 @@ mixin _History on _ChatServiceCore {
     return false;
   }
 
-  void _missed(Conversation conv, Frame f, InnerPlaintext inner, HistItem i) {
+  /// A sync is over when nothing came for this long.
+  static const _syncQuiet = Duration(seconds: 5);
+
+  /// Room -> how many came in during this sync.
+  final Map<String, (int, Timer)> _missedCount = {};
+
+  void _countMissed(String room) {
+    final (n, timer) = _missedCount[room] ?? (0, null);
+    timer?.cancel();
+    _missedCount[room] = (
+      n + 1,
+      Timer(_syncQuiet, () {
+        final count = _missedCount.remove(room)!.$1;
+        if (store.conversation(room) != null) store.notifyMissed(room, count);
+      }),
+    );
+  }
+
+  void _missed(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    HistItem i,
+    int fromUser,
+  ) {
     final at = link.now().subtract(Duration(seconds: i.ageS));
     if (inner.sender == store.me.userId ||
         !_worthKeeping(conv, inner) ||
@@ -80,11 +109,30 @@ mixin _History on _ChatServiceCore {
     _keepRecent(conv, f, inner, at, fromBoard: i.fromBoard, passOn: !hidden);
     if (hidden) return;
     // Never a ROOM_ACK: its sender stopped waiting long ago.
+    final from = store.peer(fromUser)?.displayName ?? 'someone';
+    final before = conv.messages.length;
     if (ext != null) {
-      _onExt(conv, f, inner, null, at, otherBoard: otherBoard);
+      _onExt(
+        conv,
+        f,
+        inner,
+        null,
+        at,
+        otherBoard: otherBoard,
+        missedFrom: from,
+      );
     } else if (!_haveRoom(conv, inner.sender, f.msgId)) {
-      _addIncoming(conv, f, inner, null, at, otherBoard: otherBoard);
+      _addIncoming(
+        conv,
+        f,
+        inner,
+        null,
+        at,
+        otherBoard: otherBoard,
+        missedFrom: from,
+      );
     }
+    if (conv.messages.length > before) _countMissed(conv.id); // not a vote
   }
 
   /// A clock may be this far ahead of ours.

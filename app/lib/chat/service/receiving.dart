@@ -462,8 +462,16 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     int? rssi,
     DateTime at, {
     bool otherBoard = false,
+    String? missedFrom,
   }) {
-    final m = _incoming(f, inner, rssi, at, otherBoard: otherBoard);
+    final m = _incoming(
+      f,
+      inner,
+      rssi,
+      at,
+      otherBoard: otherBoard,
+      missedFrom: missedFrom,
+    );
     store.addMessage(conv.id, m);
     if (m.timer != DisappearTimer.off) _watchExpiry();
   }
@@ -475,8 +483,10 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     int? rssi,
     DateTime at, {
     bool otherBoard = false,
+    String? missedFrom,
   }) {
     final peer = store.peer(inner.sender);
+    final effect = MessageEffect.of(inner.effect);
     return ChatMessage(
       msgId: f.msgId,
       text: inner.text,
@@ -491,9 +501,12 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       replyTo: inner.replyTo,
       sentAt: ChatService._sentAt(inner.sentAt),
       urgent: inner.urgent,
-      effect: MessageEffect.of(inner.effect),
+      effect: effect,
+      // Too late for a show; a hidden one still opens with a tap.
+      effectSeen: missedFrom != null && effect != MessageEffect.hidden,
       timer: DisappearTimer.of(inner.timer),
       otherBoard: otherBoard,
+      missedFrom: missedFrom,
     );
   }
 }

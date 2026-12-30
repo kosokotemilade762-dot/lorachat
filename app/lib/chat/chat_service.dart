@@ -1365,6 +1365,7 @@ abstract class _ChatServiceCore {
     int? rssi,
     DateTime at, {
     bool otherBoard,
+    String? missedFrom,
   });
   Future<String?> sendPin(
     String conversationId,
@@ -1410,6 +1411,7 @@ abstract class _ChatServiceCore {
     int? rssi,
     DateTime at, {
     bool otherBoard,
+    String? missedFrom,
   });
   void _watchExpiry();
   void _tellSosSeen(ChatEvent e);

@@ -34,6 +34,7 @@ class ChatMessage {
     this.poll,
     this.notice = false,
     this.otherBoard = false,
+    this.missedFrom,
     this.carriedBy = 0,
   }) : reactions = reactions ?? {};
   final int msgId;
@@ -100,6 +101,10 @@ class ChatMessage {
   /// somebody else in the room may have written it (PROTOCOL.md §5.14).
   final bool otherBoard;
 
+  /// Whose phone brought it later, by name: we missed it when it was sent
+  /// (docs/design/missed-messages.md part C). Null: heard as it was sent.
+  final String? missedFrom;
+
   /// Nobody confirmed this DM yet, but this many phones nearby carry a copy
   /// (PROTOCOL.md §7.7).
   int carriedBy;
@@ -123,6 +128,7 @@ class ChatMessage {
     if (poll != null) 'po': poll!.toJson(),
     if (notice) 'no': true,
     if (otherBoard) 'ob': true,
+    'mf': ?missedFrom,
     if (carriedBy > 0) 'cb': carriedBy,
   });
 
@@ -135,6 +141,7 @@ class ChatMessage {
     PollState? poll,
     bool notice,
     bool otherBoard,
+    String? missedFrom,
     int carriedBy,
   })
   decodeExtra(String? s) {
@@ -148,6 +155,7 @@ class ChatMessage {
       poll: PollState.fromJson(j['po']),
       notice: j['no'] == true,
       otherBoard: j['ob'] == true,
+      missedFrom: j['mf'] as String?,
       carriedBy: j['cb'] as int? ?? 0,
     );
   }
@@ -188,6 +196,7 @@ class ChatMessage {
     poll: poll?.copy(),
     notice: notice,
     otherBoard: otherBoard,
+    missedFrom: missedFrom,
     carriedBy: carriedBy,
   );
 }
