@@ -3,7 +3,8 @@ part of '../chat_service.dart';
 /// Extended messages: polls, pinned messages and disappearing messages.
 mixin _PollsAndPins on _ChatServiceCore {
   /// Sends an EXTENDED body to a chat. In rooms it goes out twice, 20 s
-  /// apart; in DMs it's ACKed and retried.
+  /// apart; in DMs it's ACKed and retried. Null: it's on its way. A board that
+  /// doesn't take it only counts as an error with [sayIfRefused].
   @override
   Future<String?> _sendExt(
     String conversationId,
@@ -11,10 +12,11 @@ mixin _PollsAndPins on _ChatServiceCore {
     int? sentAt,
     int? msgId,
     bool sos = false,
+    bool sayIfRefused = false,
   }) async {
     final (conv, peer, route, error) = _ready(conversationId, sos: sos);
     if (error != null) return error;
-    await _queue(
+    final refused = await _queue(
       msgId ?? randomId(),
       conv!,
       peer,
@@ -26,7 +28,7 @@ mixin _PollsAndPins on _ChatServiceCore {
       ).encode(),
       repeat: true,
     );
-    return null;
+    return sayIfRefused ? refused : null;
   }
 
   /// Asks [userId], who shares live in [conversationId], for more frequent

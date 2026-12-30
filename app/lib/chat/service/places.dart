@@ -31,10 +31,8 @@ mixin _Places on _ChatServiceCore {
     if (utf8.encode(trimmed).length > maxPlaceNameBytes) {
       return _refused('That name is too long');
     }
-    if (c!.places.values.where((p) => p.here).length >= maxPlaces) {
-      return _refused(
-        '${c.title} already has $maxPlaces places. Remove one first.',
-      );
+    if (_isFull(c!)) {
+      return _refused(_fullText(c));
     }
     return _change(
       c,
@@ -67,16 +65,24 @@ mixin _Places on _ChatServiceCore {
     final p = c?.places[id];
     if (p == null) return _refused('That place is gone');
     if (p.here == here) return (error: null, sent: true); // somebody was faster
-    if (here &&
-        c!.places.values.where((x) => x.here).length >= maxPlaces) {
-      return _refused(
-        '${c.title} already has $maxPlaces places. Remove one first.',
-      );
+    if (here && _isFull(c!)) {
+      return _refused(_fullText(c));
     }
     return _change(
       c!,
       p.changed(here: here, by: store.me.userId, now: _nowS()),
     );
+  }
+
+  bool _isFull(Conversation c) =>
+      c.places.values.where((p) => p.here).length >= maxPlaces;
+
+  /// You don't see places from people you blocked, but the group has them.
+  String _fullText(Conversation c) {
+    final hidden = c.places.values.any((p) => p.here && store.isBlocked(p.by));
+    return '${c.title} already has $maxPlaces places'
+        '${hidden ? ', some from people you blocked' : ''}. '
+        'Remove one first.';
   }
 
   PlaceChange _refused(String why) => (error: why, sent: false);
@@ -85,7 +91,12 @@ mixin _Places on _ChatServiceCore {
     final before = c.places[p.id];
     store.applyPlace(c.id, p);
     _placeNotice(c, before, p, randomId(), link.now());
-    final error = await _sendExt(c.id, p, sentAt: p.at);
+    final error = await _sendExt(
+      c.id,
+      p,
+      sentAt: p.at,
+      sayIfRefused: true,
+    );
     return (error: null, sent: error == null);
   }
 
