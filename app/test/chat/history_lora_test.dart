@@ -11,6 +11,7 @@ import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
+import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/bridge_payload.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
@@ -204,6 +205,65 @@ void main() {
       ask(fake, one);
       fake.elapse(const Duration(seconds: 40));
       expect(chat(one).single.text, 'gate C at 9');
+    });
+  });
+
+  test('a phone that asks too often, or an old recording: no answer', () {
+    fakeAsync((fake) {
+      final ([ada, kofi], lora) = people(fake, 2);
+      say(fake, ada, 'one');
+      final now = fake.getClock(DateTime(2026, 12, 24, 20)).now;
+      var id = 9000;
+
+      /// A question from Kofi's phone, whatever his app would allow.
+      void question(Duration age) {
+        Frame frame(Uint8List payload) => Frame(
+          type: FrameType.roomMsg,
+          ttl: 3,
+          src: kofi.board.nodeId,
+          dst: broadcastId,
+          msgId: ++id,
+          payload: payload,
+        );
+        final f = frame(Uint8List(0));
+        final nonce = Uint8List(12)..[0] = id & 0xFF;
+        MeshCrypto.seal(
+          key,
+          nonce,
+          InnerPlaintext.extended(
+            sender: kofi.userId,
+            sentAt: now().subtract(age).millisecondsSinceEpoch ~/ 1000,
+            ext: const HistReqBody([], oldestS: 0),
+          ).encode(),
+          f.associatedData(),
+        ).then((sealed) {
+          id--;
+          ada.board.toPhone(
+            BleRecv(
+              rssi: -90,
+              frame: frame(
+                RoomMsgPayload(
+                  roomTag: MeshCrypto.roomTag(key),
+                  nonce: nonce,
+                  ciphertext: sealed,
+                ).encode(),
+              ).encode(),
+            ),
+          );
+        });
+        fake.elapse(const Duration(seconds: 30));
+      }
+
+      int answers() => sent<HistMsgBody>(fake, lora).length;
+      question(const Duration(minutes: 10));
+      expect(answers(), 0);
+      question(Duration.zero);
+      expect(answers(), 1);
+      question(Duration.zero);
+      expect(answers(), 1);
+      fake.elapse(const Duration(minutes: 10));
+      question(Duration.zero);
+      expect(answers(), 2);
     });
   });
 

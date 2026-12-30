@@ -141,6 +141,11 @@ void main() {
           a.store.conversation(testGroup)!.messages,
         );
         expect(kept(a).single.canPassOn, isFalse);
+        // Nor after a restart.
+        StoredData? saved;
+        a.store.repo.load().then((d) => saved = d);
+        fake.flushMicrotasks();
+        expect(saved!.recent.single.canPassOn, isFalse);
       }
     });
   });
