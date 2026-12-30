@@ -397,14 +397,14 @@ class MessageNotifier with WidgetsBindingObserver {
     });
   }
 
-  /// An urgent message starts a
+  /// An urgent message in a DM or a group (not #mesh) starts a
   /// repeating alert, unless notifications are off, it's already on screen,
   /// or its sender started one in the last 10 minutes.
   bool _startUrgent(ChatEvent e) {
     final m = e.message;
     final c = store.conversation(e.conversationId);
     if (m == null || c == null || !m.urgent || !enabled) return false;
-    if (isMuted(c.id)) return false;
+    if (c.id == ChatService.meshRoomId || isMuted(c.id)) return false;
     if (_foreground && store.openConversationId == c.id) return false;
     _urgentAlerts[c.id] = MessageAlert(
       id: urgentNotificationId(c.id),
