@@ -31,19 +31,19 @@ mixin _History on _ChatServiceCore {
     }
   }
 
-  /// Somebody passed on what was said while we were away. True if it was for
-  /// one of [groups].
-  Future<bool> _onMissed(HistItem i, int fromUser, Set<String> groups) async {
+  /// Somebody passed on what was said while we were away, in one of
+  /// [groups]. Null if it isn't new, or not for passing on.
+  Future<KeptFrame?> _onMissed(HistItem i, int fromUser, Set<String> groups) async {
     final Frame f;
     final RoomMsgPayload p;
     try {
       f = Frame.decode(i.frame);
-      if (f.type != FrameType.roomMsg) return false;
+      if (f.type != FrameType.roomMsg) return null;
       p = RoomMsgPayload.decode(f.payload);
     } on FrameFormatException {
-      return false;
+      return null;
     } on PayloadFormatException {
-      return false;
+      return null;
     }
     for (final id in groups) {
       final conv = store.conversation(id);
@@ -55,15 +55,14 @@ mixin _History on _ChatServiceCore {
         ad: f.associatedData(),
       );
       if (plain == null) continue;
-      if (!identical(store.conversation(id), conv)) return false;
+      if (!identical(store.conversation(id), conv)) return null;
       try {
-        _missed(conv, f, InnerPlaintext.decode(plain), i, fromUser);
+        return _missed(conv, f, InnerPlaintext.decode(plain), i, fromUser);
       } on PayloadFormatException {
-        return false;
+        return null;
       }
-      return true;
     }
-    return false;
+    return null;
   }
 
   /// A sync is over when nothing came for this long.
@@ -84,7 +83,7 @@ mixin _History on _ChatServiceCore {
     );
   }
 
-  void _missed(
+  KeptFrame? _missed(
     Conversation conv,
     Frame f,
     InnerPlaintext inner,
@@ -95,7 +94,7 @@ mixin _History on _ChatServiceCore {
     if (inner.sender == store.me.userId ||
         !_worthKeeping(conv, inner) ||
         store.recentOf(conv.id, link.now()).any((k) => k.msgId == f.msgId)) {
-      return;
+      return null;
     }
     final hidden = store.isBlocked(inner.sender);
     final otherBoard = _fromOtherBoard(
@@ -105,9 +104,9 @@ mixin _History on _ChatServiceCore {
       bridged: false,
     );
     final ext = inner.ext;
-    if (otherBoard && ext != null && ext is! PollBody) return;
+    if (otherBoard && ext != null && ext is! PollBody) return null;
     _keepRecent(conv, f, inner, at, fromBoard: i.fromBoard, passOn: !hidden);
-    if (hidden) return;
+    if (hidden) return null;
     // Never a ROOM_ACK: its sender stopped waiting long ago.
     final from = store.peer(fromUser)?.displayName ?? 'someone';
     final before = conv.messages.length;
@@ -133,6 +132,10 @@ mixin _History on _ChatServiceCore {
       );
     }
     if (conv.messages.length > before) _countMissed(conv.id); // not a vote
+    return store
+        .recentOf(conv.id, link.now())
+        .where((k) => k.msgId == f.msgId && k.canPassOn)
+        .firstOrNull;
   }
 
   /// A clock may be this far ahead of ours.

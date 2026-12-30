@@ -16,15 +16,17 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S4: keep the last 6 hours | `missed-9-keep` | #47, on #46 | app tests green |
 | S5: two phones | `missed-10-two-phones` | #48, on #47 | app tests green |
 | S6: what you see | `missed-11-what-you-see` | #49, on #48 | app tests green |
-| S7: onward and limits | not started | goes on top of #49 | next |
+| S7: onward and limits | `missed-12-onward` | on #49 | see the pull request |
+| S8: LoRa "Get the last 5" | not started | goes on top of S7 | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. Every pull request on top of #40 shows the same red `mesh-core` check.
 
-**S7, what to do** (part C): again at most once a minute when a sync brought something new (C4: `HistoryExchange._visits`, `asked` and `served` are once per link now), a test for C9 (`PhoneMeshLink.sendWhenIdle` is there), junk limits.
-Next free decision number: 131.
-Tests: `history_sync_test.dart` has three phones, each with a board.
+**S8, what to do** (part D): `app/lib/chat/service/history_lora.dart` asks (`HistReqBody`, only on a tap) and answers (`HistMsgBody`, like
+`place_sync.dart`); the line "You may have missed messages · Get the last 5" in `thread_screen.dart`; `history_lora_test.dart` D1 to D4, D6;
+the simulator for D5. `_onExt` ignores both bodies now. Next free decision number: 131.
+Tests: `history_sync_test.dart` has three phones, each with a board; `history_exchange_test.dart` plays the other phone by hand.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.
 
 **Tests that need a group:** `app/test/support/group.dart`. A group asks for its places 2 to 20 s after joining or connecting, and the
