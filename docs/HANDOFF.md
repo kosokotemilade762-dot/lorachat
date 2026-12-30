@@ -18,7 +18,7 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S6: what you see | `missed-11-what-you-see` | #49, on #48 | app tests green |
 | S7: onward and limits | `missed-12-onward` | #50, on #49 | app tests green |
 | S8a: LoRa "Get the last 5", asking and answering | `missed-13-last-five` | #51, on #50 | app tests green |
-| S8b: its line in the chat, simulator | `missed-14-catch-up-line` | on #51 | see the pull request |
+| S8b: its line in the chat, simulator | `missed-14-catch-up-line` | #52, on #51 | app tests green |
 | S9: photo previews over Bluetooth, speed test | not started | goes on top of S8b | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
