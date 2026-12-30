@@ -171,7 +171,8 @@ class PhotoExchange {
         final id = s.want?.info.offerMsgId;
         s.want = null;
         if (id != null) onPaused(user, id);
-        poke(user); // another one may do better
+        // Another one may do better; not the same again and again.
+        if (next(user)?.info.offerMsgId != id) poke(user);
         return;
       }
       _inOrder(user, s, () => _ask(user, s));
