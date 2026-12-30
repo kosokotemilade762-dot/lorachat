@@ -171,10 +171,13 @@ class PhoneMeshLink extends NodeLink {
   /// Linked, or heard through other phones a short while ago.
   @override
   bool reaches(int userId) =>
-      near.contains(userId) ||
-      _inReach(phoneIdOf(userId)) ||
+      reachesByPhones(userId) ||
       loraVia != null &&
           now().difference(_onLora[userId] ?? DateTime(0)) < reachFor;
+
+  @override
+  bool reachesByPhones(int userId) =>
+      near.contains(userId) || _inReach(phoneIdOf(userId));
 
   bool _inReach(int phone) =>
       _far[phone]?.values.any((at) => now().difference(at) < reachFor) ?? false;
@@ -593,12 +596,6 @@ class PhoneMeshLink extends NodeLink {
   }
 
   void _relayLater(_Phone from, Frame f, String key) {
-    // Pictures are board-only for now.
-    if (f.type == FrameType.imgOffer ||
-        f.type == FrameType.imgChunk ||
-        f.type == FrameType.imgReq) {
-      return;
-    }
     if (_waiting.length >= _maxWaiting || !from.mayRelay(now())) return;
     final wait =
         minRelayDelayMs + _rng.nextInt(maxRelayDelayMs - minRelayDelayMs);

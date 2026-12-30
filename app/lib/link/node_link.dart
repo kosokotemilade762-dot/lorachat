@@ -102,6 +102,9 @@ abstract class NodeLink extends ChangeNotifier {
   /// Whether [userId] can be reached phone to phone, also through others.
   bool reaches(int userId) => near.contains(userId);
 
+  /// The same, without anybody's board in between.
+  bool reachesByPhones(int userId) => near.contains(userId);
+
   /// Whose phones took [msgId], sent a moment ago. A board can't say.
   Set<int> tookIt(int msgId) => const {};
 

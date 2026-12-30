@@ -1275,7 +1275,8 @@ first piece.
   messages with no board.
 - With a working board, a phone's own DM, room message, reaction, location or SOS goes out over LoRa
   as always, plus once to phones linked right now: the same `msg_id`, sealed again for this network's
-  `src` and `dst`. A receiver drops the second copy by sender and `msg_id`. Pictures only use LoRa.
+  `src` and `dst`. A receiver drops the second copy by sender and `msg_id`. A picture isn't copied: it goes to the phone if
+  that is linked, else over LoRa, else through other phones, and its requests and chunks stay on that network.
 - An ACK goes back on the network its frame came from. A DM_ACK from either ends the retries. A
   ROOM_ACK from a phone does not: LoRa still has to reach the others.
 - Positions are not kept in order between networks; the rule for old copies (§3.6.2) covers it.
@@ -1294,7 +1295,7 @@ Every phone with the link on passes frames on, also one with a working board. To
   copy is neither shown nor passed on.
 - **Limits:** per link a burst of **40**, then **4 per second**; at most 64 waiting. What is over the
   limit is still read by this phone.
-- `IMG_*` frames are not passed on.
+- `IMG_*` frames are passed on like the rest (DECISIONS #132), but never go in an envelope to LoRa (7.7).
 - **Reach:** someone not linked counts as in reach for **15 min** after their last frame, as long as a
   link it came over is up. On an ANNOUNCE from someone not in reach before, a phone sends its own after
   0.5–2.5 s, at most every **10 s**.
