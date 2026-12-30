@@ -1,9 +1,5 @@
 part of '../chat_service.dart';
 
-/// A photo made ready for sending: small enough, and nothing in it but the
-/// picture.
-typedef FullPhoto = ({Uint8List bytes, int width, int height});
-
 /// Full photos in DMs, over a direct link between two phones
 /// (docs/design/missed-messages.md part E).
 mixin _Photos on _ChatServiceCore {
@@ -56,6 +52,10 @@ mixin _Photos on _ChatServiceCore {
             m.image?.photo != null,
       )
       .firstOrNull;
+
+  /// Their phone is linked to ours: a photo can go straight there.
+  bool isNear(int userId) =>
+      _route(phones: true)?.link.near.contains(userId) ?? false;
 
   // ---------------------------------------------------------------- sending
 

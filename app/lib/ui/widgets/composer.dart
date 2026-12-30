@@ -227,7 +227,7 @@ class _ComposerState extends State<Composer> {
           ),
         if (widget.onAttach != null)
           IconButton(
-            tooltip: 'Send a thumbnail',
+            tooltip: 'Send a picture',
             onPressed: widget.enabled ? widget.onAttach : null,
             constraints: const BoxConstraints.tightFor(
               width: AppSizes.minTapTarget,

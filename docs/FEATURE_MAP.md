@@ -18,7 +18,7 @@ Tabs, left to right: Chats, People, Map, Board, Settings (`lib/ui/screens/app_sh
 | Folders | Chats → "Folders" button | `lib/ui/screens/folders_sheet.dart` | `test/ui/sheets_test.dart`, `test/chat/inbox_tools_test.dart` |
 | Chat | Chats → tap a chat | `lib/ui/screens/thread_screen.dart`, `lib/ui/widgets/composer.dart`, `message_bubble.dart` | `test/chat/chat_service_test.dart`, `test/ui/message_bubble_test.dart` |
 | Urgent, effects, hidden, disappearing | Chat → long-press send | `lib/ui/screens/send_options_sheet.dart`, `lib/ui/widgets/message_effects.dart` | `test/chat/urgent_test.dart`, `test/ui/chat_features_flow_test.dart` |
-| Thumbnails | Direct chat → "Send a thumbnail" | `lib/ui/screens/thumbnail_sheet.dart`, `lib/media/` | `test/ui/sheets_test.dart`, `test/media/`, `test/chat/image_dm_test.dart` |
+| Pictures and full photos | Direct chat → "Send a picture" | `lib/ui/screens/thumbnail_sheet.dart`, `lib/ui/widgets/full_photo.dart`, `lib/media/`, `lib/link/photo_exchange.dart` | `test/ui/sheets_test.dart`, `test/ui/photo_flow_test.dart`, `test/chat/photo_dm_test.dart`, `test/media/`, `test/chat/image_dm_test.dart` |
 | Polls | Room → "Send a poll" | `lib/ui/screens/poll_sheet.dart`, `lib/ui/widgets/poll_bubble.dart` | `test/ui/sheets_test.dart`, `test/chat/chat_features_test.dart` |
 | Share location | Chat → "Share location" | `lib/ui/screens/share_location_sheet.dart`, `lib/location/` | `test/chat/location_test.dart` |
 | Room invite | Room → "Invite with a QR code" | `lib/ui/screens/room_invite_sheet.dart`, `lib/chat/room_invite.dart` | `test/ui/rooms_flow_test.dart`, `test/chat/room_invite_test.dart` |

@@ -182,6 +182,7 @@ void main() {
     fakeAsync((fake) {
       final [ada, kofi, mia] = phones(fake);
       friends(fake, ada, kofi);
+      expect(ada.chat.isNear(kofi.userId), isTrue);
       final photo = picture(100 * 1024);
       sendFull(fake, ada, kofi, photo);
       fake.elapse(const Duration(seconds: 27));

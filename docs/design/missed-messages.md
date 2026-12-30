@@ -298,6 +298,7 @@ A 100 KB photo is about 570 pieces. Speed is an estimate (5 to 15 KB/s, so 7 to 
 | D: `app/lib/protocol/ext_payloads.dart`, `ui/screens/thread_screen.dart` | change | Hook it in; the "Get the last 5" line |
 | E: `app/lib/link/photo_exchange.dart`, `app/lib/protocol/photo_payloads.dart`, `app/lib/media/photo_encoder.dart` | new | Pieces, codecs, 1024 px WebP |
 | E: `app/lib/chat/service/images.dart`, `chat/models/image.dart`, `media/image_transfer.dart`, `link/phone_mesh_link.dart`, `storage/` | change | Previews on phone links, photo state, table `photos` |
+| E: `app/lib/chat/models/photo.dart`, `chat/service/photos.dart`, `chat/store/photos.dart`, `ui/widgets/full_photo.dart` | new | What is known about a photo; when to fetch; save and read; show it |
 | E: `ui/widgets/thumbnail_bubble.dart`, `ui/screens/thumbnail_sheet.dart`, `phone_mode_help_screen.dart` | change | Progress, "Waiting for Sam", help |
 | `protocol/PROTOCOL.md`, `vectors.json`, `tools/gen_vectors.py` | change | §3.8, §7.6, §3.6.2, §3.6.3, §5.2, §6.4, §7.3, §7.4, §7.8, vectors first |
 | `app/lib/protocol/phone_message.dart` | change | Codecs, 204-byte limit |
@@ -392,7 +393,7 @@ class HistoryExchange {
 - [x] **S8a: over LoRa.** Asking and answering. D1 to D4, D6.
 - [x] **S8b: over LoRa, on the screen and in the simulator.** The line in the chat, D5.
 - [x] **S9: photos, previews.** Previews over Bluetooth. E4, E6. The speed is measured with the first full photos (S10), not in a test of its own.
-- [ ] **S10: photos, full size.** E1 to E3, E5, E7, E8.
+- [x] **S10: photos, full size.** E1 to E3, E5, E7, E8. Four pull requests: link, database, chat, screens. The real speed (E1) is for Timmy's phones.
 - [ ] **S11: help page, docs, `PHASE_HISTORY.md`.**
 
 **Risk:** Bluetooth mode has never run on real phones, and Parts C and E sit on top of it. A fault there will be harder to find with all of this

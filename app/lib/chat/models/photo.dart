@@ -2,6 +2,10 @@ import 'dart:typed_data';
 
 import '../../protocol/payloads.dart' show PhotoInfoBody, photoPieces;
 
+/// A photo made ready for sending: small enough, and nothing in it but the
+/// picture.
+typedef FullPhoto = ({Uint8List bytes, int width, int height});
+
 /// Where a full photo is, next to its preview.
 enum PhotoState {
   /// Theirs, and loads only after a tap (not from a contact).
