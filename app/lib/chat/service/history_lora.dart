@@ -94,7 +94,9 @@ mixin _HistoryLora on _ChatServiceCore {
     final newest = have.skip(max(0, have.length - maxHistReqCodes)).toList();
     _histAskedAt[room] = now;
     _say(room, CatchUp.asking);
+    var lost = false;
     void again() {
+      lost = true;
       _histWait.remove(room)?.cancel();
       _histAskedAt.remove(room);
       _say(room, CatchUp.mayMiss);
@@ -116,6 +118,7 @@ mixin _HistoryLora on _ChatServiceCore {
       again();
       return error;
     }
+    if (lost) return null; // the board already said it couldn't
     _histWait[room]?.cancel();
     _histWait[room] = Timer(_waitFor, () {
       _histWait.remove(room);

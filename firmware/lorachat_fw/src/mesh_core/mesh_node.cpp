@@ -291,14 +291,15 @@ void MeshNode::sendCached(uint32_t nowMs) {
   uint8_t n = 0;
   const uint8_t* bytes = cache_.next(nowMs, n, true);
   if (bytes == nullptr) return;
-  cacheSent_ = true;
-  cacheSentMs_ = nowMs;
   Frame f;
   if (decodeFrame(bytes, n, f) != FrameError::Ok) return;
   if (!takeRelayToken(f.src, nowMs)) {
     stats_.relayRateDrops++;
-    return;  // still counts as unsent: tried again in a moment
+    cache_.holdBack(f.src, nowMs);  // still counts as unsent
+    return;
   }
+  cacheSent_ = true;
+  cacheSentMs_ = nowMs;
   cache_.next(nowMs, n);
   f.ttl = 0;
   TxItem item{};

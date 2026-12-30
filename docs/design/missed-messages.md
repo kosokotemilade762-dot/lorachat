@@ -180,7 +180,8 @@ never cross to LoRa.
 | iPhone in a pocket doesn't link | Nothing until it is opened | Opens, links, syncs |
 
 **What this doesn't protect against:** group messages aren't signed (DECISIONS #110), so a member could already make
-one up in someone's name. History sync doesn't change that. A blocked person's messages stay hidden.
+one up in someone's name. History sync doesn't change that. A blocked person's messages stay hidden. Votes that
+somebody cast before you blocked them can still be passed on, sealed, for up to 6 hours.
 
 **Someone who just joined** gets the last 6 hours too (Timmy). The invite screen says so: "They can read the last 6 hours."
 

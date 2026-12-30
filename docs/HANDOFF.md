@@ -30,22 +30,20 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | CodeRabbit: missed messages over Bluetooth | `missed-21-history-link` | #61, on #60 | app tests green |
 | CodeRabbit: missed messages in the chat | `missed-22-history-chat` | #62, on #61 | app tests green |
 | CodeRabbit: photos | `missed-23-photo-fixes` | #63, on #62 | app tests green |
+| Group codes count for one link only (#134) | `missed-24-fresh-codes` | #64, on #63 | app tests green |
+| CodeRabbit, last round | `missed-25-last-fixes` | #65, on #64 | see its checks |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. #40 to #59 show the red `mesh-core` check; from #60 on it is green, with the check unchanged.
 
 **All slices are built and reviewed**, by us and by CodeRabbit (2026-12-30, #39 to #57 and #59; its findings are fixed in #60 to #63, not in the
-pull request they were found in). **Next:** CodeRabbit on #60 to #63, then the owner's `docs/PHASE_HISTORY.md`, after tests 1 to 6 of
+pull request they were found in). Its second round (#60 to #63) is fixed in #65. **Next:** the owner's `docs/PHASE_HISTORY.md`, after tests 1 to 6 of
 `docs/PHASE_BLUETOOTH.md`. Merge nothing. `tmp-debug-s8` is a scratch branch with code broken on purpose: never merge it.
-
-**Second question to the owner** (CodeRabbit on #48): the group codes in `HIST_ROOMS` can be recorded and played back. Somebody who pretends to be a
-member can then see that two people share a group, not read anything. The fix changes the messages between phones (both
-sides put the other's `nonce` in the code), so it needs his yes. It is cheap now, before anybody has the update.
 
 **Known:** two screenshot tests fail when asked for with `[shots]`: `big_update_shots_test.dart` dark (an SOS starts Bluetooth, which tests don't have) and
 `screenshots_test.dart` after "Join room". The other nine pass. They aren't part of the normal checks.
-The simulator averages over layouts with `--compare --layouts N`. Next free decision number: 134.
+The simulator averages over layouts with `--compare --layouts N`. Next free decision number: 135.
 Tests: `history_sync_test.dart` has three phones, each with a board; `history_exchange_test.dart` plays the other phone by hand.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.
 

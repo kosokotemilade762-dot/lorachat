@@ -104,6 +104,7 @@ class HistoryExchange {
                 ? null
                 : now().subtract(Duration(seconds: m.oldestS + 1)),
           );
+          v.heardIn[room] = v.round;
           _serve(user, v, room);
         });
       case HistItem():
@@ -202,9 +203,9 @@ class HistoryExchange {
   /// Sends what they miss, once we know they are a member and what they have.
   void _serve(int user, _Visit v, String room) {
     final have = v.haves[room];
-    if (have == null || !v.asked.contains(room) || v.served[room] == v.round) {
-      return;
-    }
+    // Not by a list from before they joined again.
+    if (have == null || v.heardIn[room] != v.round) return;
+    if (!v.asked.contains(room) || v.served[room] == v.round) return;
     v.served[room] = v.round;
     unawaited(
       _sendAll(user, v, [
@@ -297,6 +298,9 @@ class _Visit {
 
   /// What they have, and from when on it counts (null: all of it).
   final Map<String, (HistHave, DateTime?)> haves = {};
+
+  /// Room -> the round that list came in.
+  final Map<String, int> heardIn = {};
 
   /// Room -> the round it was answered in.
   final Map<String, int> served = {};

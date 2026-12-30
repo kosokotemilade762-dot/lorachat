@@ -420,6 +420,7 @@ struct SimPhone : PhoneLink {
   static constexpr uint32_t kSlackMs = 6000;
   static constexpr uint32_t kCacheMs = 600000;
   static constexpr uint32_t kWaits[4] = {8000, 20000, 45000, 45000};
+  static constexpr uint32_t kNoTxDoneMs = 60000;  // the app: txDoneTimeout
 
   SimPhone(World* w, int i)
       : world(w), index(i), annRand(w->opt.seed * 7727 + i), ackRand(w->opt.seed * 6151 + i) {
@@ -457,6 +458,21 @@ struct SimPhone : PhoneLink {
   static int chunkLen(int idx, int size) {
     const int start = 123 + (idx - 1) * 168;
     return std::min(168, size - start);
+  }
+
+  // The board was switched off with these in its queue: no TX_DONE will come,
+  // so the app's own wait runs out and it tries again.
+  void boardGone() {
+    for (auto& p : pending) {
+      if (!p.queued) continue;
+      p.queued = false;
+      p.retryAt = world->now + kNoTxDoneMs;
+    }
+    for (RoomPending& r : roomPending) {
+      if (!r.queued) continue;
+      r.queued = false;
+      r.retryAt = world->now + kNoTxDoneMs;
+    }
   }
 
   // As in the app: the wait for an ACK starts when the board has sent the copy.
@@ -1130,6 +1146,10 @@ bool parse(int argc, char** argv, Options& o) {
     std::printf("--layouts needs --compare\n");
     return false;
   }
+  if (!o.compare && (o.maxTextDrop > 0 || o.maxLatencyRise > 0)) {
+    std::printf("--max-text-drop and --max-latency-rise need --compare\n");
+    return false;
+  }
   // Each group needs at least 2 phones.
   return o.nodes >= 2 && o.groups >= 1 && (o.groups == 1 || o.groups <= o.nodes / 2) &&
          o.ttl >= 0 && o.ttl <= 7 && o.imgBytes >= 1 &&
@@ -1329,6 +1349,7 @@ Results runOnce(const Options& opt) {
       }
       if (awayMs > 0 && w.now == w.awayFrom[i]) {
         // Switched off: what it kept in RAM is gone.
+        w.phones[i]->boardGone();
         off.push_back(std::move(w.nodes[i]));
         w.nodes[i] = std::make_unique<MeshNode>(cfgs[i], *w.radios[i], *w.rngs[i],
                                                 w.phones[i].get(), observers[i].get());
