@@ -102,7 +102,7 @@ void main() {
         InnerPlaintext.extended(
           sender: ada.userId,
           sentAt: at,
-          ext: PollBody(question: 'Encore?', choices: const ['yes', 'no']),
+          ext: const PollBody(question: 'Encore?', choices: ['yes', 'no']),
         ),
       ]) {
         groupFrame(publicKey, ada, inner.encode()).then(
