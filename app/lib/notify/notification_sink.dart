@@ -254,19 +254,17 @@ class PluginNotificationSink implements NotificationSink {
   /// Notifications waiting for their time (Android).
   final Map<int, Timer> _later = {};
 
-  /// iOS keeps the plan itself, also with the app closed. On Android the app
-  /// keeps running while the board is connected, so a timer does it: the
-  /// system's own scheduler can be many minutes late.
+  /// The system keeps the plan, also with the app closed. Android's can be
+  /// many minutes late, so while the app runs a timer comes first there.
   @override
   Future<void> showAt(MessageAlert a, DateTime at) async {
     if (kIsWeb) return;
     if (defaultTargetPlatform != TargetPlatform.iOS) {
       _later[a.id]?.cancel();
-      _later[a.id] = Timer(at.difference(DateTime.now()), () {
-        _later.remove(a.id);
-        show(a);
+      _later[a.id] = Timer(at.difference(DateTime.now()), () async {
+        await cancel(a.id); // the system's copy
+        await show(a);
       });
-      return;
     }
     try {
       await _plugin.zonedSchedule(
@@ -275,7 +273,7 @@ class PluginNotificationSink implements NotificationSink {
         body: a.body,
         scheduledDate: tz.TZDateTime.from(at, tz.UTC),
         notificationDetails: _details(a),
-        androidScheduleMode: AndroidScheduleMode.inexact,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         payload: a.conversationId,
       );
     } catch (e) {

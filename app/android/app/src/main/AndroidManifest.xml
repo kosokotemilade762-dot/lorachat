@@ -72,6 +72,10 @@
         <receiver
             android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
+        <!-- The same: meet-up reminders while the app is closed (DECISIONS #122). -->
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <!-- Home Screen widgets (DECISIONS #94), HomeWidgets.kt. -->
         <receiver
             android:exported="false"

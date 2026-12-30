@@ -126,7 +126,7 @@ mixin _Places on _ChatServiceCore {
     final news = store.applyPlace(conv.id, p);
     // Not what the board kept while we were away: that says nothing about who
     // has it now.
-    if (link.now().difference(at) < const Duration(seconds: 30)) {
+    if (link.now().difference(at) < const Duration(seconds: 5)) {
       _placeHeard(conv, p, inner.sender);
     }
     if (!news) return;
