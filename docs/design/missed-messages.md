@@ -377,7 +377,7 @@ class HistoryExchange {
 - [x] **S3b: formats for E (photos).** The same.
 - [x] **S4: keep.** Table `recent`, what goes in and out. C7, C10.
 - [x] **S5: two phones.** The exchange, opening, no copies. C1, C2, C3, C5, C6, C11.
-- [ ] **S6: what you see.** Order, label, one notification, urgent. C8.
+- [x] **S6: what you see.** Order, label, one notification, urgent. C8.
 - [ ] **S7: onward and limits.** Third phone, pace, junk. C4, C9.
 - [ ] **S8: over LoRa.** D1 to D6, simulator.
 - [ ] **S9: photos, preview and speed.** Previews over Bluetooth, and a speed test on two real phones. E4, E6.

@@ -14,18 +14,16 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S3a: formats for missed messages | `missed-7-history-formats` | #45, on #44 | app tests green |
 | S3b: formats for photos | `missed-8-photo-formats` | #46, on #45 | app tests green |
 | S4: keep the last 6 hours | `missed-9-keep` | #47, on #46 | app tests green |
-| S5: two phones | `missed-10-two-phones` | #48, on #47 | see the pull request |
-| S6: what you see | not started | goes on top of #48 | next |
+| S5: two phones | `missed-10-two-phones` | #48, on #47 | app tests green |
+| S6: what you see | `missed-11-what-you-see` | #49, on #48 | see the pull request |
+| S7: onward and limits | not started | goes on top of #49 | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. Every pull request on top of #40 shows the same red `mesh-core` check.
 
-**S6, what to do** (part C, "What the user sees", and "Watch out for"): `service/history.dart` `_missed` uses `_addIncoming` and `_onExt`
-like a live message, so missed messages now land at the end, buzz one by one and an urgent one rings. S6: put them in by time
-(`heardAt`), mark them "Missed · from Kofi's phone" (in the message's `extra`), one quiet notification per sync, no urgent alarm (C8).
-`link/history_exchange.dart` calls `onItem` with whose phone it came from; it doesn't say yet when a sync is over.
-S7: again at most once a minute when a sync brought something new (C4), pace (C9), junk limits. Next free decision number: 130.
+**S7, what to do** (part C): again at most once a minute when a sync brought something new (C4: `HistoryExchange._visits`, `asked` and `served` are once per link now), a test for C9 (`PhoneMeshLink.sendWhenIdle` is there), junk limits.
+Next free decision number: 131.
 Tests: `history_sync_test.dart` has three phones, each with a board.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.
 

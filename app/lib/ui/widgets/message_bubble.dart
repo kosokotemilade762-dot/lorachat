@@ -341,6 +341,16 @@ class _MessageBubbleState extends State<MessageBubble>
                 ),
               ),
             ),
+          if (m.missedFrom != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                "Missed · from ${m.missedFrom}'s phone",
+                style: text.labelMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
           if (m.otherBoard)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
