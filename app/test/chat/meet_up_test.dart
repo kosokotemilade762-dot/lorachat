@@ -148,10 +148,10 @@ void main() {
 
   meetTest('muted, notifications off, hidden text', (c, sink, n) {
     final ada = c.h.peerNamed('Ada');
-    c.h.store.mute(crew, Conversation.mutedForever);
+    c.h.store.setMuted(crew, Conversation.mutedForever);
     c.hear(ada, meetUp(c, 1, 60, name: 'Main gate'));
     expect([sink.shown.length, sink.planned.length], [0, 0]);
-    c.h.store.mute(crew, null);
+    c.h.store.setMuted(crew, null);
     expect(sink.planned, hasLength(1));
     n.hideText = true;
     expect(sink.planned.last.$1.body, '#crew');

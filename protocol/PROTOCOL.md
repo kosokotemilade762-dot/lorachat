@@ -437,8 +437,8 @@ cut off.
   opens. While a room has places, also about every 30 min. At most once per 10 min and room: earlier
   questions wait until then.
 - **Answer** with every version you have that isn't in the list, newest first: the first after a random
-  1–8 s, then one every 6 s. Skip one that somebody else sends meanwhile. Another request meanwhile only
-  adds to what you send.
+  1–8 s, then one every 6 s. When somebody else sends one, skip that one and wait 7–10 s. Another request
+  meanwhile only adds to what you send.
 - A request that lists exactly what you have counts as your own: you are up to date.
 - A request that lists something you don't have: ask yourself, after a random 5–30 s, within the limit above.
 
