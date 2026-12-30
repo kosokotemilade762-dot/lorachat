@@ -103,9 +103,9 @@ No firmware change, no new dependency, no new database table.
 
 **Slices.** One pull request each, on top of the one before. CodeRabbit on each (Timmy, 2026-12-30).
 
-- [ ] **S1: the message format.** Protocol text, vectors, codecs.
-- [ ] **S2: chat.** Mark, remove, put back, save. A1 to A4, A9.
-- [ ] **S3: the map.** Marking, details, the list.
+- [x] **S1: the message format.** Protocol text, vectors, codecs.
+- [x] **S2: chat.** Mark, remove, put back, save. A1 to A4, A9.
+- [x] **S3: the map.** Marking, details, the list.
 - [ ] **S4: catching up.** A5, A6.
 - [ ] **S5: meet-ups.** A7.
 - [ ] **S6: Find, radar, help and docs.** A8.

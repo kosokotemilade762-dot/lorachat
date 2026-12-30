@@ -26,6 +26,7 @@ Tabs, left to right: Chats, People, Map, Board, Settings (`lib/ui/screens/app_sh
 | People, contact | People → tap a person | `lib/ui/screens/people_screen.dart`, `contact_screen.dart` | `test/ui/people_flow_test.dart` |
 | My code, scan a code | People → "My code" or "Scan a code" | `lib/ui/screens/my_code_screen.dart`, `scan_screen.dart`, `lib/scan/` | `test/ui/rooms_flow_test.dart`, `test/scan/`, `test/crypto/verify_code_test.dart` |
 | Map, save an area | Map → "Save this area for offline use" | `lib/ui/screens/map_screen.dart`, `lib/map/` | `test/ui/map_flow_test.dart`, `sheets_test.dart` (download), `test/map/` |
+| Places: marks for a group | Map → hold a spot on the street map, or "Places" → "Mark where I am" (you need a room) | `lib/ui/screens/add_place_sheet.dart`, `places_sheet.dart`, `lib/chat/service/places.dart` | `test/ui/places_flow_test.dart`, `test/chat/places_test.dart` |
 | SOS to everyone | Map → SOS button | `lib/ui/screens/sos_screen.dart`, `lib/location/location_service.dart` | `test/chat/location_test.dart`, `test/ui/map_flow_test.dart` |
 | SOS to one group | Room → "Chat options" | `lib/ui/screens/group_sos_sheet.dart` | `test/chat/group_sos_test.dart` |
 | Find a person | Map → tap a person | `lib/ui/screens/person_location_sheet.dart`, `find_screen.dart` | `test/ui/map_flow_test.dart` |
