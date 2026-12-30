@@ -147,6 +147,24 @@ void main() {
     });
   });
 
+  test('and what they had before they left is not taken for what they have', () {
+    fakeAsync((fake) {
+      final s = _Side(fake);
+      s.prove(fake);
+      s.x.onMessage(
+        _them,
+        HistHave(room: s.have.room, oldestS: 0, ids: const [0, 1, 2]),
+      );
+      fake.elapse(const Duration(seconds: 1));
+      expect(s.sent.whereType<HistItem>(), isEmpty);
+      s.prove(fake, turn: 8);
+      s.x.onMessage(_them, s.have); // nothing left of it
+      fake.elapse(const Duration(seconds: 1));
+      expect(s.sent.whereType<HistItem>(), hasLength(3));
+      s.x.dispose();
+    });
+  });
+
   test('deleted while it waited for a free moment: not sent', () {
     fakeAsync((fake) {
       final s = _Side(fake);

@@ -469,3 +469,23 @@ TEST_CASE("relay cache: straight from Sam doesn't depend on our own hop setting"
     CHECK(net.sentBy(1, kDm, 1) == 1);
   }
 }
+
+TEST_CASE("relay cache: one sender past its limit doesn't hold up another") {
+  MeshConfig c;
+  c.relayBurst = 1;
+  c.relayIntervalMs = 600000;
+  Net net({kAda, kMid, kSam, kEve}, true, c);
+  net.on[2] = false;
+  net.from(0, kDm, kSam, 1, Bytes(40, 1));
+  net.run(3000);
+  net.from(3, kDm, kSam, 2, Bytes(40, 2));
+  net.run(11 * kMin);  // both may relay one again
+  net.on[0] = net.on[3] = false;
+  net.on[2] = true;
+  net.log.clear();
+  hears(net, 1, make(static_cast<uint8_t>(FrameType::RoomMsg), kAda, 0xFFFF, 900, Bytes(40, 1)));
+  hears(net, 1, hello(kSam, 50));
+  net.run(kMin);
+  CHECK(net.sentBy(1, kDm, 1) == 0);
+  CHECK(net.sentBy(1, kDm, 2) == 1);
+}
