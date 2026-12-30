@@ -142,7 +142,9 @@ void main() {
     final p = meetUp(c, 7, 60);
     c.fake.elapse(const Duration(minutes: 20));
     c.hear(c.h.peerNamed('Kofi'), p);
-    expect(sink.shown.single.body, startsWith('Ada set a meet-up, '));
+    // The crew chatted in those 20 minutes too.
+    final alert = sink.shown.singleWhere((a) => a.body.contains('meet-up'));
+    expect(alert.body, startsWith('Ada set a meet-up, '));
     expect(sink.planned, hasLength(1));
   });
 

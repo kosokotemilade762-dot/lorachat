@@ -201,6 +201,8 @@ void main() {
     await tester.tap(find.text('OK')); // the next full hour
     await settle(tester);
     expect(find.textContaining('Meet at '), findsOneWidget);
+    await tester.ensureVisible(find.text('Mark it'));
+    await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Mark it'));
     await settle(tester);
     final p = s.store.places.single.place;
