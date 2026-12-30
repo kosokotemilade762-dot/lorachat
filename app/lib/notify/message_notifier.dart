@@ -253,6 +253,7 @@ class MessageNotifier with WidgetsBindingObserver {
   /// Planned reminders by notification id: when, and what they say.
   final Map<int, (DateTime, String)> _reminders = {};
   bool _started = false;
+  bool _cleanedUp = false;
 
   static int reminderId(String conversationId, int placeId) =>
       notificationId('meet-up:$conversationId:$placeId');
@@ -265,8 +266,9 @@ class MessageNotifier with WidgetsBindingObserver {
     final want = <int, (DateTime, MessageAlert)>{};
     if (enabled) {
       for (final p in store.places) {
-        final at = p.place.meetTime?.subtract(remindBefore);
-        if (at == null || !at.isAfter(now)) continue;
+        final meet = p.place.meetTime;
+        if (meet == null || !meet.isAfter(now)) continue;
+        final at = meet.subtract(remindBefore);
         // Muted until 19:00 is no reason to miss one at 20:50.
         final c = store.conversation(p.conversationId);
         if (c == null || c.isMuted(at)) continue;
@@ -290,14 +292,24 @@ class MessageNotifier with WidgetsBindingObserver {
     }
     _reminders.removeWhere((id, r) {
       if (want.containsKey(id)) return false;
-      // One that has already shown stays until it's read.
-      if (r.$1.isAfter(now)) sink.cancel(id);
+      // Called off or muted: also if it's late, or on screen. Once the time to
+      // meet has passed, it stays until it's read.
+      if (r.$1.add(remindBefore).isAfter(now)) sink.cancel(id);
       return true;
     });
+    if (!_cleanedUp) {
+      _cleanedUp = true;
+      // The system may still have some from before the app closed.
+      for (final p in [...store.places, ...store.removedPlaces]) {
+        if (p.place.meetTime == null) continue;
+        final id = reminderId(p.conversationId, p.place.id);
+        if (!want.containsKey(id)) sink.cancel(id);
+      }
+    }
     want.forEach((id, w) {
       final (at, alert) = w;
       final plan = (at, alert.body);
-      if (_reminders[id] == plan) return;
+      if (_reminders[id] == plan || !at.isAfter(now)) return;
       _reminders[id] = plan;
       sink.showAt(alert, at);
     });

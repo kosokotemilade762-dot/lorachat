@@ -174,6 +174,30 @@ void main() {
     c.hearText(ada, 'on my way');
     expect(sink.cancelled, isEmpty);
     expect(sink.planned, hasLength(1));
+    // Unless it's called off: then it is wrong, or still to come.
+    c.h.service.removePlace(crew, 7);
+    c.fake.flushMicrotasks();
+    expect(sink.cancelled, [sink.planned.single.$1.id]);
+  });
+
+  meetTest('removed just before the app closed: cancelled at the next start', (
+    c,
+    _,
+    n,
+  ) {
+    final p = meetUp(c, 7, 60);
+    c.h.store.applyPlace(crew, p.changed(here: false, by: p.by, now: c.now));
+    n.dispose();
+    final sink = FakeSink();
+    final next = MessageNotifier(
+      store: c.h.store,
+      service: c.h.service,
+      sink: sink,
+      now: c.h.link.now,
+    )..start();
+    c.fake.flushMicrotasks();
+    expect(sink.cancelled, [MessageNotifier.reminderId(crew, 7)]);
+    next.dispose();
   });
 
   test('what the time says', () {

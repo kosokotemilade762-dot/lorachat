@@ -5,7 +5,7 @@ mixin _PollsAndPins on _ChatServiceCore {
   /// Sends an EXTENDED body to a chat. In rooms it goes out twice, 20 s
   /// apart (once without [repeat]); in DMs it's ACKed and retried. Null: it's
   /// on its way. A board that doesn't take it only counts as an error with
-  /// [sayIfRefused].
+  /// [sayIfRefused]. [onLost]: the board took it, but it didn't go out.
   @override
   Future<String?> _sendExt(
     String conversationId,
@@ -15,6 +15,7 @@ mixin _PollsAndPins on _ChatServiceCore {
     bool sos = false,
     bool repeat = true,
     bool sayIfRefused = false,
+    void Function()? onLost,
   }) async {
     final (conv, peer, route, error) = _ready(conversationId, sos: sos);
     if (error != null) return error;
@@ -29,6 +30,11 @@ mixin _PollsAndPins on _ChatServiceCore {
         ext: ext,
       ).encode(),
       repeat: repeat,
+      onResult: onLost == null
+          ? null
+          : (step, {phones}) {
+              if (step == SendStep.failed) onLost();
+            },
     );
     return sayIfRefused ? refused : null;
   }

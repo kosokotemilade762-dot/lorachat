@@ -1353,6 +1353,7 @@ abstract class _ChatServiceCore {
     bool sos,
     bool repeat,
     bool sayIfRefused,
+    void Function()? onLost,
   });
   List<Conversation> get placeGroups;
   void catchUpOnPlaces();

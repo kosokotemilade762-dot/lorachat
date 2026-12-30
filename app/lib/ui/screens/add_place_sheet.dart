@@ -223,7 +223,7 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
                         : 'The group gets a notification, and a reminder 10 '
                               'minutes before.',
                   ),
-                  onTap: _pickTime,
+                  onTap: _sending ? null : _pickTime,
                   trailing: _when == null
                       ? null
                       : IconButton(
