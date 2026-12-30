@@ -656,7 +656,7 @@ void main() {
       expect(hex(m.encode()), i['hex']);
       // The longest message there is still fits through a link.
       final pieces = PhoneSplitter().split(m.encode(), 20);
-      expect(pieces.map(PhoneJoiner().add).last, m.encode());
+      expect(pieces.map(PhoneJoiner().add).toList().last, m.encode());
     }
   });
 
