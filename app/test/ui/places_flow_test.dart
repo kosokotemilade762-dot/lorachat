@@ -61,7 +61,7 @@ void main() {
   ) async {
     final s = await openMap(tester);
     final map = tester.getRect(find.byType(FlutterMap));
-    await tester.longPressAt(map.center + const Offset(60, -120));
+    await tester.longPressAt(map.center + const Offset(60, 60));
     await settle(tester);
     expect(find.text('Mark this spot'), findsOneWidget);
     final mark = find.widgetWithText(FilledButton, 'Mark it');
@@ -79,8 +79,8 @@ void main() {
 
     final p = s.store.places.single;
     expect(p.place.kind, PlaceType.bathroom);
-    // Up and to the right of the middle.
-    expect(p.place.point.lat, greaterThan(here.lat));
+    // Down and to the right of the middle.
+    expect(p.place.point.lat, lessThan(here.lat));
     expect(p.place.point.lon, greaterThan(here.lon));
     expect(Geo.distanceM(here, p.place.point), inInclusiveRange(20, 1000));
 
