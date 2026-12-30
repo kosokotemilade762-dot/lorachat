@@ -355,7 +355,10 @@ class DemoWorld {
             sent.src,
             'saw your SOS, on my way!',
           );
-          if (answer == null) return const [];
+          if (answer == null) {
+            _sosAnswered.remove(got.sender); // no key yet: the next repeat
+            return const [];
+          }
           return [
             (
               delay: Duration(milliseconds: 3000 + _rng.nextInt(2000)),

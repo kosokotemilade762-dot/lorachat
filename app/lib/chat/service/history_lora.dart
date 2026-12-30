@@ -17,6 +17,9 @@ mixin _HistoryLora on _ChatServiceCore {
   static const awayFor = Duration(minutes: 10);
   static const _answers = 5;
   static const _answerEvery = Duration(seconds: 6);
+
+  /// Longer than the longest pause between two answers.
+  static const _answersOver = Duration(seconds: 20);
   static const _answersPerHour = 20;
 
   /// The first answer takes at most 8 s, plus the way there and back.
@@ -49,7 +52,8 @@ mixin _HistoryLora on _ChatServiceCore {
     _heardAt = now;
     if (last != null && now.difference(last) >= awayFor) {
       for (final c in placeGroups) {
-        if (catchUp.value[c.id] != CatchUp.asking) {
+        if (c.timer == DisappearTimer.off &&
+            catchUp.value[c.id] != CatchUp.asking) {
           _say(c.id, CatchUp.mayMiss);
         }
       }
@@ -80,24 +84,36 @@ mixin _HistoryLora on _ChatServiceCore {
       final wait = askGap - now.difference(last);
       return 'You can ask again in ${wait.inMinutes + 1} min';
     }
-    final have = store.recentOf(room, now);
+    final have = <(DateTime, int)>[
+      for (final k in store.recentOf(room, now)) (k.heardAt, k.code),
+      // What others passed on to us isn't kept for passing on.
+      for (final m in c.messages)
+        if (m.copied && now.difference(m.at) <= historyFor)
+          (m.at, messageCode(m.msgId)),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
     final newest = have.skip(max(0, have.length - maxHistReqCodes)).toList();
     _histAskedAt[room] = now;
     _say(room, CatchUp.asking);
+    void again() {
+      _histWait.remove(room)?.cancel();
+      _histAskedAt.remove(room);
+      _say(room, CatchUp.mayMiss);
+    }
+
     final error = await _sendExt(
+      onLost: again, // the board took it, but couldn't send it
       room,
       HistReqBody(
-        [for (final k in newest) k.code],
+        [for (final (_, code) in newest) code],
         oldestS: newest.length == have.length
             ? 0
-            : now.difference(newest.first.heardAt).inSeconds,
+            : now.difference(newest.first.$1).inSeconds,
       ),
       repeat: false,
       sayIfRefused: true,
     );
     if (error != null) {
-      _histAskedAt.remove(room);
-      _say(room, CatchUp.mayMiss);
+      again();
       return error;
     }
     _histWait[room]?.cancel();
@@ -123,8 +139,10 @@ mixin _HistoryLora on _ChatServiceCore {
         store.isBlocked(b.fromUser)) {
       return;
     }
-    if (_histWait.remove(conv.id) case final t?) {
-      t.cancel();
+    final waiting = _histWait.remove(conv.id);
+    waiting?.cancel();
+    // Also when it is later than we waited.
+    if (waiting != null || catchUp.value[conv.id] == CatchUp.nothing) {
       _say(conv.id, null);
     }
     if (_haveRoom(conv, b.fromUser, b.msgId) ||
@@ -148,7 +166,7 @@ mixin _HistoryLora on _ChatServiceCore {
         copied: true,
       ),
     );
-    _countMissed(conv.id);
+    _countMissed(conv, quiet: _answersOver);
   }
 
   // ------------------------------------------------------------- answering

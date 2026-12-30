@@ -14,8 +14,8 @@ mixin _RecentFrames on _ChatStoreCore {
     forgetOldRecent(now);
     final room = _recent[k.room] ??= {};
     if (room.containsKey(k.msgId)) return;
-    _addRecent(k);
     _persist(() => repo.saveRecent(k));
+    _addRecent(k); // may push out the oldest
   }
 
   void forgetOldRecent(DateTime now) {

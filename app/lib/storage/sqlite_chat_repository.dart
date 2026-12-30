@@ -613,6 +613,13 @@ class SqliteChatRepository implements ChatRepository {
   }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
+  Future<void> forgetRecent(KeptFrame k) => _db.delete(
+    'recent',
+    where: 'room = ? AND msg_id = ?',
+    whereArgs: [k.room, k.msgId],
+  );
+
+  @override
   Future<void> forgetRecentBefore(DateTime cutoff) => _db.delete(
     'recent',
     where: 'heard_ms < ?',

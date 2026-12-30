@@ -143,7 +143,15 @@ mixin _InboxTools on _ChatStoreCore {
     final p = _peers[userId];
     if (p == null) return;
     p.blocked = blocked;
-    if (blocked) markRead('dm:$userId');
+    if (blocked) {
+      markRead('dm:$userId');
+      for (final c in _conversations.values) {
+        if (!_recent.containsKey(c.id)) continue;
+        for (final m in c.messages) {
+          if (m.senderUserId == userId) _dontPassOn(c.id, m.msgId);
+        }
+      }
+    }
     _persist(() => repo.upsertPeer(p));
     notifyListeners();
   }
@@ -232,7 +240,7 @@ mixin _InboxTools on _ChatStoreCore {
       if (!c.messages.remove(m)) continue;
       _persist(() => repo.deleteMessage(c.id, m));
       _dontPassOn(c.id, m.msgId);
-      if (m.outgoing) continue;
+      // Also our own: it may still be on its way to the board.
       final key = _deletedKey(c.id, m.senderUserId, m.msgId);
       _deleted[key] = now;
       _persist(() => repo.addDeleted(key, now));

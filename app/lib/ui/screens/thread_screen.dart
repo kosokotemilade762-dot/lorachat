@@ -209,7 +209,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         onOpen: _jumpTo,
                         onUnpin: (id) => _pin(conv.id, id, false),
                       ),
-                    if (selected == null && isRoom)
+                    if (selected == null &&
+                        isRoom &&
+                        conv.timer == DisappearTimer.off)
                       CatchUpBar(
                         service: context.read<ChatService>(),
                         room: conv.id,
