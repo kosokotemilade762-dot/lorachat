@@ -188,7 +188,7 @@ one up in someone's name. History sync doesn't change that. A blocked person's m
 
 For when no member is in Bluetooth range. It follows the Places catch-up, but is stricter, because everyone shares the channel.
 
-- **What the user sees:** after 10 min or more without a link, or without hearing anyone of the group, the chat shows "You may have
+- **What the user sees:** after 10 min or more without hearing anyone at all, the chat shows "You may have
   missed messages · **Get the last 5**". Then "Asking…", then the messages, marked "Passed on by Sam", or "Nobody in range had more".
 - **Success, one number:** 5 missed texts of 40 bytes, one hop, quiet channel: all 5 within 60 s of the tap, in 9 of 10 tries.
 
@@ -202,10 +202,10 @@ For when no member is in Bluetooth range. It follows the Places catch-up, but is
 **Rules**
 
 - **Only on a tap**, at most once per 10 min and group.
-- **Answer:** the newest 5 at most that aren't in the list, oldest of those first, from the kept messages of Part C. Text, replies and urgent
+- **Answer:** the newest 5 at most that aren't in the list, in any order (changed while building: two phones that start together then rarely send the same one, and the chat sorts them), from the kept messages of Part C. Text, replies and urgent
   texts only, all shown as plain text. No polls or votes.
 - **One phone does the work:** wait a random 1–8 s, skip what somebody else sends, and the lower user id goes on, as in `place_sync.dart`.
-- One message every 6 s. Wait while the board has more than 2 frames queued. Stop while an SOS is active.
+- One message every 6 s. Wait while our own messages haven't left yet. Stop while an SOS is active.
 - Per phone at most 20 answers per hour and group, and one request per person per 10 min.
 - Texts over 130 bytes are cut and end with "…". That is what fits, also in the bridge envelope (152 bytes of plaintext).
 - **Less certain than an original:** a board puts its own id on what it sends, so the text is sealed again by the phone that passes it on.
@@ -379,7 +379,8 @@ class HistoryExchange {
 - [x] **S5: two phones.** The exchange, opening, no copies. C1, C2, C3, C5, C6, C11.
 - [x] **S6: what you see.** Order, label, one notification, urgent. C8.
 - [x] **S7: onward and limits.** Third phone, pace, junk. C4, C9.
-- [ ] **S8: over LoRa.** D1 to D6, simulator.
+- [x] **S8a: over LoRa.** Asking and answering. D1 to D4, D6.
+- [ ] **S8b: over LoRa, on the screen and in the simulator.** The line in the chat, D5.
 - [ ] **S9: photos, preview and speed.** Previews over Bluetooth, and a speed test on two real phones. E4, E6.
 - [ ] **S10: photos, full size.** E1 to E3, E5, E7, E8.
 - [ ] **S11: help page, docs, `PHASE_HISTORY.md`.**

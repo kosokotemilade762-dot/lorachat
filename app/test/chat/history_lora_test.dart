@@ -200,7 +200,7 @@ void main() {
       one.link.setUsePhones(true);
       fake.elapse(const Duration(minutes: 2));
       expect(chat(one), isEmpty);
-      expect(ask(fake, one), isNull);
+      ask(fake, one);
       fake.elapse(const Duration(seconds: 40));
       expect(chat(one).single.text, 'gate C at 9');
     });

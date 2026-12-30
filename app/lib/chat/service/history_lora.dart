@@ -150,7 +150,7 @@ mixin _HistoryLora on _ChatServiceCore {
 
   // ------------------------------------------------------------- answering
 
-  /// msg_ids to pass on, by group, oldest first.
+  /// msg_ids to pass on, by group.
   final Map<String, List<int>> _histGive = {};
   final Map<String, Timer> _histGiving = {};
   final Map<(String, int), DateTime> _histReqBy = {};
@@ -184,6 +184,11 @@ mixin _HistoryLora on _ChatServiceCore {
     );
   }
 
+  bool get _sosRunning =>
+      store.activeSos.isNotEmpty ||
+      store.unfinishedOwnSos != null ||
+      store.unfinishedGroupSos != null;
+
   /// The text behind [k], if it is one and may be passed on.
   ChatMessage? _passable(Conversation conv, KeptFrame k) {
     if (!k.canPassOn) return null;
@@ -200,14 +205,16 @@ mixin _HistoryLora on _ChatServiceCore {
     final given = _histGiven[room] ??= [];
     given.removeWhere((t) => now.difference(t) >= const Duration(hours: 1));
     // Somebody needs help: the channel is theirs.
-    if (given.length >= _answersPerHour || store.activeSos.isNotEmpty) {
+    if (given.length >= _answersPerHour || _sosRunning) {
       give.clear();
       return;
     }
     _histGiving[room] = Timer(_answerEvery, () => _giveNext(room));
     // Our own messages haven't left yet: they go first.
     if (_pending.values.any((p) => p.ackTimer == null)) return;
-    final id = give.removeAt(0);
+    // Any of them: two phones that start at the same moment then rarely send
+    // the same one. The chat puts them in order.
+    final id = give.removeAt(_rng.nextInt(give.length));
     final k = store
         .recentOf(room, now)
         .where((k) => k.msgId == id)
