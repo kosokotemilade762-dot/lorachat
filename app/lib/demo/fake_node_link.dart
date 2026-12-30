@@ -51,7 +51,7 @@ class FakeNodeLink extends NodeLink {
     this.demoLocations = false,
   }) : _rng = random ?? Random();
 
-  /// The demo people share locations on their own: Kofi pins one in #mesh
+  /// The demo people share locations on their own: Kofi pins one in #crew
   /// and Ada shares her live location with you while walking over.
   /// Off in tests so they control every message.
   final bool demoLocations;
@@ -208,7 +208,7 @@ class FakeNodeLink extends NodeLink {
     _worldTimers.add(Timer(delay, () => _hear(f)));
   }
 
-  /// Mia sends an SOS in #mesh, repeated until [simulateSosSafe].
+  /// Mia sends an SOS to everyone, repeated until [simulateSosSafe].
   Future<void> simulateSos() async {
     if (state != LinkState.connected) return;
     final mia = world.peers.firstWhere((p) => p.nickname == 'Mia');
@@ -274,9 +274,12 @@ class FakeNodeLink extends NodeLink {
     );
   }
 
+  /// Ada writes to you.
   Future<void> simulateIncoming() async {
     if (state != LinkState.connected) return;
-    _hear(await world.chatterFrame());
+    final ada = world.peers.firstWhere((p) => p.nickname == 'Ada');
+    final f = await world.dmToPhone(ada, _nodeId, 'where are you standing?');
+    if (f != null) _hear(f);
   }
 
   // ---- the "board" ----

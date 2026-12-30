@@ -213,8 +213,7 @@ but a typed body. Byte 8 is the body kind:
 - A REACTION is invalid if it isn't exactly 14 bytes, or if `reaction` > 6.
 - A REPLY is invalid if it is shorter than 13 bytes or its text breaks the rules above.
 - An URGENT is invalid if its text is empty (9 bytes in all) or breaks the rules above.
-  Receivers alert for it only in DMs and joined rooms other than #mesh, at most once per sender
-  per 10 minutes; anything else shows as an ordinary message (DECISIONS #79).
+  Receivers alert for it at most once per sender per 10 minutes; anything else shows as an ordinary message (DECISIONS #79).
 - Older apps reject typed bodies as invalid UTF-8, so they silently ignore them.
 
 Size check (worst case, a REPLY with 140 bytes of text, 153-byte plaintext):
@@ -278,6 +277,8 @@ Invalid if: shorter than 19 bytes; the note is longer than 100 bytes or isn't va
 `state` > 1; exactly one of `lat_e7` / `lon_e7` is `0x7FFFFFFF`; a known position is out of
 range.
 
+- **#mesh only carries the public SOS** (DECISIONS #125). Apps send nothing else there, and ignore anything else they
+  hear there: not shown, no `ROOM_ACK`. Older apps used it as a public chat.
 - SOS is sent **only in #mesh** (whose key everyone has) with **TTL 4** (the boards' cap, §6.4), so every app within
   reach can read it.
 - While active, the sender repeats it every **60 seconds** with a new `msg_id` and the latest
@@ -332,8 +333,7 @@ bytes of plaintext, a 200-byte frame):
 - low 4 bits = **timer**: 0 off, 1 = 5 min, 2 = 1 h, 3 = 8 h, 4 = 24 h, 5 = 7 days; 6–15 invalid.
 
 `style` 0 is invalid: such a message uses the plain formats (§3.6, `REPLY`), which older apps
-can read. RICH_TEXT and RICH_REPLY are ACKed and retried like any text (§5.8, §5.11). In #mesh,
-receivers show effects 5–7 as none.
+can read. RICH_TEXT and RICH_REPLY are ACKed and retried like any text (§5.8, §5.11).
 
 **Disappearing messages.** Each message carries its own timer, so it works even if someone missed
 the `TIMER_SET`. It counts down on each phone separately: from when it's **read** there, and on

@@ -144,6 +144,9 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       if (plain == null) continue; // tag collision: try the next room
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender == store.me.userId) return;
+      // Everyone can write here, so only an SOS counts. The rest comes from
+      // older apps: not shown, no receipt (DECISIONS #125).
+      if (conv.id == ChatService.meshRoomId && inner.sos == null) return;
       // Someone you blocked: nothing shows, except an SOS (it could be real).
       final hidden = store.isBlocked(inner.sender);
       if (hidden && inner.sos == null && inner.ext is! GroupSosBody) {
@@ -456,15 +459,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     DateTime at, {
     bool otherBoard = false,
   }) {
-    final mesh = conv.id == ChatService.meshRoomId;
-    final m = _incoming(
-      f,
-      inner,
-      rssi,
-      at,
-      mesh: mesh,
-      otherBoard: otherBoard,
-    );
+    final m = _incoming(f, inner, rssi, at, otherBoard: otherBoard);
     store.addMessage(conv.id, m);
     if (m.timer != DisappearTimer.off) _watchExpiry();
   }
@@ -475,10 +470,8 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     InnerPlaintext inner,
     int? rssi,
     DateTime at, {
-    bool mesh = false,
     bool otherBoard = false,
   }) {
-    final effect = MessageEffect.of(inner.effect);
     final peer = store.peer(inner.sender);
     return ChatMessage(
       msgId: f.msgId,
@@ -494,9 +487,8 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       replyTo: inner.replyTo,
       sentAt: ChatService._sentAt(inner.sentAt),
       urgent: inner.urgent,
-      // #mesh is public: no full-screen effects or timers from strangers.
-      effect: mesh && effect.fullScreen ? MessageEffect.none : effect,
-      timer: mesh ? DisappearTimer.off : DisappearTimer.of(inner.timer),
+      effect: MessageEffect.of(inner.effect),
+      timer: DisappearTimer.of(inner.timer),
       otherBoard: otherBoard,
     );
   }

@@ -139,7 +139,7 @@ void main() {
     });
   });
 
-  test('SOS goes to #mesh with TTL 7 and someone answers', () {
+  test('SOS goes to everyone with TTL 7 and someone answers you', () {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity)..connect(fake);
       h.service.sendSos(active: true, fix: fixAt(here), note: 'help');
@@ -153,8 +153,9 @@ void main() {
       expect(inner.text, 'help');
 
       final mesh = h.store.conversation(ChatService.meshRoomId)!.messages;
-      expect(mesh.first.location!.kind, LocationKind.sos);
-      expect(mesh.any((m) => m.text.contains('on my way')), isTrue);
+      expect(mesh.single.location!.kind, LocationKind.sos);
+      final kofi = h.store.conversation('dm:${h.peerNamed('Kofi').userId}')!;
+      expect(kofi.messages.single.text, contains('on my way'));
     });
   });
 

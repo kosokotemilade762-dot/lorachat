@@ -60,9 +60,6 @@ mixin _PollsAndPins on _ChatServiceCore {
 
   /// Sets the chat's disappearing timer for everyone in it.
   Future<String?> setTimer(String conversationId, DisappearTimer t) async {
-    if (conversationId == ChatService.meshRoomId) {
-      return "Disappearing messages don't work in #mesh";
-    }
     final at = _nowS();
     final id = randomId();
     final error = await _sendExt(
@@ -101,8 +98,7 @@ mixin _PollsAndPins on _ChatServiceCore {
     ),
   );
 
-  /// Pins or unpins a message for everyone in the chat. In #mesh, where
-  /// anyone can post, only for you.
+  /// Pins or unpins a message for everyone in the chat.
   Future<String?> pinMessage(String conversationId, int msgId, bool on) async {
     final c = store.conversation(conversationId);
     if (c == null || store.findMessage(conversationId, msgId) == null) {
@@ -112,14 +108,12 @@ mixin _PollsAndPins on _ChatServiceCore {
       return 'A chat can have ${Conversation.maxPins} pins. Unpin one first.';
     }
     final at = _nowS();
-    if (conversationId != ChatService.meshRoomId) {
-      final error = await _sendExt(
-        conversationId,
-        PinBody(ref: msgId, on: on),
-        sentAt: at,
-      );
-      if (error != null) return error;
-    }
+    final error = await _sendExt(
+      conversationId,
+      PinBody(ref: msgId, on: on),
+      sentAt: at,
+    );
+    if (error != null) return error;
     store.setPin(
       conversationId,
       MessagePin(msgId: msgId, at: at, on: on, by: store.me.userId),
@@ -247,13 +241,10 @@ mixin _PollsAndPins on _ChatServiceCore {
       }
       return;
     }
-    if (conv.id == ChatService.meshRoomId) {
-      return; // none of these belong in #mesh
-    }
     final peer = store.peer(inner.sender);
     switch (ext) {
       case FindReqBody():
-        break; // above: also in #mesh
+        break; // above
       case PinBody():
         store.setPin(
           conv.id,

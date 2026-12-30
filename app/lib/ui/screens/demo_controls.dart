@@ -58,7 +58,7 @@ List<Widget> demoControls(FakeNodeLink demo, {required bool connected}) => [
     AppIcons.chats(),
     'Simulate incoming message',
     connected ? demo.simulateIncoming : null,
-    subtitle: 'Someone posts in #mesh',
+    subtitle: 'Ada writes to you',
   ),
   SettingsAction(
     AppIcons.keyChanged,

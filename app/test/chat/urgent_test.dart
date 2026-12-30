@@ -216,7 +216,7 @@ void main() {
       });
     });
 
-    test('long-press send: the DM goes out as URGENT; #mesh says no', () {
+    test('long-press send: the DM goes out as URGENT', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
@@ -242,12 +242,6 @@ void main() {
         fake.flushMicrotasks();
         expect(inner!.urgent, isTrue);
         expect(inner!.text, 'come to gate B');
-
-        h.service
-            .sendText(ChatService.meshRoomId, 'hey', urgent: true)
-            .then((e) => err = e);
-        fake.flushMicrotasks();
-        expect(err, contains('direct messages and private rooms'));
         h.link.disconnect();
         h.service.dispose();
       });

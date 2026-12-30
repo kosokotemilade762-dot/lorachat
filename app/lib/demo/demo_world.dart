@@ -152,9 +152,9 @@ class DemoWorld {
     );
   }
 
-  /// [p] drops a pin in #mesh.
+  /// [p] drops a pin in #crew.
   Future<Frame> pinFrame(DemoPeer p) => _roomFrameInner(
-    _rooms[0],
+    _rooms[1],
     p,
     _locationInner(p, positionOf(p), LocationMode.pin, 0),
   );
@@ -215,7 +215,7 @@ class DemoWorld {
     );
   }
 
-  /// [p] sends (or cancels) an SOS in #mesh.
+  /// [p] sends (or cancels) an SOS to everyone.
   Future<Frame> sosFrame(DemoPeer p, {required bool active}) {
     final f = positionOf(p);
     return _roomFrameInner(
@@ -265,17 +265,6 @@ class DemoWorld {
   /// Phones we've heard ANNOUNCE from: board node id -> (user id, public key).
   final Map<int, (int, Uint8List)> _phones = {};
 
-  static const roomLines = [
-    'anyone near the sound desk?',
-    'water station by gate C has no queue',
-    'meet at the left bar after this song',
-    'lost my friend in a red hat, stage left?',
-    'merch tent is closing in 10 min',
-    'this opener is so good',
-    'heading to the front, who is in?',
-    'phone at 9%, radio still going strong',
-  ];
-
   static const crewLines = [
     'crew: setlist change, encore moved up',
     'crew: meet at the van at 23:30',
@@ -315,13 +304,11 @@ class DemoWorld {
     ).encode(),
   );
 
-  /// Someone says something: usually in #mesh, sometimes in #crew.
+  /// Someone says something in #crew.
   Future<Frame> chatterFrame() async {
-    final crew = _rng.nextDouble() < 0.3;
-    final room = _rooms[crew ? 1 : 0];
+    final room = _rooms[1];
     final p = _named(room.members[_rng.nextInt(room.members.length)]);
-    final lines = crew ? crewLines : roomLines;
-    return _roomFrame(room, p, lines[_rng.nextInt(lines.length)]);
+    return _roomFrame(room, p, crewLines[_rng.nextInt(crewLines.length)]);
   }
 
   /// What the venue does after our board transmits [sent].
@@ -363,11 +350,16 @@ class DemoWorld {
           // Someone nearby answers each SOS once.
           if (!sos.active) _sosAnswered.remove(got.sender);
           if (!sos.active || !_sosAnswered.add(got.sender)) return const [];
-          final kofi = _named('Kofi');
+          final answer = await dmToPhone(
+            _named('Kofi'),
+            sent.src,
+            'saw your SOS, on my way!',
+          );
+          if (answer == null) return const [];
           return [
             (
               delay: Duration(milliseconds: 3000 + _rng.nextInt(2000)),
-              frame: await _roomFrame(room, kofi, 'saw your SOS, on my way!'),
+              frame: answer,
             ),
           ];
         }
@@ -416,14 +408,17 @@ class DemoWorld {
         }
         if (_rng.nextDouble() < 0.35) {
           final p = member();
-          final lines = room.name == crewRoom ? crewLines : roomLines;
           final quote = _rng.nextDouble() < quoteRate ? sent.msgId : null;
           out.add((
             delay: Duration(milliseconds: 4000 + _rng.nextInt(4000)),
             frame: await _roomFrameInner(
               room,
               p,
-              _inner(p, lines[_rng.nextInt(lines.length)], replyTo: quote),
+              _inner(
+                p,
+                crewLines[_rng.nextInt(crewLines.length)],
+                replyTo: quote,
+              ),
             ),
           ));
         }

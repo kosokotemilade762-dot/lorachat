@@ -385,11 +385,6 @@ void main() {
         wrong.connect(fake);
         fake.elapse(const Duration(seconds: 120));
         expect(wrong.store.conversation('room:#crew')!.messages, isEmpty);
-        // #mesh still works.
-        expect(
-          wrong.store.conversation(ChatService.meshRoomId)!.messages,
-          isNotEmpty,
-        );
         wrong.link.disconnect();
         wrong.service.dispose();
       });

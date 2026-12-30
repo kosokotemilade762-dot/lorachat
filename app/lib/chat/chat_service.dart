@@ -455,7 +455,7 @@ abstract class _ChatServiceCore {
   /// it couldn't be sent.
   ///
   /// [urgent] (fix 10): the receiver's phone alerts loudly until they open
-  /// it. DMs and private rooms only (not #mesh); it can't also be a reply.
+  /// it. It can't also be a reply.
   Future<String?> sendText(
     String conversationId,
     String text, {
@@ -465,12 +465,6 @@ abstract class _ChatServiceCore {
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return 'Nothing to send';
-    if (urgent && conversationId == ChatService.meshRoomId) {
-      return 'Urgent works in direct messages and private rooms';
-    }
-    if (effect.fullScreen && conversationId == ChatService.meshRoomId) {
-      return "Full-screen effects don't work in #mesh";
-    }
     if (urgent) replyTo = null;
     final most = replyTo == null ? maxTextBytes : maxReplyBytes;
     if (utf8.encode(trimmed).length > most) return 'Message is too long';
@@ -652,6 +646,9 @@ abstract class _ChatServiceCore {
     String conversationId, {
     bool sos = false,
   }) {
+    if (conversationId == ChatService.meshRoomId && !sos) {
+      return (null, null, null, 'Only an SOS goes to everyone');
+    }
     final conv = store.conversation(conversationId);
     if (conv == null) return (null, null, null, 'Conversation not found');
     Peer? peer;

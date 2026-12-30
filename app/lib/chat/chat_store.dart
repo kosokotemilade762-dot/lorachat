@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart';
 
 import '../storage/chat_repository.dart';
+import '../crypto/mesh_crypto.dart';
 import '../crypto/user_id.dart';
 import '../geo/geo.dart';
 import '../protocol/payloads.dart'
@@ -136,6 +138,21 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   void saveSetting(String key, String value) =>
       _persist(() => repo.setSetting(key, value));
 
+  /// #mesh used to be a public chat. Only its SOS entries stay
+  /// (DECISIONS #125).
+  void _keepOnlySos(Conversation c) {
+    final gone = c.messages
+        .where((m) => m.location?.kind != LocationKind.sos)
+        .toList();
+    if (gone.isEmpty) return;
+    for (final m in gone) {
+      c.messages.remove(m);
+      _persist(() => repo.deleteMessage(c.id, m));
+    }
+    c.unread = min(c.unread, c.messages.where((m) => !m.outgoing).length);
+    _persist(() => repo.upsertConversation(c));
+  }
+
   /// Loads saved state at startup. Messages that were still in flight when the
   /// app closed can't complete any more, so they become [DeliveryStatus.failed].
   void hydrate(StoredData data) {
@@ -161,6 +178,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
       if (at != null) _sentMarks[e.substring(0, i)] = at;
     }
     for (final c in data.conversations) {
+      if (c.id == 'room:${MeshCrypto.meshRoomName}') _keepOnlySos(c);
       for (final m in c.messages) {
         if (m.outgoing &&
             m.carriedBy > 0 &&
