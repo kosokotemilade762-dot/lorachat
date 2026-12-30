@@ -229,7 +229,7 @@ void main() {
   });
 
   group('notifications', () {
-    test('rules: DMs yes, #mesh only when enabled, never the open chat', () {
+    test('rules: DMs yes, #mesh never, nor the open chat', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         final sink = FakeSink();
@@ -245,12 +245,12 @@ void main() {
 
         expect(n.shouldNotify(dm), isTrue);
         expect(n.shouldNotify(ChatService.meshRoomId), isFalse);
-        n.meshEnabled = true;
-        expect(n.shouldNotify(ChatService.meshRoomId), isTrue);
         h.store.openConversationId = dm;
         expect(n.shouldNotify(dm), isFalse);
+        h.store.openConversationId = null;
+        expect(n.shouldNotify(dm), isTrue);
         n.enabled = false;
-        expect(n.shouldNotify(ChatService.meshRoomId), isFalse);
+        expect(n.shouldNotify(dm), isFalse);
         n.dispose();
       });
     });

@@ -397,7 +397,7 @@ class _PinnedChatState extends State<_PinnedChat> {
         child: Semantics(
           button: true,
           label:
-              '${c.title}, pinned'
+              '${c.name}, pinned'
               '${c.unread > 0 ? ', ${c.unread} unread' : ''}',
           excludeSemantics: true,
           onTap: _open,
@@ -437,7 +437,7 @@ class _PinnedChatState extends State<_PinnedChat> {
         face,
         const SizedBox(height: 6),
         Text(
-          c.title,
+          c.name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: text.labelLarge,
@@ -500,7 +500,7 @@ class _ConversationTile extends StatelessWidget {
             children: [
               Flexible(
                 child: Text(
-                  c.title,
+                  c.name,
                   overflow: TextOverflow.ellipsis,
                   style: text.titleMedium,
                 ),
@@ -592,7 +592,7 @@ class _SearchResults extends StatelessWidget {
         ListTile(
           minTileHeight: 60,
           leading: ConversationAvatar(conversation: c, size: 40),
-          title: Text(c.title, style: text.titleMedium),
+          title: Text(c.name, style: text.titleMedium),
           onTap: () => go(ThreadScreen(conversationId: c.id)),
         ),
       if (r.messages.isNotEmpty) heading('Messages'),
@@ -601,7 +601,7 @@ class _SearchResults extends StatelessWidget {
           minTileHeight: 64,
           leading: ConversationAvatar(conversation: c, size: 40),
           title: Text(
-            c.title,
+            c.name,
             overflow: TextOverflow.ellipsis,
             style: text.titleMedium,
           ),

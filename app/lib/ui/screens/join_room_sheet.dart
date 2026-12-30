@@ -144,7 +144,7 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
             style: text.titleMedium,
             onSubmitted: (_) => _join(),
             decoration: InputDecoration(
-              hintText: 'Password (empty = public room)',
+              hintText: 'Password',
               helperText: _weak
                   ? 'Easy to guess for someone who records the radio. A few '
                         'random words are safer.'

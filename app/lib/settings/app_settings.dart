@@ -38,7 +38,6 @@ class AppSettings extends ChangeNotifier {
   static const _kHaptics = 'haptics';
   static const _kIncoming = 'incoming_haptics';
   static const _kNotify = 'notifications';
-  static const _kNotifyMesh = 'notifications_mesh';
   static const _kMapRadar = 'map_radar';
   static const _kTutorial = 'tutorial_seen';
   static const _kTheme = 'theme';
@@ -168,7 +167,6 @@ class AppSettings extends ChangeNotifier {
     AppHaptics.enabled = saved[_kHaptics] != 'false';
     AppHaptics.incomingEnabled = saved[_kIncoming] != 'false';
     notifier.enabled = saved[_kNotify] != 'false';
-    notifier.meshEnabled = saved[_kNotifyMesh] == 'true';
     _mapRadar = saved[_kMapRadar] == 'true';
     _theme = ThemeChoice.values.asNameMap()[saved[_kTheme]] ?? ThemeChoice.dark;
     _reduceGlass = saved[_kReduceGlass] == 'true';
@@ -181,19 +179,11 @@ class AppSettings extends ChangeNotifier {
   }
 
   bool get notifications => notifier.enabled;
-  bool get meshNotifications => notifier.meshEnabled;
 
   set notifications(bool v) {
     notifier.enabled = v;
     repo.setSetting(_kNotify, '$v');
     if (v) notifier.requestPermission();
-    notifyListeners();
-  }
-
-  /// #mesh is the busy public room, so its notifications are off by default.
-  set meshNotifications(bool v) {
-    notifier.meshEnabled = v;
-    repo.setSetting(_kNotifyMesh, '$v');
     notifyListeners();
   }
 
@@ -204,7 +194,7 @@ class AppSettings extends ChangeNotifier {
 
   /// Saves the nickname and re-announces it (PROTOCOL.md §5.6).
   /// Set by the first-run screen: the shell then opens the Board tab, starts
-  /// scanning, and opens #mesh once a board connects (fix 1). Not saved.
+  /// scanning, and asks who to write to once a board connects (fix 1). Not saved.
   bool quickStart = false;
 
   Future<void> setNickname(String value) async {

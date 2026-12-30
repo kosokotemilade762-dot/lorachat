@@ -370,7 +370,7 @@ class HistoryExchange {
 
 - [x] **S1a: no public chat on the screens.** A1 (screens), A3. Split from S1, which was over the size limit.
 - [x] **S1b: the chat code refuses and ignores it.** A1, A2, A4, A5, demo. The tests moved to a group first, in their own pull request.
-- [ ] **S1c: what is left of it on the screens.** The "Public SOS" label, settings, share and send sheets, passwords for new groups.
+- [x] **S1c: what is left of it on the screens.** The "Public SOS" label, settings, passwords for new groups; then, in its own pull request, the public variants of the share and send sheets.
 - [x] **S2: relay cache.** Firmware 0.8.0 and simulator. B1 to B4 in tests and simulator; three real boards still to do. B5 follows from no wire change, to be checked on boards.
 - [ ] **S3: formats.** Protocol text, vectors and codecs for C, D and E.
 - [ ] **S4: keep.** Table `recent`, what goes in and out. C7, C10.

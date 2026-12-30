@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../crypto/mesh_crypto.dart' show MeshCrypto;
 import '../../protocol/payloads.dart' show DisappearTimer;
 import 'extra_json.dart';
 import 'message.dart';
@@ -27,7 +28,15 @@ class Conversation {
 
   final String id;
   final ConversationKind kind;
+  /// For a room also the name its key is saved under. Show [name] instead.
   String title;
+
+  /// Where every phone hears an SOS (#mesh). Nobody can write there.
+  bool get isPublicSos =>
+      kind == ConversationKind.room && title == MeshCrypto.meshRoomName;
+
+  /// What people see.
+  String get name => isPublicSos ? 'Public SOS' : title;
   final int? roomTag;
   final int? peerUserId;
   final List<ChatMessage> messages = [];

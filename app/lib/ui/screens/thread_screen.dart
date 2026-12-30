@@ -299,7 +299,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           PersonName(
-                            name: conv.title,
+                            name: conv.name,
                             verified: peer?.verified ?? false,
                             style: text.titleLarge,
                           ),

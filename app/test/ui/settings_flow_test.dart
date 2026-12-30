@@ -34,7 +34,6 @@ void main() {
       'Reduce glass': () => s.settings.reduceGlass,
       'Tap and status haptics': () => s.settings.haptics,
       'Incoming message pulses': () => s.settings.incomingHaptics,
-      'Notify for #mesh': () => s.settings.meshNotifications,
       'Hide message text': () => s.settings.hideNotificationText,
       'Message notifications': () => s.settings.notifications,
     };
@@ -48,11 +47,11 @@ void main() {
         expect(e.value(), before[e.key], reason: '${e.key} after $label');
       }
     }
-    // With notifications off, the #mesh switch can't be used.
+    // With notifications off, this switch can't be used.
     expect(
       tester
           .widget<SwitchListTile>(
-            find.widgetWithText(SwitchListTile, 'Notify for #mesh'),
+            find.widgetWithText(SwitchListTile, 'Hide message text'),
           )
           .onChanged,
       isNull,

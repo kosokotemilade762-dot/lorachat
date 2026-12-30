@@ -32,7 +32,7 @@ abstract final class ChatSearch {
         .where((p) => !p.blocked && (has(p.displayName) || has(p.nickname)))
         .toList();
     final rooms = store.activeConversations
-        .where((c) => c.kind == ConversationKind.room && has(c.title))
+        .where((c) => c.kind == ConversationKind.room && has(c.name))
         .toList();
     final messages = <(Conversation, ChatMessage)>[];
     for (final c in store.activeConversations) {

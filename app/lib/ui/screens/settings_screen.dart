@@ -184,21 +184,6 @@ class SettingsScreen extends StatelessWidget {
         },
       ),
       SwitchListTile(
-        secondary: Icon(AppIcons.publicRoom, size: AppSizes.icon),
-        title: Text('Notify for #mesh', style: text.bodyLarge),
-        subtitle: Text(
-          'The public room gets busy. Off by default.',
-          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
-        ),
-        value: settings.meshNotifications,
-        onChanged: settings.notifications
-            ? (v) {
-                settings.meshNotifications = v;
-                AppHaptics.selection();
-              }
-            : null,
-      ),
-      SwitchListTile(
         secondary: Icon(AppIcons.hide, size: AppSizes.icon),
         title: Text('Hide message text', style: text.bodyLarge),
         subtitle: Text(

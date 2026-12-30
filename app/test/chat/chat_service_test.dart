@@ -878,7 +878,7 @@ void main() {
       h.service.joinRoom('crew', 'backstage').then(results.add);
       fake.flushMicrotasks();
       expect(results[0].$2, contains('letters'));
-      expect(results[1].$2, contains('public'));
+      expect(results[1].$2, contains('only for SOS'));
       expect(results[2], ('room:#crew', null));
       expect(h.keys.hasRoom('#crew'), isTrue);
       expect(
