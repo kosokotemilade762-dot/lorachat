@@ -1,0 +1,232 @@
+// Two phones of a group give each other what the other one missed
+// (docs/design/missed-messages.md part C, PROTOCOL.md §7.8).
+import 'dart:math';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/crypto/identity.dart';
+import 'package:lorachat/demo/demo_world.dart';
+import 'package:lorachat/link/phone_transport.dart';
+import 'package:lorachat/protocol/ble_message.dart';
+import 'package:lorachat/protocol/frame.dart';
+import 'package:lorachat/protocol/phone_message.dart';
+import 'package:lorachat/storage/secret_store.dart';
+
+import '../link/phone_mesh_link_test.dart' show App, FakeAir;
+import '../support/group.dart';
+import '../support/lora_air.dart';
+
+const _names = ['Ada', 'Kofi', 'Mia'];
+
+void main() {
+  late DemoWorld world;
+  late List<Identity> ids;
+
+  setUpAll(() async {
+    world = await DemoWorld.create(random: Random(1), ackLossRate: 0);
+    ids = [
+      for (var i = 0; i < _names.length; i++)
+        await IdentityStore(MemorySecretStore())
+            .loadOrCreate(random: Random(20 + i)),
+    ];
+    await groupKey();
+  });
+
+  /// Each with a board of their own, out of Bluetooth range of each other.
+  /// [together]: whose boards hear each other.
+  List<App> people(
+    FakeAsync fake, {
+    Set<String> together = const {},
+    Set<String> strangers = const {},
+  }) {
+    final air = FakeAir();
+    final near = LoraAir();
+    final all = [
+      for (final (i, n) in _names.indexed) App(fake, air, n, ids[i], world),
+    ];
+    for (final (i, a) in all.indexed) {
+      for (final b in _names.skip(i + 1)) {
+        air.tooFar.add({_names[i], b});
+      }
+      (together.contains(_names[i]) ? near : LoraAir()).give(a, 0x0A00 + i);
+      if (!strangers.contains(_names[i])) joinGroup(fake, a.chat);
+    }
+    fake.elapse(const Duration(seconds: 30));
+    return all;
+  }
+
+  void meet(FakeAsync fake, App a, String an, String bn) {
+    a.radio.air.meet(an, bn);
+    fake.elapse(const Duration(seconds: 30));
+  }
+
+  List<ChatMessage> chat(App a) => a.store.conversation(testGroup)!.messages;
+  Set<String> texts(App a) => {for (final m in chat(a)) m.text};
+
+  void say(FakeAsync fake, App a, String text) {
+    a.chat.sendText(testGroup, text);
+    fake.elapse(const Duration(seconds: 50)); // with its repeats
+  }
+
+  test('C1: 30 missed messages are there within 30 s, once each', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = people(fake);
+      for (var i = 0; i < 30; i++) {
+        say(fake, ada, 'm$i');
+      }
+      expect(chat(kofi), isEmpty);
+      meet(fake, ada, 'Ada', 'Kofi');
+      expect(chat(kofi), hasLength(30));
+      expect(texts(kofi), {for (var i = 0; i < 30; i++) 'm$i'});
+      expect(chat(kofi).every((m) => m.senderUserId == ada.userId), isTrue);
+      // None of it went over LoRa, not even a receipt.
+      final overLora = kofi.board.writes.whereType<BleSend>().map((m) => m.type);
+      expect(overLora, isNot(contains(FrameType.roomAck)));
+
+      // Meeting again brings nothing twice.
+      ada.radio.air.part('Ada', 'Kofi');
+      fake.elapse(const Duration(minutes: 1));
+      meet(fake, ada, 'Ada', 'Kofi');
+      expect(chat(kofi), hasLength(30));
+      expect(chat(ada), hasLength(30));
+    });
+  });
+
+  test('C2: both missed something: both have all of it', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = people(fake);
+      for (var i = 0; i < 5; i++) {
+        say(fake, ada, 'a$i');
+        say(fake, kofi, 'k$i');
+      }
+      meet(fake, ada, 'Ada', 'Kofi');
+      final all = {for (var i = 0; i < 5; i++) ...['a$i', 'k$i']};
+      expect([texts(ada), texts(kofi)], [all, all]);
+      expect([chat(ada).length, chat(kofi).length], [10, 10]);
+    });
+  });
+
+  test('C3: heard over LoRa, passed on by Bluetooth, and replies find it', () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake, together: {'Ada', 'Mia'});
+      say(fake, mia, 'gate C at 9');
+      expect(texts(ada), {'gate C at 9'});
+      final heard = ada.link.now();
+      fake.elapse(const Duration(minutes: 20));
+      meet(fake, ada, 'Ada', 'Kofi');
+      final got = chat(kofi).single;
+      expect(got.senderUserId, mia.userId);
+      expect(got.msgId, chat(mia).single.msgId);
+      expect(got.at.difference(heard).inMinutes.abs(), lessThan(2));
+
+      ada.chat.sendText(testGroup, 'ok', replyTo: got.msgId);
+      fake.elapse(const Duration(seconds: 10));
+      final reply = chat(kofi).last;
+      expect(reply.text, 'ok');
+      expect(kofi.store.findMessage(testGroup, reply.replyTo!), got);
+    });
+  });
+
+  test('polls come with their votes', () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake, together: {'Ada', 'Mia'});
+      ada.chat.sendPoll(testGroup, 'Encore?', ['yes', 'no']);
+      fake.elapse(const Duration(seconds: 50));
+      mia.chat.vote(testGroup, chat(mia).single.msgId, 1);
+      fake.elapse(const Duration(seconds: 50));
+      meet(fake, ada, 'Ada', 'Kofi');
+      final poll = chat(kofi).single.poll!;
+      expect(poll.question, 'Encore?');
+      expect(poll.votes.keys, contains(mia.userId));
+    });
+  });
+
+  test('C5: a stranger gets no list and no message, and new codes each time', () {
+    fakeAsync((fake) {
+      final [ada, _, mia] = people(fake, strangers: {'Mia'});
+      say(fake, ada, 'secret');
+      final got = <PhoneMessage>[];
+      final joiners = <String, PhoneJoiner>{};
+      mia.radio.events.listen((e) {
+        if (e is! PhoneData) return;
+        final whole = (joiners[e.linkId] ??= PhoneJoiner()).add(e.chunk);
+        final m = whole == null ? null : PhoneMessage.decode(whole);
+        if (m != null) got.add(m);
+      });
+      for (var i = 0; i < 2; i++) {
+        meet(fake, ada, 'Ada', 'Mia');
+        // She pretends to share it, with the code she just got.
+        final said = got.whereType<HistRooms>().last;
+        mia.phones.sendWhenIdle(
+          ada.userId,
+          HistHave(room: said.codes.single, oldestS: 0, ids: const []),
+        );
+        mia.phones.sendWhenIdle(ada.userId, said);
+        fake.elapse(const Duration(seconds: 10));
+        ada.radio.air.part('Ada', 'Mia');
+        fake.elapse(const Duration(minutes: 1));
+      }
+      expect(got.whereType<HistHave>(), isEmpty);
+      expect(got.whereType<HistItem>(), isEmpty);
+      final said = got.whereType<HistRooms>().toList();
+      expect(said, hasLength(2));
+      expect(said[0].codes, isNot(said[1].codes));
+    });
+  });
+
+  test("C6: deleted here: it doesn't come back, and isn't passed on", () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake, together: {'Ada', 'Mia'});
+      say(fake, mia, 'one');
+      say(fake, mia, 'two');
+      ada.chat.deleteForMe(testGroup, [chat(ada).first]);
+      meet(fake, ada, 'Ada', 'Kofi');
+      expect(texts(kofi), {'two'});
+      kofi.chat.deleteForMe(testGroup, chat(kofi));
+      ada.radio.air.part('Ada', 'Kofi');
+      fake.elapse(const Duration(minutes: 1));
+      meet(fake, ada, 'Ada', 'Kofi');
+      expect(chat(kofi), isEmpty);
+      expect(texts(ada), {'two'});
+    });
+  });
+
+  test('C11: nothing older than 6 hours, also not in two steps', () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake);
+      say(fake, ada, 'old');
+      fake.elapse(const Duration(hours: 5, minutes: 50));
+      meet(fake, ada, 'Ada', 'Kofi');
+      expect(texts(kofi), {'old'});
+      fake.elapse(const Duration(minutes: 15));
+      meet(fake, kofi, 'Kofi', 'Mia');
+      expect(chat(mia), isEmpty);
+    });
+  });
+
+  test('somebody who joins next to a member gets the last 6 hours', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = people(fake, strangers: {'Kofi'});
+      say(fake, ada, 'we are at the left bar');
+      meet(fake, ada, 'Ada', 'Kofi');
+      expect(kofi.store.conversation(testGroup), isNull);
+      joinGroup(fake, kofi.chat);
+      fake.elapse(const Duration(seconds: 30));
+      expect(texts(kofi), {'we are at the left bar'});
+    });
+  });
+
+  test('from someone you blocked: hidden, and not passed on', () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake);
+      say(fake, ada, 'hello?');
+      kofi.store.setBlocked(ada.userId, true);
+      meet(fake, ada, 'Ada', 'Kofi');
+      expect(chat(kofi), isEmpty);
+      ada.radio.walkAway();
+      meet(fake, kofi, 'Kofi', 'Mia');
+      expect(chat(mia), isEmpty);
+    });
+  });
+}

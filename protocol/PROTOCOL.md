@@ -1343,6 +1343,17 @@ sealed frames as they were first heard, so sender, `msg_id` and encryption stay 
 
 A body of another length, or a number out of range, makes the message invalid.
 
+- 1–3 s after both `HELLO`s, each phone sends `HIST_ROOMS` with a new `nonce`; again after joining a group on that link.
+- A code that this phone would make for the other one (their id as the sender, ours as the receiver, their `nonce`) proves
+  that they are a member. It answers with one `HIST_HAVE` for that group: the codes of what it has of the last 6 hours, also
+  of messages its user deleted or doesn't want.
+- Whoever gets a `HIST_HAVE` **from a proven member** sends each message it has that isn't in the list, oldest first, once per
+  link, and not one older than `oldest_s` if that isn't 0. `age_s` counts from when the message was first heard by anyone.
+- These messages wait until nothing else is queued on the link, one at a time.
+- An item counts only after our own `HIST_HAVE` went out, at most 60 per group and link, and only if a shared group's key opens
+  it, it is a text, reply, urgent text, poll, vote or poll result without a timer, and its `sent_at` is within 6 hours, or at most
+  5 min ahead. It gets no `ROOM_ACK`.
+
 ### 7.9 Full photos (DECISIONS #128)
 
 A photo is cut into pieces of **180 bytes**; the last one may be shorter.

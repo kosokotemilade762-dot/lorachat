@@ -11,7 +11,9 @@ import '../geo/geo.dart';
 
 import 'package:flutter/foundation.dart';
 
+import '../link/history_exchange.dart';
 import '../link/node_link.dart';
+import '../link/phone_mesh_link.dart';
 import '../media/image_shrink.dart';
 import '../media/image_transfer.dart';
 import '../protocol/ble_message.dart';
@@ -1334,6 +1336,7 @@ abstract class _ChatServiceCore {
     }
     _disposeLists();
     _disposePlaces();
+    _disposeHistory();
   }
 
   // ------------------------------------------- what the core uses of its parts
@@ -1352,6 +1355,17 @@ abstract class _ChatServiceCore {
     bool passOn = true,
   });
   void _keepOwn(_Route r, Conversation conv, BleSend s, Uint8List inner);
+  void _historyJoined(String room);
+  void _disposeHistory();
+  bool _haveRoom(Conversation conv, int userId, int msgId);
+  void _addIncoming(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    int? rssi,
+    DateTime at, {
+    bool otherBoard,
+  });
   Future<String?> sendPin(
     String conversationId,
     GeoFix fix, {
