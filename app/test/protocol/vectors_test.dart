@@ -435,6 +435,21 @@ void main() {
                 bio: f.at('bio'),
               ),
               'find' => FindReqBody(f.at('to_user')),
+              'place' => PlaceBody(
+                id: f.at('id'),
+                by: f.at('by'),
+                at: f.at('at'),
+                latE7: f.at('lat_e7'),
+                lonE7: f.at('lon_e7'),
+                type: f.at('type'),
+                here: f.at('here'),
+                meetAt: f.at('meet_at'),
+                name: f.at('label'),
+              ),
+              'places_req' => PlacesReqBody([
+                for (final v in f['versions'] as List)
+                  placeVersionHash(id: v[0] as int, at: v[1] as int, by: v[2] as int),
+              ]),
               final x => fail('unknown ext $x'),
             };
             expect(p.ext!.toString(), want.toString());
