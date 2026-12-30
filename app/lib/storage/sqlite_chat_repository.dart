@@ -535,7 +535,7 @@ class SqliteChatRepository implements ChatRepository {
     r['msg_id'] as int,
   );
 
-  static const _onePhoto =
+  static const _oneMessage =
       'conversation_id = ? AND sender_user_id = ? AND msg_id = ?';
 
   @override
@@ -552,7 +552,7 @@ class SqliteChatRepository implements ChatRepository {
         if (data == null) return;
         await t.delete(
           'photo_data',
-          where: _onePhoto,
+          where: _oneMessage,
           whereArgs: [p.conversationId, p.sender, p.msgId],
         );
         if (data.isEmpty) return;
@@ -590,7 +590,7 @@ class SqliteChatRepository implements ChatRepository {
     final rows = await _db.query(
       'photo_data',
       columns: ['data'],
-      where: '$_onePhoto AND block ${blocks ? '>= 0' : '= -1'}',
+      where: '$_oneMessage AND block ${blocks ? '>= 0' : '= -1'}',
       whereArgs: [conversationId, sender, msgId],
       orderBy: 'block ASC',
     );
@@ -670,12 +670,15 @@ class SqliteChatRepository implements ChatRepository {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
-  Future<void> deleteMessage(String conversationId, ChatMessage m) =>
-      _db.delete(
-        'messages',
-        where: 'conversation_id = ? AND sender_user_id = ? AND msg_id = ?',
+  Future<void> deleteMessage(String conversationId, ChatMessage m) async {
+    for (final t in ['messages', 'photos', 'photo_data']) {
+      await _db.delete(
+        t,
+        where: _oneMessage,
         whereArgs: [conversationId, m.senderUserId, m.msgId],
       );
+    }
+  }
 
   @override
   Future<void> upsertPeer(Peer peer) => _db.insert('peers', {

@@ -139,6 +139,30 @@ Future<void> roundTrip(ChatRepository repo) async {
   expect([mine.heardAt, mine.fromBoard], [kept[1].heardAt, true]);
   expect([mine.canPassOn, other.frame], [false, kept[2].frame]);
 
+  const dmId = 'dm:2';
+  SavedPhoto photo(PhotoState s) => SavedPhoto(
+    conversationId: dmId,
+    sender: 1,
+    msgId: 3,
+    info: Uint8List(35),
+    state: s,
+    told: true,
+  );
+  await repo.savePhoto(photo(PhotoState.waiting));
+  await repo.savePhotoBlock(dmId, 1, 3, 1, Uint8List.fromList([3, 4]));
+  await repo.savePhotoBlock(dmId, 1, 3, 0, Uint8List.fromList([1, 2]));
+  final saved = (await repo.load()).photos.single;
+  expect([saved.state, saved.told, saved.sender], [PhotoState.waiting, true, 1]);
+  expect(saved.blocks, {0, 1});
+  expect(await repo.loadPhoto(dmId, 1, 3), isNull);
+  expect(await repo.loadPhoto(dmId, 1, 3, blocks: true), [1, 2, 3, 4]);
+  await repo.savePhoto(photo(PhotoState.complete), data: Uint8List(9));
+  expect((await repo.load()).photos.single.blocks, isEmpty);
+  expect(await repo.loadPhoto(dmId, 1, 3), hasLength(9));
+  await repo.deleteMessage(dmId, msg(3));
+  expect((await repo.load()).photos, isEmpty);
+  expect(await repo.loadPhoto(dmId, 1, 3), isNull);
+
   again.removeConversation('room:#crew');
   await again.flush();
   expect((await repo.load()).recent.single.room, 'room:#other');
@@ -203,10 +227,14 @@ const _added = <int, List<String>>{
     'DROP TABLE carried',
     'CREATE TABLE carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL, board_tries INTEGER NOT NULL, heard_tries INTEGER NOT NULL)',
   ],
+  // Only in test builds.
+  11: [
+    'CREATE TABLE recent(room TEXT NOT NULL, msg_id INTEGER NOT NULL, heard_ms INTEGER NOT NULL, from_board INTEGER NOT NULL, frame BLOB NOT NULL, PRIMARY KEY(room, msg_id))',
+  ],
 };
 
 void main() {
-  for (var version = 1; version <= 10; version++) {
+  for (var version = 1; version <= 11; version++) {
     test('a real v$version database keeps its chats when it upgrades', () async {
       sqfliteFfiInit();
       final dir = await Directory.systemTemp.createTemp('lorachat_old');
@@ -271,6 +299,7 @@ void main() {
         expect(data.deleted, isEmpty);
         expect(data.carried, hasLength(start));
         expect(data.recent, hasLength(start));
+        expect(data.photos, isEmpty);
         await repo.setBlob('pic:me', Uint8List(3));
         await repo.saveRecent(
           KeptFrame(
