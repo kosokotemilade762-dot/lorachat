@@ -159,7 +159,7 @@ void main() {
     ];
     final random = Random(4);
     for (var i = 0; i < 50; i++) {
-      final store = ChatStore(me: LocalUser(userId: 1, nickname: 'Me'))
+      final store = ChatStore(me: const LocalUser(userId: 1, nickname: 'Me'))
         ..ensureRoom(crew, '#crew', 1);
       for (final v in versions.toList()..shuffle(random)) {
         store.applyPlace(crew, v);
