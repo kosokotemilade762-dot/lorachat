@@ -72,8 +72,13 @@ mixin _PlaceSync on _ChatServiceCore {
     if (error == null) _asked(room);
   }
 
+  /// An older question may be a recording: answering takes a lot of airtime,
+  /// and nobody waits for it.
+  static const _reqFreshFor = Duration(minutes: 5);
+
   @override
-  void _onPlacesReq(Conversation conv, PlacesReqBody req) {
+  void _onPlacesReq(Conversation conv, PlacesReqBody req, int sentAt) {
+    if ((_nowS() - sentAt).abs() > _reqFreshFor.inSeconds) return;
     final theirs = req.versions.toSet();
     final missing = <int>{};
     for (final p in conv.places.values) {
@@ -130,9 +135,18 @@ mixin _PlaceSync on _ChatServiceCore {
   @override
   void _placeUnsent(String room, int id) => (_unsent[room] ??= {}).add(id);
 
-  /// There is a way out again: first our own changes, then the question.
+  /// If a board keeps refusing, not at every sign of life from it.
+  static const _unsentEvery = Duration(seconds: 30);
+  DateTime? _unsentAt;
+
+  /// There is a way out: our own changes that found none go now.
   @override
-  void _placesLinkUp() {
+  void _sendUnsentPlaces() {
+    if (_unsent.isEmpty) return;
+    final now = link.now();
+    final last = _unsentAt;
+    if (last != null && now.difference(last) < _unsentEvery) return;
+    _unsentAt = now;
     final waiting = Map.of(_unsent);
     _unsent.clear();
     waiting.forEach((room, ids) {
@@ -141,7 +155,6 @@ mixin _PlaceSync on _ChatServiceCore {
         if (p != null && p.by == store.me.userId) _sendPlace(room, p);
       }
     });
-    catchUpOnPlaces();
   }
 
   /// A group we just joined: nothing we knew about its name counts.
