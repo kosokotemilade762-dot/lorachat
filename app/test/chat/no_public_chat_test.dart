@@ -197,7 +197,7 @@ void main() {
     ]) {
       old.addMessage(_public, m);
     }
-    old.conversation(_public)!.pins[5] = MessagePin(
+    old.conversation(_public)!.pins[5] = const MessagePin(
       msgId: 5,
       at: 1,
       on: true,

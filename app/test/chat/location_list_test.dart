@@ -171,7 +171,7 @@ void main() {
       one.chat.sendSos(active: true, fix: fixAt(here));
       fake.elapse(const Duration(seconds: 10));
       three.store.moveLive(
-        testGroup,
+        ChatService.meshRoomId,
         one.userId,
         north(900),
         three.link.now(),
