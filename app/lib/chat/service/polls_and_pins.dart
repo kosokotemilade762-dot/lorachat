@@ -306,6 +306,10 @@ mixin _PollsAndPins on _ChatServiceCore {
         _onPlace(conv, f, inner, ext, at);
       case PlacesReqBody() when isRoom:
         _onPlacesReq(conv, ext, inner.sentAt);
+      case HistReqBody() when isRoom:
+        _onHistReq(conv, ext, inner.sender, inner.sentAt);
+      case HistMsgBody() when isRoom:
+        _onHistMsg(conv, ext, inner.sender);
       case SosSeenBody() when isRoom:
         if (ext.toUser == store.me.userId) {
           store.addSosSeen(conv.id, ext.sosId, inner.sender);

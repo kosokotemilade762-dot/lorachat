@@ -345,7 +345,9 @@ class _MessageBubbleState extends State<MessageBubble>
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                "Missed · from ${m.missedFrom}'s phone",
+                m.copied
+                    ? 'Passed on by ${m.missedFrom}'
+                    : "Missed · from ${m.missedFrom}'s phone",
                 style: text.labelMedium?.copyWith(
                   color: AppColors.textSecondary,
                 ),

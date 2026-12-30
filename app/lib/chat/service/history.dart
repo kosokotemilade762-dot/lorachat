@@ -71,6 +71,7 @@ mixin _History on _ChatServiceCore {
   /// Room -> how many came in during this sync.
   final Map<String, (int, Timer)> _missedCount = {};
 
+  @override
   void _countMissed(String room) {
     final (n, timer) = _missedCount[room] ?? (0, null);
     timer?.cancel();
@@ -130,6 +131,8 @@ mixin _History on _ChatServiceCore {
         otherBoard: otherBoard,
         missedFrom: from,
       );
+    } else {
+      _replaceCopy(conv, f, inner, null, at, otherBoard, from);
     }
     if (conv.messages.length > before) _countMissed(conv.id); // not a vote
     return store
