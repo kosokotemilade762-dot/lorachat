@@ -177,7 +177,7 @@ void main() {
       two.board
         ..noInfo = false
         ..toPhone(
-          BleNodeInfo(
+          const BleNodeInfo(
             nodeId: 0x0202,
             protoVer: 1,
             defaultTtl: 3,
