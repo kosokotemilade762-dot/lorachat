@@ -14,7 +14,7 @@ import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
-import 'chat_features_test.dart' show CrewHarness, crew;
+import 'chat_features_test.dart' show CrewHarness, crew, roomFrame;
 import 'location_test.dart' show here;
 
 PlaceBody place(
@@ -239,6 +239,59 @@ void main() {
     final r = change(c, c.h.service.markPlace(crew, here, PlaceType.exit));
     expect(r, (error: null, sent: false));
     expect(c.h.store.places, hasLength(1));
+  });
+
+  crewTest('A5: a refused answer is tried again, and gives up in the end', (c) {
+    final ada = c.h.peerNamed('Ada');
+    c.hear(ada, place(7, by: ada.userId, at: c.now));
+    c.hear(ada, place(8, by: ada.userId, at: c.now));
+    int answers() => c.h.link.sent
+        .where((s) => s.type == FrameType.roomMsg)
+        .length;
+    final before = answers();
+    c.hear(ada, const PlacesReqBody([]));
+    c.h.link.failWrites = true;
+    c.fake.elapse(const Duration(seconds: 15));
+    c.h.link.failWrites = false;
+    c.fake.elapse(const Duration(seconds: 25));
+    expect(answers(), before + 2, reason: 'both, once each');
+
+    c.hear(ada, const PlacesReqBody([]));
+    c.h.link.failWrites = true;
+    c.fake.elapse(const Duration(minutes: 1));
+    c.h.link.failWrites = false;
+    c.fake.elapse(const Duration(minutes: 1));
+    expect(answers(), before + 2);
+  });
+
+  crewTest('A5: what the board kept does not stop an answer', (c) {
+    final ada = c.h.peerNamed('Ada');
+    final p = place(7, by: ada.userId, at: c.now);
+    c.hear(ada, p);
+    int answers() => c.h.link.sent
+        .where((s) => s.type == FrameType.roomMsg)
+        .length;
+    final before = answers();
+    c.hear(ada, const PlacesReqBody([]));
+    roomFrame(
+      crewKey,
+      ada,
+      InnerPlaintext.extended(sender: ada.userId, sentAt: p.at, ext: p)
+          .encode(),
+    ).then((f) => c.h.link.storedFrame(f, 300));
+    c.fake.elapse(const Duration(seconds: 20));
+    expect(answers(), before + 1);
+  });
+
+  crewTest('A6: a refused change goes out by itself later', (c) {
+    c.h.link.failWrites = true;
+    change(c, c.h.service.markPlace(crew, here, PlaceType.exit));
+    c.fake.elapse(const Duration(seconds: 10));
+    c.h.link
+      ..failWrites = false
+      ..sent.clear();
+    c.fake.elapse(const Duration(seconds: 40));
+    expect((c.lastSent().ext! as PlaceBody).kind, PlaceType.exit);
   });
 
   crewTest('full, partly with places you do not see', (c) {
