@@ -205,6 +205,35 @@ void main() {
     expect(c.h.store.places, hasLength(1));
   });
 
+  crewTest('an old question gets no answer, a new one does', (c) {
+    final ada = c.h.peerNamed('Ada');
+    c.hear(ada, place(7, by: ada.userId, at: c.now));
+    int answers() => c.h.link.sent
+        .where((s) => s.type == FrameType.roomMsg)
+        .length;
+    final before = answers();
+    c.hear(ada, const PlacesReqBody([]), sentAt: c.now - 301);
+    c.fake.elapse(const Duration(seconds: 20));
+    expect(answers(), before);
+    c.hear(ada, const PlacesReqBody([]));
+    c.fake.elapse(const Duration(seconds: 20));
+    expect(answers(), before + 1);
+    expect((c.lastSent().ext! as PlaceBody).by, ada.userId);
+  });
+
+  crewTest('A6: marked while the board is gone: goes out as it was', (c) {
+    c.h.link.disconnect();
+    c.fake.elapse(const Duration(seconds: 1));
+    change(c, c.h.service.markPlace(crew, here, PlaceType.exit));
+    final p = c.h.store.places.single.place;
+    c.fake.elapse(const Duration(minutes: 1));
+    c.h.link.sent.clear();
+    c.h.connect(c.fake);
+    final sent = c.lastSent();
+    expect(sent.ext!.toString(), p.toString());
+    expect(sent.sentAt, p.at, reason: 'so the group sees it as news');
+  });
+
   crewTest('A6: a board that does not take it: saved, and it says so', (c) {
     c.h.link.failWrites = true;
     final r = change(c, c.h.service.markPlace(crew, here, PlaceType.exit));

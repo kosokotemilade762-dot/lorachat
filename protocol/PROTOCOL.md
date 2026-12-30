@@ -440,6 +440,8 @@ cut off.
   1–8 s, then one every 6 s. When somebody else sends one, skip that one; if
   their `user_id` is lower than yours, also wait 13–16 s, so that one phone does the work. Another request
   meanwhile only adds to what you send.
+- Ignore a request whose `sent_at` is more than 5 min from your clock: it may be a recording, sent to fill
+  the channel with answers.
 - A request that lists exactly what you have counts as your own: you are up to date.
 - A request that lists something you don't have: ask yourself, after a random 5–30 s, within the limit above.
 

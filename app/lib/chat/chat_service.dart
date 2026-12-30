@@ -1075,13 +1075,14 @@ abstract class _ChatServiceCore {
     if (_route(phones: false) != null || _route(phones: true) != null) {
       if (_seenLater.isNotEmpty) _sendSeenLater();
       if (_held.isNotEmpty) _sendHeld();
+      _sendUnsentPlaces();
     }
     final near = link.on(phones: true);
     final up = near?.state == LinkState.connected;
     if (up != _phonesUp) {
       _phonesUp = up;
       if (up && !link.isPhones) _announceOn(near!);
-      if (up) _placesLinkUp();
+      if (up) catchUpOnPlaces();
     }
     if (s == _lastState) return;
     final wasConnected = _lastState == LinkState.connected;
@@ -1093,7 +1094,7 @@ abstract class _ChatServiceCore {
       _scheduleAnnounce();
       _repeatTimer?.cancel();
       _repeatTimer = Timer(announceRepeat, announceNow);
-      _placesLinkUp();
+      catchUpOnPlaces();
     } else if (wasConnected) {
       _announceTimer?.cancel();
       _repeatTimer?.cancel();
@@ -1357,10 +1358,10 @@ abstract class _ChatServiceCore {
   void catchUpOnPlaces();
   Future<bool> _sendPlace(String conversationId, PlaceBody p);
   void _askLater(String room);
-  void _onPlacesReq(Conversation conv, PlacesReqBody req);
+  void _onPlacesReq(Conversation conv, PlacesReqBody req, int sentAt);
   void _placeHeard(Conversation conv, PlaceBody p, int sender);
   void _placeUnsent(String room, int id);
-  void _placesLinkUp();
+  void _sendUnsentPlaces();
   void _placesJoined(String room);
   void _disposePlaces();
   void _onPlace(
