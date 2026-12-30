@@ -111,7 +111,11 @@ class _FindScreenState extends State<FindScreen> {
     final String? chat;
     final SharedLocation? target;
     String? about;
-    if (widget.place case final tapped?) {
+    final tapped = widget.place;
+    if (tapped != null && store.conversation(tapped.conversationId) == null) {
+      // You left the group meanwhile.
+      (name, chat, target) = (tapped.place.label, null, null);
+    } else if (tapped != null) {
       final p =
           store.place(tapped.conversationId, tapped.place.id) ?? tapped;
       name = p.place.label;
@@ -134,9 +138,11 @@ class _FindScreenState extends State<FindScreen> {
 
     Widget body;
     if (target == null) {
-      body = const EmptyState(
-        illustration: MascotView(pose: MascotPose.waiting),
-        title: "They haven't shared a location",
+      body = EmptyState(
+        illustration: const MascotView(pose: MascotPose.waiting),
+        title: widget.place == null
+            ? "They haven't shared a location"
+            : 'You left the group this place belongs to',
       );
     } else if (loc.fix == null) {
       final denied = loc.access != null && loc.access != LocationAccess.granted;

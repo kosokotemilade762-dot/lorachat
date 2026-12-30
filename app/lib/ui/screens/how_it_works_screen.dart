@@ -175,8 +175,9 @@ class HowItWorksScreen extends StatelessWidget {
             'hold a spot on the street map, or tap Places. Everyone in the '
             'group sees them until somebody removes them, and anyone can.',
         'A meet-up is a place with a time: the group gets a notification, and '
-            'a reminder 10 minutes before. On Android the reminder needs '
-            'LoRaChat to be running.',
+            'a reminder 10 minutes before, unless it is sooner than that. '
+            'Muted chats get neither. On Android the reminder can be some '
+            'minutes late while LoRaChat is closed.',
         'Hold SOS on the map for 3 seconds to alert everyone nearby. It goes '
             'out at once; then you can say what kind of help you need.',
         'For help from your friends only: open the group chat, Chat options, '

@@ -227,6 +227,11 @@ void main() {
     await tester.pump();
     expect(find.textContaining('Removed by Ada'), findsOneWidget);
     expect(find.text('100 m'), findsOneWidget);
+    expect(find.byTooltip('Message'), findsOneWidget);
+    s.store.removeConversation(_crew);
+    await tester.pump();
+    expect(find.textContaining('You left the group'), findsOneWidget);
+    expect(find.byTooltip('Message'), findsNothing);
     await stopApp(tester, s);
   });
 
