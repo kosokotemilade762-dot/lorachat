@@ -22,9 +22,15 @@ mixin _PlaceSync on _ChatServiceCore {
   Duration _between(int minS, int maxS) =>
       Duration(milliseconds: minS * 1000 + _rng.nextInt((maxS - minS) * 1000));
 
+  /// Tries in a row that didn't get out, by group: questions and answers.
+  static const _maxTries = 5;
+  final Map<String, int> _askTries = {};
+  final Map<String, int> _answerTries = {};
+
   /// Asks every group soon: the map was opened, or there is a link again.
   @override
   void catchUpOnPlaces() {
+    _askTries.clear();
     for (final c in placeGroups) {
       _askSoon(c.id);
     }
@@ -55,6 +61,7 @@ mixin _PlaceSync on _ChatServiceCore {
   /// We just asked, or heard that we're up to date.
   void _asked(String room) {
     _askedAt[room] = link.now();
+    _askTries.remove(room);
     _asking.remove(room)?.$2.cancel();
     _askLater(room);
   }
@@ -67,9 +74,14 @@ mixin _PlaceSync on _ChatServiceCore {
       room,
       PlacesReqBody([for (final p in c.places.values) p.versionHash]),
       repeat: false,
+      sayIfRefused: true,
     );
-    // With no way out, connecting asks again.
-    if (error == null) _asked(room);
+    if (error == null) return _asked(room);
+    // A new board may not have said who it is yet, or was busy. After a few
+    // tries the next connection asks again.
+    final tries = (_askTries[room] ?? 0) + 1;
+    _askTries[room] = tries;
+    if (tries < _maxTries) _askIn(room, const Duration(seconds: 30));
   }
 
   /// An older question may be a recording: answering takes a lot of airtime,
@@ -108,9 +120,25 @@ mixin _PlaceSync on _ChatServiceCore {
       return;
     }
     // Before sending: a request heard meanwhile may add to the rest.
-    _answers[room]!.remove(next.first.id);
+    final p = next.first;
+    _answers[room]!.remove(p.id);
     _answering[room] = Timer(_answerEvery, () => _answerNext(room));
-    if (await _sendExt(room, next.first, repeat: false) != null) {
+    final error = await _sendExt(
+      room,
+      p,
+      repeat: false,
+      sayIfRefused: true,
+    );
+    if (error == null) {
+      _answerTries.remove(room);
+      return;
+    }
+    final tries = (_answerTries[room] ?? 0) + 1;
+    if (tries < _maxTries) {
+      _answerTries[room] = tries;
+      (_answers[room] ??= {}).add(p.id); // with the next one
+    } else {
+      _answerTries.remove(room);
       _answering.remove(room)?.cancel();
       _answers.remove(room);
     }
@@ -133,19 +161,29 @@ mixin _PlaceSync on _ChatServiceCore {
   }
 
   @override
-  void _placeUnsent(String room, int id) => (_unsent[room] ??= {}).add(id);
+  void _placeUnsent(String room, int id) {
+    (_unsent[room] ??= {}).add(id);
+    _unsentTimer ??= Timer(_unsentEvery, _sendUnsentPlaces);
+  }
 
   /// If a board keeps refusing, not at every sign of life from it.
   static const _unsentEvery = Duration(seconds: 30);
   DateTime? _unsentAt;
+  Timer? _unsentTimer;
 
   /// There is a way out: our own changes that found none go now.
   @override
   void _sendUnsentPlaces() {
-    if (_unsent.isEmpty) return;
+    _unsentTimer?.cancel();
+    _unsentTimer = null;
+    // Without a way out, the next sign of one calls this again.
+    if (_unsent.isEmpty || _routeTo(null) == null) return;
     final now = link.now();
-    final last = _unsentAt;
-    if (last != null && now.difference(last) < _unsentEvery) return;
+    final due = _unsentAt?.add(_unsentEvery);
+    if (due != null && due.isAfter(now)) {
+      _unsentTimer = Timer(due.difference(now), _sendUnsentPlaces);
+      return;
+    }
     _unsentAt = now;
     final waiting = Map.of(_unsent);
     _unsent.clear();
@@ -157,7 +195,7 @@ mixin _PlaceSync on _ChatServiceCore {
     });
   }
 
-  /// A group we just joined: nothing we knew about its name counts.
+  /// A group that is new here: nothing we knew about its name counts.
   @override
   void _placesJoined(String room) {
     _askedAt.remove(room);
@@ -169,6 +207,7 @@ mixin _PlaceSync on _ChatServiceCore {
 
   @override
   void _disposePlaces() {
+    _unsentTimer?.cancel();
     for (final (_, t) in _asking.values) {
       t.cancel();
     }
