@@ -5,6 +5,7 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../geo/geo.dart';
+import '../../link/node_link.dart';
 import '../../protocol/payloads.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
@@ -55,6 +56,9 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
   late final List<Conversation> _groups;
   late Conversation _group;
   PlaceType? _type;
+
+  /// Meet-ups: when, or null for "now".
+  DateTime? _when;
   String? _error;
   bool _sending = false;
 
@@ -80,7 +84,41 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
       !_sending &&
       (_type != PlaceType.other || _name.text.trim().isNotEmpty);
 
+  /// The next time the clock says [t].
+  DateTime _next(TimeOfDay t) {
+    final now = context.read<NodeLink>().now();
+    final today = DateTime(now.year, now.month, now.day, t.hour, t.minute);
+    return today.isAfter(now)
+        ? today
+        : DateTime(now.year, now.month, now.day + 1, t.hour, t.minute);
+  }
+
+  Future<void> _pickTime() async {
+    AppHaptics.selection();
+    final now = context.read<NodeLink>().now();
+    final t = await showTimePicker(
+      context: context,
+      initialTime:
+          TimeOfDay.fromDateTime(
+            _when ?? DateTime(now.year, now.month, now.day, now.hour + 1),
+          ),
+      helpText: 'Meet at',
+      // The other modes have a Material icon.
+      initialEntryMode: TimePickerEntryMode.dialOnly,
+    );
+    if (t == null || !mounted) return;
+    setState(() {
+      _when = _next(t);
+      _error = null;
+    });
+  }
+
   Future<void> _mark() async {
+    final when = _type == PlaceType.meetUp ? _when : null;
+    if (when != null && !when.isAfter(context.read<NodeLink>().now())) {
+      setState(() => _error = 'That time has passed. Pick another one.');
+      return;
+    }
     setState(() => _sending = true);
     AppHaptics.send();
     final r = await context.read<ChatService>().markPlace(
@@ -88,6 +126,7 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
       widget.point,
       _type!,
       name: _name.text,
+      meetAt: when,
     );
     if (!mounted) return;
     if (r.error == null) {
@@ -168,6 +207,31 @@ class _AddPlaceSheetState extends State<_AddPlaceSheet> {
                     ),
                 ],
               ),
+              if (_type == PlaceType.meetUp)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(AppIcons.timer, size: AppSizes.icon),
+                  title: Text(
+                    _when == null
+                        ? 'Meet now'
+                        : 'Meet at '
+                              '${dayAndClock(_when!, context.read<NodeLink>().now())}',
+                  ),
+                  subtitle: Text(
+                    _when == null
+                        ? 'Tap to pick a time. The group gets a notification.'
+                        : 'The group gets a notification, and a reminder 10 '
+                              'minutes before.',
+                  ),
+                  onTap: _pickTime,
+                  trailing: _when == null
+                      ? null
+                      : IconButton(
+                          tooltip: 'No time',
+                          onPressed: () => setState(() => _when = null),
+                          icon: Icon(AppIcons.close, size: AppSizes.icon),
+                        ),
+                ),
               const SizedBox(height: AppSizes.gap),
               TextField(
                 controller: _name,

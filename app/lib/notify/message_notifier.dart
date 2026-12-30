@@ -80,11 +80,22 @@ class MessageNotifier with WidgetsBindingObserver {
   final DateTime Function() _now;
 
   /// Settings (AppSettings writes these).
-  bool enabled = true;
+  bool get enabled => _enabled;
+  bool _enabled = true;
+  set enabled(bool v) {
+    _enabled = v;
+    _syncMeetUps();
+  }
+
   bool meshEnabled = false;
 
   /// Notifications say who wrote, not what. An SOS always shows in full.
-  bool hideText = false;
+  bool get hideText => _hideText;
+  bool _hideText = false;
+  set hideText(bool v) {
+    _hideText = v;
+    _syncMeetUps();
+  }
 
   /// Opens a conversation on screen (set by the UI once it's built).
   void Function(String conversationId)? onOpen;
@@ -99,7 +110,9 @@ class MessageNotifier with WidgetsBindingObserver {
 
   Future<void> start() async {
     _events = store.events.listen(_onEvent);
-    store.addListener(_syncSos);
+    store
+      ..addListener(_syncSos)
+      ..addListener(_syncMeetUps);
     WidgetsBinding.instance.addObserver(this);
     _foreground =
         WidgetsBinding.instance.lifecycleState == null ||
@@ -112,6 +125,8 @@ class MessageNotifier with WidgetsBindingObserver {
       );
     }
     final launch = await sink.init(onResponse: handleResponse);
+    _started = true;
+    _syncMeetUps();
     if (launch != null) unawaited(handleResponse(launch));
   }
 
@@ -149,6 +164,7 @@ class MessageNotifier with WidgetsBindingObserver {
     final alert = switch (e.kind) {
       ChatEventKind.incoming => _incomingAlert(e),
       ChatEventKind.reaction => _reactionAlert(e),
+      ChatEventKind.meetUp => _meetUpAlert(e),
       _ => null,
     };
     if (alert != null) sink.show(alert);
@@ -212,6 +228,79 @@ class MessageNotifier with WidgetsBindingObserver {
           : '$who ${Reactions.verbs[r]} "${_short(m.preview)}" ${Reactions.emoji[r]}',
       loud: !_foreground,
     );
+  }
+
+  // -------------------------------------------------------------- meet-ups
+
+  /// "Sam set a meet-up: Main gate, 21:30".
+  MessageAlert? _meetUpAlert(ChatEvent e) {
+    final c = store.conversation(e.conversationId);
+    final m = e.message;
+    if (c == null || m == null || !shouldNotify(c.id)) return null;
+    return MessageAlert(
+      id: notificationId('meet-up:${c.id}'),
+      conversationId: c.id,
+      title: c.title,
+      body: hideText ? 'New meet-up from ${m.senderName}' : m.text,
+      loud: !_foreground,
+      canReply: false,
+    );
+  }
+
+  /// How long before a meet-up everyone is reminded.
+  static const remindBefore = Duration(minutes: 10);
+
+  /// Planned reminders by notification id: when, and what they say.
+  final Map<int, (DateTime, String)> _reminders = {};
+  bool _started = false;
+
+  static int reminderId(String conversationId, int placeId) =>
+      notificationId('meet-up:$conversationId:$placeId');
+
+  /// Plans a reminder for every meet-up ahead, yours too, and drops the ones
+  /// for meet-ups that were removed or whose chat is muted.
+  void _syncMeetUps() {
+    if (!_started) return;
+    final now = _now();
+    final want = <int, (DateTime, MessageAlert)>{};
+    if (enabled) {
+      for (final p in store.places) {
+        final at = p.place.meetTime?.subtract(remindBefore);
+        if (at == null || !at.isAfter(now)) continue;
+        // Muted until 19:00 is no reason to miss one at 20:50.
+        final c = store.conversation(p.conversationId);
+        if (c == null || c.isMuted(at)) continue;
+        final id = reminderId(p.conversationId, p.place.id);
+        want[id] = (
+          at,
+          MessageAlert(
+            id: id,
+            conversationId: p.conversationId,
+            title: 'Meet-up in ${remindBefore.inMinutes} minutes',
+            body: hideText
+                ? p.groupName
+                : '${p.groupName}: '
+                      '${p.place.name.isEmpty ? 'see the map' : p.place.name}, '
+                      '${p.place.meetText(at)}',
+            loud: true,
+            canReply: false,
+          ),
+        );
+      }
+    }
+    _reminders.removeWhere((id, r) {
+      if (want.containsKey(id)) return false;
+      // One that has already shown stays until it's read.
+      if (r.$1.isAfter(now)) sink.cancel(id);
+      return true;
+    });
+    want.forEach((id, w) {
+      final (at, alert) = w;
+      final plan = (at, alert.body);
+      if (_reminders[id] == plan) return;
+      _reminders[id] = plan;
+      sink.showAt(alert, at);
+    });
   }
 
   // -------------------------------------------------------- Bluetooth mode
@@ -392,7 +481,9 @@ class MessageNotifier with WidgetsBindingObserver {
   void dispose() {
     urgent.dispose();
     _events?.cancel();
-    store.removeListener(_syncSos);
+    store
+      ..removeListener(_syncSos)
+      ..removeListener(_syncMeetUps);
     WidgetsBinding.instance.removeObserver(this);
     _port?.close();
   }

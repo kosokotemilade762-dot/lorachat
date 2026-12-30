@@ -21,6 +21,13 @@ extension PlaceInfo on PlaceBody {
       ? null
       : DateTime.fromMillisecondsSinceEpoch(meetAt * 1000);
 
+  /// "21:30", "tomorrow at 00:15", or null for anything but a meet-up with
+  /// a time.
+  String? meetText(DateTime now) => switch (meetTime) {
+    null => null,
+    final t => dayAndClock(t, now),
+  };
+
   /// Whether this version replaces [other]. Every phone decides the same, so
   /// the order in which they hear things doesn't matter.
   bool beats(PlaceBody other) =>
@@ -65,6 +72,22 @@ PlaceBody placeFromJson(List<Object?> j) => PlaceBody(
   meetAt: j[7]! as int,
   name: j[8]! as String,
 );
+
+/// "21:30" today, else "tomorrow at 00:15" or with the date.
+String dayAndClock(DateTime t, DateTime now) {
+  String two(int v) => v.toString().padLeft(2, '0');
+  final clock = '${two(t.hour)}:${two(t.minute)}';
+  // Noon to noon, so a night with 23 or 25 hours doesn't matter.
+  final days = DateTime(t.year, t.month, t.day, 12)
+      .difference(DateTime(now.year, now.month, now.day, 12))
+      .inHours;
+  return switch ((days / 24).round()) {
+    0 => clock,
+    1 => 'tomorrow at $clock',
+    -1 => 'yesterday at $clock',
+    _ => '${t.year}-${two(t.month)}-${two(t.day)} at $clock',
+  };
+}
 
 /// The order that decides what a phone keeps: the same on all of them.
 int newestPlaceFirst(PlaceBody a, PlaceBody b) => a.at != b.at

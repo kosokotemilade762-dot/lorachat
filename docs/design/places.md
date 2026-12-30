@@ -108,7 +108,7 @@ No firmware change, no new dependency, no new database table.
 - [x] **S2: chat.** Mark, remove, put back, save. A1 to A4, A9.
 - [x] **S3: the map.** Marking, details, the list.
 - [x] **S4: catching up.** A5, A6.
-- [ ] **S5: meet-ups.** A7.
+- [x] **S5: meet-ups.** A7.
 - [ ] **S6: Find, radar, help and docs.** A8.
 
 **Not in this design:** places in private chats, moving or renaming a place (remove it and mark it again),
