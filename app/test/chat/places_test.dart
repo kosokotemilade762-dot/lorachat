@@ -98,11 +98,12 @@ void main() {
     expect(c.h.link.sent.where((s) => s.msgId == id), hasLength(2));
 
     final ada = c.h.peerNamed('Ada');
+    final unread = c.room.unread; // Kofi and Mia chat meanwhile
     c.hear(ada, place(7, by: ada.userId, at: c.now, type: 2));
     expect(c.h.store.places, hasLength(2));
     expect(c.h.store.place(crew, 7)!.place.label, 'Water');
     expect(lastLine(c), 'Ada marked Water on the map');
-    expect(c.room.unread, 0, reason: 'a quiet line, not a message');
+    expect(c.room.unread, unread, reason: 'a quiet line, not a message');
   });
 
   crewTest('A1: not in #mesh, neither ours nor theirs', (c) {

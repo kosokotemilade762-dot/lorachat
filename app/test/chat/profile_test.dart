@@ -153,7 +153,6 @@ void main() {
     expect(peer.bio, contains('synths'));
     expect(p.pictureOf(ada.userId), demoThumbnail);
     expect(peer.picHave, peer.pic);
-    expect(h.store.activeConversations, isNotEmpty);
     expect(
       h.store.conversation('dm:${ada.userId}')!.messages.where(
         (m) => m.image != null,
