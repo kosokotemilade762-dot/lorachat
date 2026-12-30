@@ -206,6 +206,26 @@ void main() {
     expect(c.h.store.places, hasLength(1));
   });
 
+  crewTest('A6: a board that does not take it: saved, and it says so', (c) {
+    c.h.link.failWrites = true;
+    final r = change(c, c.h.service.markPlace(crew, here, PlaceType.exit));
+    expect(r, (error: null, sent: false));
+    expect(c.h.store.places, hasLength(1));
+  });
+
+  crewTest('full, partly with places you do not see', (c) {
+    final ada = c.h.peerNamed('Ada');
+    for (var i = 1; i <= maxPlaces; i++) {
+      c.hear(ada, place(i, by: ada.userId, at: c.now));
+    }
+    c.h.store.setBlocked(ada.userId, true);
+    expect(
+      change(c, c.h.service.markPlace(crew, here, PlaceType.food)).error,
+      '#crew already has 30 places, some from people you blocked. '
+      'Remove one first.',
+    );
+  });
+
   crewTest('A9: 30 places at most, and names of 24 bytes', (c) {
     final s = c.h.service;
     for (var i = 0; i < maxPlaces; i++) {

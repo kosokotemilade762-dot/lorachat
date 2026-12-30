@@ -1345,6 +1345,7 @@ abstract class _ChatServiceCore {
     ExtBody ext, {
     int? sentAt,
     bool sos,
+    bool sayIfRefused,
   });
   void _onPlace(
     Conversation conv,
