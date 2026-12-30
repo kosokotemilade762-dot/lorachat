@@ -332,7 +332,7 @@ TEST_CASE("nothing from the cache on a busy channel, or past the relay limits") 
     net.run(4 * kMin);
     net.on[2] = true;
     net.from(2, kAnnounce, 0xFFFF, 50, kHello);
-    net.run(kMin);
+    net.run(12000);  // the channel is counted over 15 to 20 s
     return net.node[2]->inbox().size();
   };
   CHECK(arrived(MeshConfig{}) == 1);
