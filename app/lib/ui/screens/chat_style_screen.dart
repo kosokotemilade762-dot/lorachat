@@ -165,7 +165,7 @@ class _ChatStyleScreenState extends State<ChatStyleScreen> {
           children: [
             ScreenHeader(
               title: 'Chat style',
-              subtitle: chat == null ? 'For every chat' : 'Only ${chat.title}',
+              subtitle: chat == null ? 'For every chat' : 'Only ${chat.name}',
             ),
             Expanded(
               child: ListView(
