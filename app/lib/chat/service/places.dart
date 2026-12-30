@@ -104,6 +104,7 @@ mixin _Places on _ChatServiceCore {
       p,
       sentAt: p.at,
       sayIfRefused: true,
+      onLost: () => _placeUnsent(conversationId, p.id),
     );
     if (error != null) _placeUnsent(conversationId, p.id);
     return error == null;

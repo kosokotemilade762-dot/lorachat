@@ -160,6 +160,19 @@ void main() {
     });
   });
 
+  test("A6: the board's queue is full for a moment: sent again", () {
+    fakeAsync((fake) {
+      final ([one, two, _], _) = scene(fake);
+      one.board.queueFull = true;
+      mark(fake, one, PlaceType.food);
+      fake.elapse(const Duration(seconds: 5));
+      one.board.queueFull = false;
+      expect(two.store.places, isEmpty);
+      fake.elapse(const Duration(seconds: 40));
+      expect(shown(two), {'Food'});
+    });
+  });
+
   test('a board that says late who it is: the question still goes out', () {
     fakeAsync((fake) {
       final air = FakeAir();

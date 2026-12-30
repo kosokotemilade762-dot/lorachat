@@ -17,8 +17,9 @@ import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
 import '../widgets/mascot_view.dart';
 import 'add_place_sheet.dart';
+import 'find_screen.dart';
 
-/// Tapping a place on the map: what it is, who marked it, and Remove.
+/// Tapping a place on the map: what it is, who marked it, Find and Remove.
 Future<void> showPlaceSheet(BuildContext context, GroupPlace p) {
   AppHaptics.selection();
   return showGlassSheet<void>(
@@ -135,6 +136,17 @@ class _PlaceSheet extends StatelessWidget {
               style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
             ),
             const SizedBox(height: AppSizes.gapLarge),
+            if (here) ...[
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  openFindPlace(context, p);
+                },
+                icon: Icon(AppIcons.compass, size: AppSizes.icon),
+                label: const Text('Find'),
+              ),
+              const SizedBox(height: AppSizes.gap),
+            ],
             OutlinedButton.icon(
               onPressed: () {
                 Navigator.of(context).pop();

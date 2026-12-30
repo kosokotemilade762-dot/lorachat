@@ -132,6 +132,8 @@ class _MapScreenState extends State<MapScreen> {
               people: people,
               now: now,
               onTapPerson: (p) => showPersonLocationSheet(context, p),
+              places: places,
+              onTapPlace: (p) => showPlaceSheet(context, p),
             );
     } else {
       body = _streetMap(context, tiles, center, me, people, places, now);

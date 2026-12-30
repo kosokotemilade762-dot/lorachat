@@ -76,6 +76,8 @@ mixin _PlaceSync on _ChatServiceCore {
       repeat: false,
       sayIfRefused: true,
     );
+    // Replaced meanwhile by another room of that name: it has its own plan.
+    if (!identical(store.conversation(room), c)) return;
     if (error == null) return _asked(room);
     // A new board may not have said who it is yet, or was busy. After a few
     // tries the next connection asks again.
