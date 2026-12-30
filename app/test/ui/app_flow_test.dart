@@ -87,6 +87,8 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 1));
       expect(find.bySemanticsLabel(RegExp('On air|Delivered')), findsWidgets);
+      // A direct message is a success once their receipt is back.
+      await tester.pump(const Duration(seconds: 2));
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text("You're on the air"), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));
