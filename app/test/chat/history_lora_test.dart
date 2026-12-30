@@ -175,6 +175,7 @@ void main() {
     fakeAsync((fake) {
       final ([ada, kofi], lora) = people(fake, 2);
       away(fake, lora, kofi, () => say(fake, ada, 'one'));
+      say(fake, ada, 'heard');
       // Ada's board is stuck for a while, with a message of hers first.
       ada.board.slowWrites = Completer();
       ada.chat.sendText(testGroup, 'mine first');

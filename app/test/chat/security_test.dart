@@ -213,6 +213,7 @@ void main() {
     }
     await MeshCrypto.roomKey('#crew', 'backstage');
     await MeshCrypto.roomKey('#crew', 'other');
+    await MeshCrypto.roomKey('#open', '');
   });
 
   void attack(
