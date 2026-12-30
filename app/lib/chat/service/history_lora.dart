@@ -212,9 +212,12 @@ mixin _HistoryLora on _ChatServiceCore {
     _histGiving[room] = Timer(_answerEvery, () => _giveNext(room));
     // Our own messages haven't left yet: they go first.
     if (_pending.values.any((p) => p.ackTimer == null)) return;
-    // Any of them: two phones that start at the same moment then rarely send
-    // the same one. The chat puts them in order.
-    final id = give.removeAt(_rng.nextInt(give.length));
+    // Our own first, then any: two phones that start at the same moment then
+    // rarely send the same one. The chat puts them in order.
+    final own = give.indexWhere(
+      (id) => conv.messages.any((m) => m.outgoing && m.msgId == id),
+    );
+    final id = give.removeAt(own >= 0 ? own : _rng.nextInt(give.length));
     final k = store
         .recentOf(room, now)
         .where((k) => k.msgId == id)

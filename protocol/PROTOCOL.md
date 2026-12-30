@@ -559,7 +559,7 @@ envelope (§3.10). It is only as true as the member who passes it on: the app sa
 
 - **Ask** only when the user taps, at most once per 10 min and group.
 - **Answer** with the newest 5 texts, replies and urgent texts at most that aren't in the list (if `oldest_s` isn't 0: none older), as plain
-  text: the first after a random 1–8 s, then one every 6 s, in any order. When somebody else sends one, skip it; if their
+  text: the first after a random 1–8 s, then one every 6 s, your own messages first, the rest in any order. When somebody else sends one, skip it; if their
   `user_id` is lower than yours, also wait 13–16 s.
 - At most 20 answers per hour and group, one request per person and group in 10 min, none for a request whose `sent_at` is more than
   5 min from your clock, and none while an SOS is active. Your own unsent messages go first.

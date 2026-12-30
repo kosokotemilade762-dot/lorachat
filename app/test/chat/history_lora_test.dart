@@ -196,6 +196,7 @@ void main() {
       // Two is not in the group: it only carries.
       joinGroup(fake, one.chat);
       joinGroup(fake, three.chat);
+      fake.elapse(const Duration(seconds: 30)); // the boards connect
       say(fake, three, 'gate C at 9');
       one.link.setUsePhones(true);
       fake.elapse(const Duration(minutes: 2));
