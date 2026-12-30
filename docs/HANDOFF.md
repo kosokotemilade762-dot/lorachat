@@ -33,7 +33,7 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
-without his yes. Every pull request on top of #40 shows the same red `mesh-core` check.
+without his yes. #40 to #59 show the red `mesh-core` check; from #60 on it is green, with the check unchanged.
 
 **All slices are built and reviewed**, by us and by CodeRabbit (2026-12-30, #39 to #57 and #59; its findings are fixed in #60 to #63, not in the
 pull request they were found in). **Next:** CodeRabbit on #60 to #63, then the owner's `docs/PHASE_HISTORY.md`, after tests 1 to 6 of
