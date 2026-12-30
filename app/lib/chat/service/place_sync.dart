@@ -137,6 +137,7 @@ mixin _PlaceSync on _ChatServiceCore {
     if (tries < _maxTries) {
       _answerTries[room] = tries;
       (_answers[room] ??= {}).add(p.id); // with the next one
+      _answering[room] ??= Timer(_answerEvery, () => _answerNext(room));
     } else {
       _answerTries.remove(room);
       _answering.remove(room)?.cancel();
