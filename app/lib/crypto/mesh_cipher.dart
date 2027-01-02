@@ -91,6 +91,12 @@ class MeshCipher implements PayloadCipher {
   }
 
   @override
+  Future<Uint8List?> photoKey(String keyId, Uint8List keySalt) async {
+    final k = await _key(keyId);
+    return k == null ? null : MeshCrypto.photoKey(k, keySalt);
+  }
+
+  @override
   Future<Uint8List?> imageReqMac(
     String keyId,
     int imgId,

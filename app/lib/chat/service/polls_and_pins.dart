@@ -46,6 +46,7 @@ mixin _PollsAndPins on _ChatServiceCore {
 
   /// For ProfileService: an EXTENDED body straight to one person.
   /// [onDelivered] runs once their phone confirmed it.
+  @override
   Future<String?> sendExtTo(
     Peer peer,
     ExtBody ext, {
@@ -314,6 +315,8 @@ mixin _PollsAndPins on _ChatServiceCore {
         if (ext.toUser == store.me.userId) {
           store.addSosSeen(conv.id, ext.sosId, inner.sender);
         }
+      case PhotoInfoBody() when !isRoom:
+        _onPhotoInfo(conv, ext, inner.sender);
       case ProfileReqBody() when !isRoom && peer != null:
         onProfileRequest?.call(peer, ext);
       case ProfileBody() when !isRoom && peer != null:

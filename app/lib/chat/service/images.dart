@@ -23,7 +23,11 @@ mixin _Images on _ChatServiceCore {
   /// DM; the rest is sent when the other phone asks for it. Returns null on
   /// success or a user-facing reason.
   @override
-  Future<String?> sendImage(String conversationId, Thumbnail thumb) async {
+  Future<String?> sendImage(
+    String conversationId,
+    Thumbnail thumb, {
+    FullPhoto? photo,
+  }) async {
     if (thumb.size < 1 || thumb.size > maxImageBytes) {
       return 'Thumbnail is too big';
     }
@@ -71,6 +75,7 @@ mixin _Images on _ChatServiceCore {
     );
     if (conv.timer != DisappearTimer.off) _watchExpiry();
     await _queue(msgId, conv, peer, route, inner, imageOffer: true);
+    if (photo != null) _offerPhoto(peer, msgId, photo);
     return null;
   }
 
@@ -244,6 +249,7 @@ mixin _Images on _ChatServiceCore {
             timer: conv.timer,
           ),
         );
+        _photoFor(conv, conv.messages.firstWhere((m) => m.msgId == f.msgId));
         if (conv.timer != DisappearTimer.off) _watchExpiry();
       }
       await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);

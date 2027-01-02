@@ -25,6 +25,7 @@ import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/image_payloads.dart';
 import 'package:lorachat/protocol/phone_message.dart';
+import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/ui/format.dart';
 
@@ -157,6 +158,7 @@ class App {
     Identity id,
     DemoWorld world, {
     int chunk = 182,
+    ChatRepository? repo,
   }) {
     final now = fake.getClock(DateTime(2026, 12, 24, 20)).now;
     radio = FakePhone(air, name, chunk: chunk);
@@ -177,6 +179,7 @@ class App {
     final keys = KeyRing(id, MemorySecretStore());
     store = ChatStore(
       me: LocalUser(userId: id.userId, nickname: name),
+      repo: repo,
     );
     chat = ChatService(
       link: link,
