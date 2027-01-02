@@ -620,6 +620,28 @@ void main() {
       expect(h.store.activeSos.single.location.proof, SosProof.disputed);
     });
 
+    attack('a third key cannot end a disputed SOS', (fake, h, ada, evil) {
+      final second = Person(h, ada.id, evil.signKey, signer: evil.id);
+      final third = Person(h, ada.id, signKeys[me]!, signer: me);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, second.announce(fake, board: evilBoard));
+      hear(fake, h, second.room(fake, second.sos(), src: evilBoard, sign: true));
+      hear(fake, h, third.announce(fake, board: evilBoard));
+      hear(
+        fake,
+        h,
+        third.room(fake, third.sos(active: false), src: evilBoard, sign: true),
+      );
+      expect(h.store.activeSos.single.location.proof, SosProof.disputed);
+      // Nor take it over: its own is another one.
+      hear(fake, h, third.room(fake, third.sos(), src: evilBoard, sign: true));
+      expect(h.store.activeSos, hasLength(2));
+      final saved = h.store.activeSos.map(
+        (p) => SharedLocation.fromJson(p.location.toJson())!.signedBy,
+      );
+      expect(saved, unorderedEquals([evil.signKey, signKeys[me]]));
+    });
+
     attack('an unsigned copy does not keep a disputed SOS on', (
       fake,
       h,

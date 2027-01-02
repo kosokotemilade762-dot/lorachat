@@ -198,7 +198,7 @@ mixin _PollsAndPins on _ChatServiceCore {
       store.me.userId,
       choice,
       at,
-      now: at,
+      now: _nowS(),
     );
     return null;
   }

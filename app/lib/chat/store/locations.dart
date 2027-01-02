@@ -10,6 +10,7 @@ mixin _StoredLocations on _ChatStoreCore {
     int senderUserId,
     LocationKind kind, {
     bool disputed = false,
+    List<int>? signedBy,
   }) {
     final other = disputed ? SosProof.confirmed : SosProof.disputed;
     final c = _conversations[conversationId];
@@ -21,6 +22,7 @@ mixin _StoredLocations on _ChatStoreCore {
         if (m.senderUserId == senderUserId &&
             l?.kind == kind &&
             l!.proof == SosProof.disputed &&
+            listEquals(l.signedBy, signedBy) &&
             !l.ended) {
           return m;
         }
@@ -28,7 +30,15 @@ mixin _StoredLocations on _ChatStoreCore {
     }
     for (final m in c.messages.reversed) {
       if (m.senderUserId != senderUserId || m.location?.kind != kind) continue;
-      if (kind != LocationKind.sos || m.location!.proof != other) return m;
+      if (kind != LocationKind.sos) return m;
+      final l = m.location!;
+      // Nor do two that other keys signed.
+      if (disputed &&
+          l.proof == SosProof.disputed &&
+          !listEquals(l.signedBy, signedBy)) {
+        continue;
+      }
+      if (l.proof != other) return m;
     }
     return null;
   }
@@ -109,6 +119,7 @@ mixin _StoredLocations on _ChatStoreCore {
       m.senderUserId,
       loc.kind,
       disputed: disputed,
+      signedBy: loc.signedBy,
     );
     if (loc.kind == LocationKind.sos &&
         running != null &&
@@ -121,7 +132,7 @@ mixin _StoredLocations on _ChatStoreCore {
     final by = sure
         ? '+'
         : disputed
-        ? '~'
+        ? '${base64Encode(loc.signedBy ?? const []).replaceAll('=', '')}~'
         : '';
     final key = '$conversationId|${m.senderUserId}|${loc.kind.name}$by';
     // An end from before this one began was for the one before it.
