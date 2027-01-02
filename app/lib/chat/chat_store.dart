@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
 
@@ -147,9 +147,11 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     final room = _recent[k.room] ??= {};
     room[k.msgId] = k;
     if (room.length <= KeptFrame.maxPerRoom) return;
-    room.remove(
-      room.values.reduce((a, b) => b.heardAt.isBefore(a.heardAt) ? b : a).msgId,
+    final oldest = room.values.reduce(
+      (a, b) => b.heardAt.isBefore(a.heardAt) ? b : a,
     );
+    room.remove(oldest.msgId);
+    _persist(() => repo.forgetRecent(oldest));
   }
 
   /// It was deleted here: remember it, but don't pass it on.
@@ -184,15 +186,18 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   /// #mesh used to be a public chat. Only its SOS entries stay
   /// (DECISIONS #125).
   void _keepOnlySos(Conversation c) {
-    final gone = c.messages
-        .where((m) => m.location?.kind != LocationKind.sos)
-        .toList();
-    if (gone.isEmpty) return;
+    bool isSos(ChatMessage m) => m.location?.kind == LocationKind.sos;
+    final gone = c.messages.where((m) => !isSos(m)).toList();
+    if (gone.isEmpty && c.pins.isEmpty) return;
+    // The last ones to come in are the unread ones.
+    final incoming = c.messages.where((m) => !m.outgoing).toList();
+    final unread = incoming.skip(max(0, incoming.length - c.unread));
+    c.unread = unread.where(isSos).length;
+    c.pins.clear(); // nothing can be unpinned there any more
     for (final m in gone) {
       c.messages.remove(m);
       _persist(() => repo.deleteMessage(c.id, m));
     }
-    c.unread = min(c.unread, c.messages.where((m) => !m.outgoing).length);
     _persist(() => repo.upsertConversation(c));
   }
 
@@ -787,6 +792,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     for (final m in gone) {
       _persist(() => repo.deleteMessage(c.id, m));
     }
+    _dontPassOn(c.id, msgId);
     notifyListeners();
   }
 

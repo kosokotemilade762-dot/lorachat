@@ -105,6 +105,7 @@ void main() {
       ada.store.peer(kofi.userId)!.nodeId = 0x1A2B;
       kofi.store.peer(ada.userId)!.nodeId = 0x1A2B;
 
+      ada.board.writes.clear(); // its question about places
       ada.chat.sendText(ada.dm(kofi), 'hi');
       ada.chat.sendText(testGroup, 'hi all');
       fake.elapse(const Duration(seconds: 1));

@@ -1383,7 +1383,7 @@ abstract class _ChatServiceCore {
   void _keepOwn(_Route r, Conversation conv, BleSend s, Uint8List inner);
   void _historyJoined(String room);
   void _disposeHistory();
-  void _countMissed(String room);
+  void _countMissed(Conversation conv, {Duration quiet});
   void _heardSomebody();
   void _onHistReq(Conversation conv, HistReqBody req, int sender, int sentAt);
   void _onHistMsg(Conversation conv, HistMsgBody b, int sender);

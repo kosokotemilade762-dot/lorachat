@@ -67,6 +67,7 @@ abstract class ChatRepository {
   /// a room's.
   Future<void> saveRecent(KeptFrame k);
   Future<void> forgetRecentBefore(DateTime cutoff);
+  Future<void> forgetRecent(KeptFrame k);
 
   /// A full photo. With [data] (the whole file) the saved blocks go; empty
   /// data only clears them. Deleting the message or the chat deletes it.
@@ -217,6 +218,9 @@ class MemoryChatRepository implements ChatRepository {
       _carried.removeWhere((_, c) => c.at.isBefore(cutoff));
   @override
   Future<void> saveRecent(KeptFrame k) async => _recent[(k.room, k.msgId)] = k;
+  @override
+  Future<void> forgetRecent(KeptFrame k) async =>
+      _recent.remove((k.room, k.msgId));
   @override
   Future<void> forgetRecentBefore(DateTime cutoff) async =>
       _recent.removeWhere((_, k) => k.heardAt.isBefore(cutoff));

@@ -188,7 +188,7 @@ one up in someone's name. History sync doesn't change that. A blocked person's m
 
 For when no member is in Bluetooth range. It follows the Places catch-up, but is stricter, because everyone shares the channel.
 
-- **What the user sees:** after 10 min or more without hearing anyone at all, the chat shows "You may have
+- **What the user sees:** as soon as somebody is heard again after 10 min or more of silence, the chat shows "You may have
   missed messages · **Get the last 5**". Then "Asking…", then the messages, marked "Passed on by Sam", or "Nobody in range had more".
 - **Success, one number:** 5 missed texts of 40 bytes, one hop, quiet channel: all 5 within 60 s of the tap, in 9 of 10 tries.
 

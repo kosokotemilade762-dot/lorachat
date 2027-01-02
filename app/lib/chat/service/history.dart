@@ -4,10 +4,18 @@ part of '../chat_service.dart';
 mixin _History on _ChatServiceCore {
   HistoryExchange? _exchange;
 
+  /// Nothing older than 6 hours stays on the phone, also in a quiet group.
+  Timer? _sweep;
+
   /// Swaps missed group messages, and photos, with phones linked over
   /// [phones].
   void syncHistory(PhoneMeshLink phones) {
     _syncPhotos(phones);
+    _sweep?.cancel();
+    _sweep = Timer.periodic(
+      const Duration(minutes: 30),
+      (_) => store.forgetOldRecent(link.now()),
+    );
     phones.history = _exchange = HistoryExchange(
       userId: store.me.userId,
       now: link.now,
@@ -28,7 +36,8 @@ mixin _History on _ChatServiceCore {
   @override
   void _disposeHistory() {
     _exchange?.dispose();
-    for (final (_, t) in _missedCount.values) {
+    _sweep?.cancel();
+    for (final (_, _, t) in _missedCount.values) {
       t.cancel();
     }
   }
@@ -71,17 +80,21 @@ mixin _History on _ChatServiceCore {
   static const _syncQuiet = Duration(seconds: 5);
 
   /// Room -> how many came in during this sync.
-  final Map<String, (int, Timer)> _missedCount = {};
+  final Map<String, (Conversation, int, Timer)> _missedCount = {};
 
   @override
-  void _countMissed(String room) {
-    final (n, timer) = _missedCount[room] ?? (0, null);
+  void _countMissed(Conversation conv, {Duration quiet = _syncQuiet}) {
+    final (of, n, timer) = _missedCount[conv.id] ?? (conv, 0, null);
     timer?.cancel();
-    _missedCount[room] = (
-      n + 1,
-      Timer(_syncQuiet, () {
-        final count = _missedCount.remove(room)!.$1;
-        if (store.conversation(room) != null) store.notifyMissed(room, count);
+    _missedCount[conv.id] = (
+      conv,
+      // Another group of that name took its place: start over.
+      identical(of, conv) ? n + 1 : 1,
+      Timer(quiet, () {
+        final (_, count, _) = _missedCount.remove(conv.id)!;
+        if (conv.unread == 0) return; // read meanwhile
+        if (!identical(store.conversation(conv.id), conv)) return;
+        store.notifyMissed(conv.id, count);
       }),
     );
   }
@@ -136,7 +149,7 @@ mixin _History on _ChatServiceCore {
     } else {
       _replaceCopy(conv, f, inner, null, at, otherBoard, from);
     }
-    if (conv.messages.length > before) _countMissed(conv.id); // not a vote
+    if (conv.messages.length > before) _countMissed(conv); // not a vote
     return store
         .recentOf(conv.id, link.now())
         .where((k) => k.msgId == f.msgId && k.canPassOn)

@@ -472,17 +472,28 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     DateTime at,
     bool otherBoard,
     String? missedFrom,
-  ) => store.replaceCopy(
-    conv.id,
-    _incoming(
-      f,
-      inner,
-      rssi,
-      at,
-      otherBoard: otherBoard,
-      missedFrom: missedFrom,
-    ),
-  );
+  ) {
+    final copy = conv.messages
+        .where(
+          (m) =>
+              m.copied &&
+              m.msgId == f.msgId &&
+              m.senderUserId == inner.sender,
+        )
+        .firstOrNull;
+    if (copy == null) return;
+    store.replaceCopy(
+      conv.id,
+      _incoming(
+        f,
+        inner,
+        rssi,
+        copy.at, // or it would move after a restart
+        otherBoard: otherBoard,
+        missedFrom: missedFrom,
+      ),
+    );
+  }
 
   @override
   void _addIncoming(

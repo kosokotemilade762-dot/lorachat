@@ -58,8 +58,10 @@ mixin _Rooms on _ChatServiceCore {
   /// The same for a name and password typed in.
   Future<Conversation?> replacedByTyped(String input, String password) async {
     final name = MeshCrypto.normalizeRoomName(input);
-    if (name == null || name == MeshCrypto.meshRoomName || password.isEmpty) {
-      return null; // refused anyway, or a room you have without a password
+    if (name == null || name == MeshCrypto.meshRoomName) return null;
+    if (password.isEmpty &&
+        (store.conversation(ChatService.roomId(name))?.protectedRoom ?? true)) {
+      return null; // refused anyway
     }
     return replacedBy(name, await MeshCrypto.roomKey(name, password));
   }
