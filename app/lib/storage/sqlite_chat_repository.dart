@@ -436,6 +436,7 @@ class SqliteChatRepository implements ChatRepository {
     notice: x.notice,
     otherBoard: x.otherBoard,
     missedFrom: x.missedFrom,
+    copied: x.copied,
     carriedBy: x.carriedBy,
   );
   }

@@ -29,6 +29,7 @@ import 'models.dart';
 
 part 'service/announcing.dart';
 part 'service/history.dart';
+part 'service/history_lora.dart';
 part 'service/images.dart';
 part 'service/location_lists.dart';
 part 'service/locations.dart';
@@ -177,6 +178,7 @@ class ChatService extends _ChatServiceCore
         _Rooms,
         _Announcing,
         _History,
+        _HistoryLora,
         _Images,
         _LocationLists,
         _Locations,
@@ -1337,6 +1339,7 @@ abstract class _ChatServiceCore {
     _disposeLists();
     _disposePlaces();
     _disposeHistory();
+    _disposeHistoryLora();
   }
 
   // ------------------------------------------- what the core uses of its parts
@@ -1357,7 +1360,21 @@ abstract class _ChatServiceCore {
   void _keepOwn(_Route r, Conversation conv, BleSend s, Uint8List inner);
   void _historyJoined(String room);
   void _disposeHistory();
+  void _countMissed(String room);
+  void _heardSomebody();
+  void _onHistReq(Conversation conv, HistReqBody req, int sender, int sentAt);
+  void _onHistMsg(Conversation conv, HistMsgBody b, int sender);
+  void _disposeHistoryLora();
   bool _haveRoom(Conversation conv, int userId, int msgId);
+  void _replaceCopy(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    int? rssi,
+    DateTime at,
+    bool otherBoard,
+    String? missedFrom,
+  );
   void _addIncoming(
     Conversation conv,
     Frame f,

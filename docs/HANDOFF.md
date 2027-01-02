@@ -17,15 +17,17 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S5: two phones | `missed-10-two-phones` | #48, on #47 | app tests green |
 | S6: what you see | `missed-11-what-you-see` | #49, on #48 | app tests green |
 | S7: onward and limits | `missed-12-onward` | #50, on #49 | app tests green |
-| S8: LoRa "Get the last 5" | not started | goes on top of S7 | next |
+| S8a: LoRa "Get the last 5", asking and answering | `missed-13-last-five` | #51, on #50 | app tests green |
+| S8b: its line in the chat, simulator | not started | goes on top of #51 | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. Every pull request on top of #40 shows the same red `mesh-core` check.
 
-**S8, what to do** (part D): `app/lib/chat/service/history_lora.dart` asks (`HistReqBody`, only on a tap) and answers (`HistMsgBody`, like
-`place_sync.dart`); the line "You may have missed messages · Get the last 5" in `thread_screen.dart`; `history_lora_test.dart` D1 to D4, D6;
-the simulator for D5. `_onExt` ignores both bodies now. Next free decision number: 131.
+**S8b, what to do** (part D): `ChatService.catchUp` (room -> `mayMiss`, `asking`, `nothing`) and `getLastMissed(room)` are there. Missing: the
+line in `thread_screen.dart` under the pins ("You may have missed messages · Get the last 5", "Asking…", "Nobody in range had more"),
+a UI test, and D5 in `tools/sim/main.cpp` (30 people, 9 boards, 3 ask in the same minute: at most 1 point less text delivery).
+`history_lora_test.dart` covers D1 to D4 and D6. Next free decision number: 131.
 Tests: `history_sync_test.dart` has three phones, each with a board; `history_exchange_test.dart` plays the other phone by hand.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.
 

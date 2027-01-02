@@ -35,6 +35,7 @@ class ChatMessage {
     this.notice = false,
     this.otherBoard = false,
     this.missedFrom,
+    this.copied = false,
     this.carriedBy = 0,
   }) : reactions = reactions ?? {};
   final int msgId;
@@ -105,6 +106,10 @@ class ChatMessage {
   /// (docs/design/missed-messages.md part C). Null: heard as it was sent.
   final String? missedFrom;
 
+  /// Only as true as [missedFrom]: they passed on the words over LoRa, not the
+  /// sealed original (PROTOCOL.md §3.6.6).
+  final bool copied;
+
   /// Nobody confirmed this DM yet, but this many phones nearby carry a copy
   /// (PROTOCOL.md §7.7).
   int carriedBy;
@@ -129,6 +134,7 @@ class ChatMessage {
     if (notice) 'no': true,
     if (otherBoard) 'ob': true,
     'mf': ?missedFrom,
+    if (copied) 'mc': true,
     if (carriedBy > 0) 'cb': carriedBy,
   });
 
@@ -142,6 +148,7 @@ class ChatMessage {
     bool notice,
     bool otherBoard,
     String? missedFrom,
+    bool copied,
     int carriedBy,
   })
   decodeExtra(String? s) {
@@ -156,6 +163,7 @@ class ChatMessage {
       notice: j['no'] == true,
       otherBoard: j['ob'] == true,
       missedFrom: j['mf'] as String?,
+      copied: j['mc'] == true,
       carriedBy: j['cb'] as int? ?? 0,
     );
   }
@@ -197,6 +205,7 @@ class ChatMessage {
     notice: notice,
     otherBoard: otherBoard,
     missedFrom: missedFrom,
+    copied: copied,
     carriedBy: carriedBy,
   );
 }

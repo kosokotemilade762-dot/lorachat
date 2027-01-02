@@ -557,6 +557,14 @@ A **message code** is the lowest 3 bytes of a `msg_id`.
 Invalid: another length, `oldest_s` over 21,600, or an empty text. A `HIST_MSG` is at most 152 bytes of plaintext, so it fits the
 envelope (§3.10). It is only as true as the member who passes it on: the app says who that was, and never passes such a copy on.
 
+- **Ask** only when the user taps, at most once per 10 min and group.
+- **Answer** with the newest 5 texts, replies and urgent texts at most that aren't in the list (if `oldest_s` isn't 0: none older), as plain
+  text: the first after a random 1–8 s, then one every 6 s, your own messages first, the rest in any order. When somebody else sends one, skip it; if their
+  `user_id` is lower than yours, also wait 13–16 s.
+- At most 20 answers per hour and group, one request per person and group in 10 min, none for a request whose `sent_at` is more than
+  5 min from your clock, and none while an SOS is active. Your own unsent messages go first.
+- A receiver shows one only if its `sent_at` is within 6 hours, and only once. When the sealed original comes later, it takes the copy's place.
+
 ### 3.7 Associated data (AD) for encryption
 
 AD = frame byte 0 ‖ frame bytes 2–10, which is 10 bytes: ver/type, src, dst, msg_id, len.

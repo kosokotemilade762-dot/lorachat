@@ -253,6 +253,10 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     _deleted.addAll(data.deleted);
     _blobs.addAll(data.blobs);
     data.recent.forEach(_addRecent);
+    final heard = int.tryParse(data.settings[_kHeardAt] ?? '');
+    _heardAt = heard == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(heard);
     _mainStyle = ChatStyle.parse(data.settings[ChatStyle.settingKey]);
     for (final v in (data.settings[ChatStore._kSosAcked] ?? '').split(',')) {
       final id = int.tryParse(v);
@@ -561,6 +565,33 @@ abstract class _ChatStoreCore extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  /// [m] is the original of a copy we have: same place, reactions kept.
+  void replaceCopy(String conversationId, ChatMessage m) {
+    final list = _conversations[conversationId]?.messages;
+    final i =
+        list?.indexWhere(
+          (x) =>
+              x.copied &&
+              x.msgId == m.msgId &&
+              x.senderUserId == m.senderUserId,
+        ) ??
+        -1;
+    if (i < 0) return;
+    m.reactions.addAll(list![i].reactions);
+    list[i] = m;
+    _persist(() => repo.upsertMessage(conversationId, m));
+    notifyListeners();
+  }
+
+  /// When anybody was last heard, also before a restart.
+  DateTime? get heardAt => _heardAt;
+  DateTime? _heardAt;
+  static const _kHeardAt = 'heard_at';
+  void saveHeardAt(DateTime at) {
+    _heardAt = at;
+    saveSetting(_kHeardAt, '${at.millisecondsSinceEpoch}');
   }
 
   /// All that another phone had for us is in: one event, not one each.

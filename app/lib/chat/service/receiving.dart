@@ -38,6 +38,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       if (identical(checking, _proving)) _proving = null;
     }
     final stored = !isPeerReplay && ageS > 0;
+    if (!isPeerReplay && !stored) _heardSomebody();
     final at = link.now().subtract(Duration(seconds: ageS));
     if (!isPeerReplay &&
         !stored &&
@@ -215,6 +216,8 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
         final already = _haveRoom(conv, inner.sender, f.msgId);
         if (!already) {
           _addIncoming(conv, f, inner, rssi, at, otherBoard: otherBoard);
+        } else {
+          _replaceCopy(conv, f, inner, rssi, at, otherBoard, null);
         }
         if (confirm) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
       }
@@ -453,6 +456,29 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     _onDelivered.remove(a.ackedMsgId)?.call();
     store.setStatus(p?.bubbleId ?? a.ackedMsgId, DeliveryStatus.delivered);
   }
+
+  /// The original of a message that a member had passed on (PROTOCOL.md
+  /// §3.6.6): it takes the copy's place.
+  @override
+  void _replaceCopy(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    int? rssi,
+    DateTime at,
+    bool otherBoard,
+    String? missedFrom,
+  ) => store.replaceCopy(
+    conv.id,
+    _incoming(
+      f,
+      inner,
+      rssi,
+      at,
+      otherBoard: otherBoard,
+      missedFrom: missedFrom,
+    ),
+  );
 
   @override
   void _addIncoming(
