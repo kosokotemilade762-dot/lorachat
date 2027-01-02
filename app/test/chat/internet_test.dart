@@ -450,9 +450,10 @@ void main() {
       sam.chat.helpFriends = false;
       final before = net.notes.length;
       ada.chat.sendText(ada.dm(sam), 'there?');
-      while (net.notes.length == before) {
+      for (var i = 0; i < 300 && net.notes.length == before; i++) {
         fake.elapse(const Duration(milliseconds: 10));
       }
+      expect(net.notes, hasLength(before + 1));
       // On its way to Sam. From here on they take nothing.
       for (final r in net.all.values) {
         r.refuses = true;

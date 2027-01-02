@@ -325,8 +325,9 @@ class RelayPool {
         if (a != null && !a.isCompleted) a.complete(ok);
         r.refused = ok ? 0 : r.refused + 1;
         r.took |= ok;
-        // One that takes nothing from us is no use.
-        if (!ok && (!r.took || r.refused >= 3)) _failed(r);
+        // One that takes nothing from us is no use. Its other answers first.
+        final useless = !r.took || r.refused >= 3;
+        if (!ok && useless && r.answers.isEmpty) _failed(r);
       case ['EOSE', final String name] when _filters.containsKey(name):
         r.done.add(name);
         if (_filters.keys.every(r.done.contains)) r.owesUntil = null;
