@@ -12,8 +12,10 @@ mixin _Internet on _ChatServiceCore {
   static const maxPeople = 40;
 
   /// Somebody heard in a mailbox this lately is online (§8.3).
-  static const onlineFor = Duration(minutes: 25);
-  static const _announceEvery = Duration(minutes: 10);
+  /// Short, because somebody who loses signal can't say so, and gets nothing
+  /// over LoRa while they still count.
+  static const onlineFor = Duration(minutes: 6, seconds: 30);
+  static const _announceEvery = Duration(minutes: 5);
 
   /// Written without internet: sent if it is back this soon.
   static const laterFor = Duration(minutes: 10);
@@ -51,9 +53,13 @@ mixin _Internet on _ChatServiceCore {
   }
 
   void _heardOnNet(int userId, NetNote n) {
-    // Only what they just sent themselves.
-    if (link.now().millisecondsSinceEpoch ~/ 1000 - n.payload.at > 60) return;
-    (_netHeard[n.box.isRoom ? n.box.keyId : ''] ??= {})[userId] = link.now();
+    final heard = _netHeard[n.box.isRoom ? n.box.keyId : ''] ??= {};
+    final at = DateTime.fromMillisecondsSinceEpoch(n.payload.at * 1000);
+    final now = link.now();
+    final last = heard[userId];
+    if (last != null && !at.isAfter(last)) return;
+    heard[userId] = at.isAfter(now) ? now : at;
+    _keepFew(heard);
   }
 
   @override
@@ -297,7 +303,8 @@ mixin _Internet on _ChatServiceCore {
       for (final id in store.preVerified.take(maxPeople)) NetBox.dm(id),
     ];
     for (final b in boxes) {
-      await n.put(b, frame);
+      // In a group the next one follows soon; the other waits for somebody.
+      await n.put(b, frame, keepS: b.isRoom ? netKeepHelloS : null);
     }
   }
 
@@ -436,8 +443,39 @@ mixin _Internet on _ChatServiceCore {
       unawaited(bridge.fromInternet(f, urgent: true));
       return;
     }
-    unawaited(_afterHello(inner.sender, () => bridge.fromInternet(f)));
+    final wait = _turn(f.msgId);
+    unawaited(
+      _afterHello(
+        inner.sender,
+        () => bridge.fromInternet(f, waitMs: wait),
+        waitMs: wait,
+      ),
+    );
   }
+
+  /// How long to hold back, in ms. Everybody with signal and a board works out
+  /// the same order for a message, so they don't all start at once; the next
+  /// one only sends if it hears nobody before it.
+  int _turn(int msgId) {
+    int place(int user) => crc16(
+      (ByteData(8)
+            ..setUint32(0, user)
+            ..setUint32(4, msgId))
+          .buffer
+          .asUint8List(),
+    );
+    final mine = place(store.me.userId);
+    final before = _onLora.keys.where(
+      (u) => _isOnLora(u) && isOnline(u) && place(u) < mine,
+    );
+    return min(before.length, 4) * turnMs + _rng.nextInt(300);
+  }
+
+  /// Longer than a full frame and its envelope take to be heard.
+  static const turnMs = 1200;
+
+  /// DMs seen in a group's mailbox, by sender and id.
+  final _asked = <String>{};
 
   /// A DM or receipt between two members of a group, in its mailbox.
   void _passDown(NetNote n) {
@@ -447,12 +485,23 @@ mixin _Internet on _ChatServiceCore {
     final to = f.type == FrameType.dm
         ? DmPayload.decode(f.payload).toUser
         : DmAckPayload.decode(f.payload).toUser;
-    if (!_isOnLora(to) || isOnline(to)) return;
+    if (!_isOnLora(to)) return;
+    // They would have answered. The second copy says that they didn't.
+    final again = !_asked.add('${f.src}:${f.msgId}');
+    if (_asked.length > 512) _asked.remove(_asked.first);
+    if (f.type == FrameType.dm && isOnline(to) && !again) return;
+    final wait = f.type == FrameType.dm ? _turn(f.msgId) : null;
     final from = _whoIn(n.box.keyId, f.src);
     if (from == null) {
-      unawaited(bridge.fromInternet(f));
+      unawaited(bridge.fromInternet(f, waitMs: wait));
     } else {
-      unawaited(_afterHello(from, () => bridge.fromInternet(f)));
+      unawaited(
+        _afterHello(
+          from,
+          () => bridge.fromInternet(f, waitMs: wait),
+          waitMs: wait,
+        ),
+      );
     }
   }
 
@@ -463,14 +512,18 @@ mixin _Internet on _ChatServiceCore {
 
   /// People on LoRa have to know who [userId] is, and that they have no board:
   /// then answers find the way, and nothing looks forged.
-  Future<void> _afterHello(int userId, void Function() then) async {
+  Future<void> _afterHello(
+    int userId,
+    void Function() then, {
+    int? waitMs,
+  }) async {
     final hello = _hellos[userId];
     final last = _introduced[userId];
     final now = link.now();
     if (hello != null &&
         (last == null || now.difference(last) >= introduceEvery)) {
       _introduced[userId] = now;
-      final sent = _bridge?.fromInternet(hello);
+      final sent = _bridge?.fromInternet(hello, waitMs: waitMs);
       if (sent != null) {
         final ok = await sent.timeout(
           const Duration(seconds: 15),
@@ -536,8 +589,7 @@ mixin _Internet on _ChatServiceCore {
     if (_upTimers.length >= MeshBridge.maxWaiting) return;
     final ms = f.type == FrameType.dmAck
         ? _rng.nextInt(MeshBridge.maxAckWaitMs)
-        : MeshBridge.minWaitMs +
-              _rng.nextInt(MeshBridge.maxWaitMs - MeshBridge.minWaitMs);
+        : _turn(f.msgId);
     late final Timer t;
     t = Timer(Duration(milliseconds: ms), () {
       _upTimers.remove(t);

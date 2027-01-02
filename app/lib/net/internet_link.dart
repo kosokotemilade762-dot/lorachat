@@ -258,6 +258,7 @@ class InternetLink extends NodeLink {
     NetBox box,
     Frame f, {
     bool fromBoard = false,
+    int? keepS,
   }) async {
     if (!online) return false;
     final at = _nowS();
@@ -279,7 +280,7 @@ class InternetLink extends NodeLink {
       box: name,
       content: base64Encode([...nonce, ...sealed]),
       at: at,
-      keepS: box.keepS,
+      keepS: keepS ?? box.keepS,
       secret: _bytes(32),
       aux: _bytes(32),
     ));

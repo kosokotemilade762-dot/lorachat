@@ -151,8 +151,7 @@ void main() {
       }
       expect(room(you).where((m) => !m.outgoing), hasLength(10));
       final messages = envelopes(lora).where((e) => e.type == FrameType.roomMsg);
-      // Two can choose the same moment now and then.
-      expect(messages.length, inInclusiveRange(10, 13));
+      expect(messages.length, 10);
       // Nobody sent them back up.
       final rooms = net.notes.length - before;
       expect(rooms, lessThanOrEqualTo(10 + 4 * 2));
@@ -174,6 +173,28 @@ void main() {
       expect(room(ada).last.text, 'good');
       expect(you.withApp(sam).single.text, 'see you');
       expect(envelopes(lora), isEmpty);
+    });
+  });
+
+  test('N6b: signal lost a moment ago: a DM finds the radio', () {
+    fakeAsync((fake) {
+      final (:you, :sam, helpers: [_], lora: _, :net) = scene(fake);
+      net.setOnline('You', true);
+      fake.elapse(const Duration(minutes: 3));
+      you.chat.sendText(testGroup, 'walking in');
+      fake.elapse(const Duration(seconds: 20));
+      net.setOnline('You', false);
+      fake.elapse(const Duration(seconds: 5));
+      expect(sam.chat.isOnline(you.userId), isTrue, reason: 'as far as he knows');
+      sam.chat.sendText(sam.dm(you), 'which gate?');
+      fake.elapse(const Duration(seconds: 40));
+      expect(you.withApp(sam).single.text, 'which gate?');
+      expect(sam.withApp(you).single.status, DeliveryStatus.delivered);
+      // And the group does, once they no longer count as online.
+      fake.elapse(const Duration(minutes: 7));
+      sam.chat.sendText(testGroup, 'gate B?');
+      fake.elapse(const Duration(seconds: 20));
+      expect(room(you).last.text, 'gate B?');
     });
   });
 

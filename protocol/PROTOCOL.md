@@ -1442,8 +1442,9 @@ Only ANNOUNCE, ROOM_MSG, DM and DM_ACK frames, never images. A reader ignores a 
 - A group message goes to the group's mailbox. A DM or DM_ACK goes to the receiver's mailbox of those two. If the receiver isn't known to be
   online, or hasn't answered after the first wait (§5.8), it also goes to the mailbox of each group that both are in, for a
   bridge (8.4). A DM_ACK goes back to the mailbox the DM came from.
-- Each phone sends its signed ANNOUNCE, with no board named, to its groups' mailboxes: when it comes online, and every **10 min**. Somebody
-  heard there in the last **25 min** is **online**.
+- Each phone sends its signed ANNOUNCE, with no board named, to its groups' mailboxes: when it comes online, and every **5 min**, to be
+  kept 15 min. Somebody whose newest note is under **6.5 min** old is **online**. The same goes to the mailbox of somebody whose QR code was scanned but
+  who was never heard, for 24 h.
 - Never: the public SOS and anything else in #mesh, images, live positions, requests about profiles, places and missed messages, chats with a
   timer, and groups set to "Radio only".
 - Three relays at a time. The mailboxes read are today's and yesterday's, and tomorrow's in the last hour of a day.
@@ -1457,9 +1458,12 @@ A phone with internet and a working board is a bridge for the private groups it 
 - not if its sender was heard over LoRa on a board of their own in the last 40 min, nor if bit 0 is set;
 - not if `at` is over **2 min** ago;
 - of group messages only texts, replies, urgent texts, shared positions (pins), places, a changed timer and a private SOS. An SOS doesn't wait and has no limit;
+- a DM to somebody who is online crosses only when a second copy comes: they didn't answer the first;
+- bridges take turns, so that they don't all send: each sorts the members it knows to be online and on LoRa by the CRC-16 (§1) of `user_id` ‖ `msg_id`,
+  and waits 1.2 s for each one before itself (4 at most), plus 0–0.3 s. It doesn't send what it hears meanwhile;
 - the sender's ANNOUNCE goes first, at most once per 30 min for each person: it makes them a guest (§7.7), so that answers find the way.
 
-**From LoRa or Bluetooth** to the group's mailbox, after 0.3–3 s: a group message this phone could open, and that isn't there yet; and DMs and
+**From LoRa or Bluetooth** to the group's mailbox, in the same turns: a group message this phone could open, and that isn't there yet; and DMs and
 DM_ACKs in an envelope for somebody online in one of its groups. Not from somebody who is online themselves. A frame from a board has bit 0
 set. The signed ANNOUNCE of a member on LoRa goes up with the first thing heard from them in the group, at most once per 30 min.
 

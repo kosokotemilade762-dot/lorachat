@@ -94,7 +94,8 @@ class MeshBridge {
   /// the same waits and limits as for phones nearby. Completes with whether it
   /// is there now: another bridge may have been first. Null: not now, or it
   /// crossed already. [urgent], for an SOS: at once, and it always fits.
-  Future<bool>? fromInternet(Frame f, {bool urgent = false}) {
+  /// [waitMs]: whose turn it is was worked out already.
+  Future<bool>? fromInternet(Frame f, {bool urgent = false, int? waitMs}) {
     final p = BridgedPayload.wrap(f, fromBoard: false);
     if (p == null || !_boardUp) return null;
     if (_waiting.length >= maxWaiting && !urgent) return null;
@@ -108,7 +109,9 @@ class MeshBridge {
     };
     return _later(
       key,
-      least + _rng.nextInt(most - least),
+      waitMs != null && !urgent
+          ? waitMs
+          : least + _rng.nextInt(most - least),
       f.msgId,
       p.encode(),
       urgent: urgent,
