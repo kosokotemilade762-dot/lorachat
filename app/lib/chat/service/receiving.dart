@@ -166,6 +166,18 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       if (plain == null) continue; // tag collision: try the next room
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender == store.me.userId) return;
+      if (net != null) {
+        _groupFromNet(
+          conv,
+          f,
+          inner,
+          link.now().difference(at).inSeconds,
+          fromBoard: !viaPhones,
+        );
+      } else if (link.now().difference(at) < _stillNews) {
+        if (!viaPhones && !bridged) _heardOnBoard(inner.sender, at);
+        _groupFromAir(conv, f, inner, fromBoard: !viaPhones);
+      }
       // Everyone can write here, so only an SOS counts. The rest comes from
       // older apps: not shown, no receipt (DECISIONS #125).
       if (conv.id == ChatService.meshRoomId && inner.sos == null) return;
@@ -296,7 +308,10 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       if (plain == null) continue;
       final inner = InnerPlaintext.decode(plain);
       if (inner.sender != peer.userId) continue;
-      if (!viaPhones) _provedBoard(peer, f.src, inner.sentAt);
+      if (!viaPhones) {
+        _provedBoard(peer, f.src, inner.sentAt);
+        if (net == null && !bridged) _heardOnBoard(peer.userId, at);
+      }
       // A courier's copy says nothing about where the sender is now.
       final written = ChatService._sentAt(inner.sentAt);
       final fresh =
@@ -397,6 +412,9 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     if (viaPhones) return f.src != phoneIdOf(sender);
     return p.nodeId != noBoardId && p.nodeId != f.src;
   }
+
+  /// From the board's inbox it may be up to an hour old.
+  static const _stillNews = Duration(hours: 1);
 
   /// A private SOS from the internet counts this long.
   static const _oldSos = Duration(hours: 1);

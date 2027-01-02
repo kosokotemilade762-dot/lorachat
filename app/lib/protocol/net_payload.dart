@@ -10,6 +10,9 @@ const int netPlainLength = 1 + 4 + maxFrame; // 205
 /// How long a note counts, and how far ahead a clock may be.
 const int netKeepDmS = 24 * 3600;
 const int netKeepRoomS = 6 * 3600;
+
+/// An ANNOUNCE in a group: another one follows every 5 minutes.
+const int netKeepHelloS = 15 * 60;
 const int netAheadS = 5 * 60;
 
 class NetPayload {

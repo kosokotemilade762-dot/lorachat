@@ -150,6 +150,7 @@ mixin _Announcing on _ChatServiceCore {
           viaPhones,
           bridged,
           net,
+          f,
         ),
       ]);
       return;
@@ -184,6 +185,7 @@ mixin _Announcing on _ChatServiceCore {
     bool viaPhones,
     bool bridged,
     NetNote? net,
+    Frame f,
   ) async {
     final part = AnnouncePayload.signedPart(
       publicKey: a.publicKey,
@@ -218,8 +220,11 @@ mixin _Announcing on _ChatServiceCore {
       live: live,
       viaPhones: viaPhones,
       bridged: bridged,
+      net: net != null,
+      hello: f,
     );
-    if (net != null) _metOnNet(uid, net, isNew: isNew);
+    // One that somebody passed on from LoRa doesn't say they are online.
+    if (net != null && viaPhones) _metOnNet(uid, net, isNew: isNew);
     await _proveSos(uid);
   }
 
@@ -235,6 +240,8 @@ mixin _Announcing on _ChatServiceCore {
     required bool live,
     required bool viaPhones,
     required bool bridged,
+    bool net = false,
+    Frame? hello,
   }) {
     // Which network it really came in on.
     final fromPhones = viaPhones != bridged;
@@ -242,7 +249,10 @@ mixin _Announcing on _ChatServiceCore {
     // announce, so tell them about us (otherwise only one side could verify
     // the other). Phones introduce themselves when they link up, and what one
     // says never causes traffic over LoRa.
-    if (live && store.peer(uid) == null && fromPhones == link.isPhones) {
+    if (live &&
+        !net &&
+        store.peer(uid) == null &&
+        fromPhones == link.isPhones) {
       _scheduleReplyAnnounce();
     }
     // PLAN.md §7.4: a new key using a contact's nickname or board gets a warning.
@@ -269,8 +279,15 @@ mixin _Announcing on _ChatServiceCore {
     // envelope.
     final proven = proof != null && (!bridged || proof.node == noNode);
     if (proof != null && proof.node != noNode) _guests.remove(uid);
-    if (!fromPhones && (proven || store.peer(uid)?.signKey == null)) {
+    if (!fromPhones && !net && (proven || store.peer(uid)?.signKey == null)) {
       _heardOnLora(uid, guest: bridged);
+    }
+    if (!fromPhones && !bridged && !net) {
+      _heardOnBoard(
+        uid,
+        link.now().subtract(Duration(seconds: ageS)),
+        hello: hello,
+      );
     }
     if (ageS == 0) {
       _onPeerHeard(uid, viaPhones: fromPhones);

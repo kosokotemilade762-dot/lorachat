@@ -94,6 +94,38 @@ class MeshBridge {
   static const welcomeGap = Duration(seconds: 15);
   static const maxGuests = 64;
 
+  /// Sends [f], which came over the internet, to LoRa (PROTOCOL.md §8.4) with
+  /// the same waits and limits as for phones nearby. Completes with whether it
+  /// is there now: another bridge may have been first. Null: not now, or it
+  /// crossed already. [urgent], for an SOS: at once, and it always fits.
+  /// [waitMs]: whose turn it is was worked out already.
+  Future<bool>? fromInternet(Frame f, {bool urgent = false, int? waitMs}) {
+    final p = BridgedPayload.wrap(f, fromBoard: false);
+    if (p == null || !_boardUp) return null;
+    if (_waiting.length >= maxWaiting && !urgent) return null;
+    final key = _keyOf(f);
+    if (!_cross(key)) return null;
+    final (least, most) = switch (f.type) {
+      _ when urgent => (0, 1),
+      FrameType.dmAck => (0, maxAckWaitMs),
+      FrameType.dm => (minWaitMs, maxDmWaitMs),
+      _ => (minWaitMs, maxWaitMs),
+    };
+    return _later(
+      key,
+      waitMs != null && !urgent
+          ? waitMs
+          : least + _rng.nextInt(most - least),
+      f.msgId,
+      p.encode(),
+      urgent: urgent,
+    );
+  }
+
+  /// A DM or receipt from LoRa for somebody else, as between phones: they may
+  /// be on the internet.
+  void Function(Frame inner)? onForOthers;
+
   static const _maxCrossed = 512;
   static const _maxPeople = 16;
 
@@ -212,8 +244,14 @@ class MeshBridge {
 
   /// Sends [payload] after [ms]. It can be called off until the board has
   /// answered: then nothing is tried again.
-  Future<bool> _later(String key, int ms, int msgId, Uint8List payload) {
-    final w = _waiting[key] = _Waiting(key, msgId, payload);
+  Future<bool> _later(
+    String key,
+    int ms,
+    int msgId,
+    Uint8List payload, {
+    bool urgent = false,
+  }) {
+    final w = _waiting[key] = _Waiting(key, msgId, payload, urgent: urgent);
     _start(w, ms);
     return w.done.future;
   }
@@ -227,11 +265,11 @@ class MeshBridge {
     final passed = max(0, t.difference(_tokensAt).inMilliseconds);
     _tokensAt = t;
     _tokens = min(burst.toDouble(), _tokens + passed / refill.inMilliseconds);
-    if (_tokens < 1) {
+    if (_tokens < 1 && !w.urgent) {
       final missing = (1 - _tokens) * refill.inMilliseconds;
       return _start(w, missing.ceil() + 1);
     }
-    _tokens--;
+    _tokens = max(0, _tokens - 1);
     // The board says later whether it went on air; its queue may be full.
     final answer = _answers[w.msgId] = Completer<int>();
     var ok = await board.submit(
@@ -385,6 +423,7 @@ class MeshBridge {
       if (inner.type == FrameType.dmAck) couriers.onAck(inner);
       if (PhoneMeshLink.isFor(userId, inner)) return null;
       final first = _cross(key);
+      if (first && inner.dst != broadcastId) onForOthers?.call(inner);
       if (!first && !_onceMore(key, inner)) return null;
       final out = Frame(
         type: inner.type,
@@ -429,10 +468,13 @@ class MeshBridge {
 
 /// A frame about to go out, until the board has answered.
 class _Waiting {
-  _Waiting(this.key, this.msgId, this.payload);
+  _Waiting(this.key, this.msgId, this.payload, {this.urgent = false});
   final String key;
   final int msgId;
   final Uint8List payload;
+
+  /// Doesn't wait for its turn.
+  final bool urgent;
   final done = Completer<bool>();
   Timer? timer;
   int tries = 0;

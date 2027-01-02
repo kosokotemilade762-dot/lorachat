@@ -12,8 +12,10 @@ mixin _Internet on _ChatServiceCore {
   static const maxPeople = 40;
 
   /// Somebody heard in a mailbox this lately is online (§8.3).
-  static const onlineFor = Duration(minutes: 25);
-  static const _announceEvery = Duration(minutes: 10);
+  /// Short, because somebody who loses signal can't say so, and gets nothing
+  /// over LoRa while they still count.
+  static const onlineFor = Duration(minutes: 6, seconds: 30);
+  static const _announceEvery = Duration(minutes: 5);
 
   /// Written without internet: sent if it is back this soon.
   static const laterFor = Duration(minutes: 10);
@@ -24,12 +26,17 @@ mixin _Internet on _ChatServiceCore {
       ..boxes = _boxes
       ..onOnline = _onOnline;
     _netSub = net.notes.listen(_onNote);
+    _bridge?.onForOthers = _passUp;
     store.addListener(net.refresh);
   }
 
   @override
   void _disposeNet() {
     _netSub?.cancel();
+    _bridge?.onForOthers = null;
+    for (final t in _upTimers) {
+      t.cancel();
+    }
     _netAnnouncer?.cancel();
     final net = _net;
     if (net != null) store.removeListener(net.refresh);
@@ -46,14 +53,20 @@ mixin _Internet on _ChatServiceCore {
   }
 
   void _heardOnNet(int userId, NetNote n) {
-    // Only what they just sent themselves.
-    if (link.now().millisecondsSinceEpoch ~/ 1000 - n.payload.at > 60) return;
-    (_netHeard[n.box.isRoom ? n.box.keyId : ''] ??= {})[userId] = link.now();
+    final heard = _netHeard[n.box.isRoom ? n.box.keyId : ''] ??= {};
+    final at = DateTime.fromMillisecondsSinceEpoch(n.payload.at * 1000);
+    final now = link.now();
+    final last = heard[userId];
+    if (last != null && !at.isAfter(last)) return;
+    heard[userId] = at.isAfter(now) ? now : at;
+    _keepFew(heard);
   }
 
   @override
   void _metOnNet(int userId, NetNote note, {required bool isNew}) {
     _heardOnNet(userId, note);
+    _hellos[userId] = note.frame;
+    _keepFew(_hellos);
     if (isNew) unawaited(_announceOnNet()); // so that they know us too
   }
 
@@ -69,14 +82,8 @@ mixin _Internet on _ChatServiceCore {
 
   /// What never goes there: what disappears, what is only true for a moment,
   /// and questions that are for people nearby.
-  bool _mayGo(Conversation c, Uint8List plain) {
+  bool _mayGo(Conversation c, InnerPlaintext inner) {
     if (!mayUseInternet(c)) return false;
-    final InnerPlaintext inner;
-    try {
-      inner = InnerPlaintext.decode(plain);
-    } on PayloadFormatException {
-      return false;
-    }
     final ext = inner.ext;
     if (ext is TimerBody) return true;
     if (c.timer != DisappearTimer.off || inner.timer != 0) return false;
@@ -134,8 +141,7 @@ mixin _Internet on _ChatServiceCore {
     return [
       for (final c in placeGroups)
         if (mayUseInternet(c) &&
-            (_isIn(c.id, userId) ||
-                c.messages.any((m) => m.senderUserId == userId)))
+            (_isIn(c.id, userId) || _isMember(c, userId)))
           c,
     ]..sort((a, b) => last(b).compareTo(last(a)));
   }
@@ -150,7 +156,9 @@ mixin _Internet on _ChatServiceCore {
     Peer? peer,
   ) {
     final n = _net;
-    if (n == null || p.imageOffer || !_mayGo(conv, p.inner)) {
+    if (n == null ||
+        p.imageOffer ||
+        !_mayGo(conv, InnerPlaintext.decode(p.inner))) {
       return Future.value(false);
     }
     if (!n.online) {
@@ -295,7 +303,8 @@ mixin _Internet on _ChatServiceCore {
       for (final id in store.preVerified.take(maxPeople)) NetBox.dm(id),
     ];
     for (final b in boxes) {
-      await n.put(b, frame);
+      // In a group the next one follows soon; the other waits for somebody.
+      await n.put(b, frame, keepS: b.isRoom ? netKeepHelloS : null);
     }
   }
 
@@ -318,7 +327,10 @@ mixin _Internet on _ChatServiceCore {
     if (!_knownOnNet(f)) return;
     final age = max(0, _nowS() - n.payload.at);
     final direct = f.type == FrameType.dm || f.type == FrameType.dmAck;
-    if (direct && !PhoneMeshLink.isFor(store.me.userId, f)) return;
+    if (direct && !PhoneMeshLink.isFor(store.me.userId, f)) {
+      if (age <= freshFor.inSeconds) _passDown(n);
+      return;
+    }
     await _onFrame(
       f.encode(),
       null,
@@ -328,6 +340,275 @@ mixin _Internet on _ChatServiceCore {
       net: n,
     );
   }
+
+  // ---------------------------------------- one phone with signal and a board
+
+  /// Settings: "Help friends without signal".
+  bool helpFriends = true;
+
+  /// Somebody heard this lately over LoRa, on a board of their own, is there.
+  static const onLoraFor = ChatService.guestFor;
+
+  /// Older than this it isn't worth everybody's airtime.
+  static const freshFor = Duration(minutes: 2);
+
+  /// Somebody's ANNOUNCE goes to LoRa this often at most.
+  static const introduceEvery = Duration(minutes: 30);
+
+  MeshBridge? get _bridge => switch (link) {
+    final SwitchableNodeLink l => l.bridge,
+    _ => null,
+  };
+
+  final Map<int, DateTime> _onLora = {};
+
+  /// Their newest ANNOUNCE, of people online.
+  final Map<int, Frame> _hellos = {};
+  final Map<int, DateTime> _introduced = {};
+  final Set<Timer> _upTimers = {};
+
+  /// Who wrote or asked something in a group, by group. Every phone with a
+  /// board asks for the places when it connects, so the quiet ones are known.
+  final Map<String, Set<int>> _members = {};
+
+  bool _isMember(Conversation group, int userId) =>
+      (_members[group.id]?.contains(userId) ?? false) ||
+      group.messages.any((m) => m.senderUserId == userId);
+
+  static void _keepFew<K>(Map<K, Object?> map) {
+    while (map.length > 256) {
+      map.remove(map.keys.first);
+    }
+  }
+
+  @override
+  void _heardOnBoard(int userId, DateTime at, {Frame? hello}) {
+    final last = _onLora[userId];
+    if (last == null || at.isAfter(last)) _onLora[userId] = at;
+    _keepFew(_onLora);
+    if (hello != null) _boardHellos[userId] = hello;
+    _keepFew(_boardHellos);
+  }
+
+  /// The same for [_hellos], of people on LoRa, and where they went when.
+  final Map<int, Frame> _boardHellos = {};
+  final Map<(String, int), DateTime> _introducedUp = {};
+
+  bool _isOnLora(int userId) {
+    final at = _onLora[userId];
+    return at != null && link.now().difference(at) < onLoraFor;
+  }
+
+  /// Groups of ours that LoRa carries something for right now.
+  bool get _canHelp =>
+      helpFriends &&
+      !link.isDemo &&
+      !link.isPhones &&
+      (_net?.online ?? false) &&
+      _route(phones: false) != null;
+
+  /// Members who can only be reached by radio.
+  bool _someoneNeedsLora(Conversation group) => _onLora.keys.any(
+    (u) =>
+        _isOnLora(u) &&
+        !_isIn(group.id, u) &&
+        _isMember(group, u),
+  );
+
+  /// A group message that came over the internet: to LoRa, if it is one worth
+  /// the airtime and somebody there needs it (§8.4).
+  @override
+  void _groupFromNet(
+    Conversation group,
+    Frame f,
+    InnerPlaintext inner,
+    int ageS, {
+    required bool fromBoard,
+  }) {
+    final bridge = _bridge;
+    _messagesOnNet.add('${inner.sender}:${f.msgId}');
+    if (_messagesOnNet.length > 2048) {
+      _messagesOnNet.remove(_messagesOnNet.first);
+    }
+    if (fromBoard) return; // somebody else's LoRa: an envelope can't say so
+    if (bridge == null || !_canHelp || ageS > freshFor.inSeconds) return;
+    if (_isOnLora(inner.sender) || !_someoneNeedsLora(group)) return;
+    final ext = inner.ext;
+    final sos = ext is GroupSosBody;
+    final worth = ext != null
+        ? sos || ext is PlaceBody || ext is TimerBody
+        : !inner.isReaction && inner.location?.mode != LocationMode.live;
+    if (!worth) return;
+    if (sos) {
+      unawaited(bridge.fromInternet(f, urgent: true));
+      return;
+    }
+    final wait = _turn(f.msgId);
+    unawaited(
+      _afterHello(
+        inner.sender,
+        () => bridge.fromInternet(f, waitMs: wait),
+        waitMs: wait,
+      ),
+    );
+  }
+
+  /// How long to hold back, in ms. Everybody with signal and a board works out
+  /// the same order for a message, so they don't all start at once; the next
+  /// one only sends if it hears nobody before it.
+  int _turn(int msgId) {
+    int place(int user) => crc16(
+      (ByteData(8)
+            ..setUint32(0, user)
+            ..setUint32(4, msgId))
+          .buffer
+          .asUint8List(),
+    );
+    final mine = place(store.me.userId);
+    final before = _onLora.keys.where(
+      (u) => _isOnLora(u) && isOnline(u) && place(u) < mine,
+    );
+    return min(before.length, 4) * turnMs + _rng.nextInt(300);
+  }
+
+  /// Longer than a full frame and its envelope take to be heard.
+  static const turnMs = 1200;
+
+  /// DMs seen in a group's mailbox, by sender and id.
+  final _askedFor = <String>{};
+
+  /// A DM or receipt between two members of a group, in its mailbox.
+  void _passDown(NetNote n) {
+    final bridge = _bridge;
+    final f = n.frame;
+    if (bridge == null || !_canHelp || !n.box.isRoom) return;
+    final to = f.type == FrameType.dm
+        ? DmPayload.decode(f.payload).toUser
+        : DmAckPayload.decode(f.payload).toUser;
+    if (!_isOnLora(to)) return;
+    // They would have answered. The second copy says that they didn't.
+    final again = !_askedFor.add('${f.src}:${f.msgId}');
+    if (_askedFor.length > 512) _askedFor.remove(_askedFor.first);
+    if (f.type == FrameType.dm && isOnline(to) && !again) return;
+    final wait = f.type == FrameType.dm ? _turn(f.msgId) : null;
+    final from = _whoIn(n.box.keyId, f.src);
+    if (from == null) {
+      unawaited(bridge.fromInternet(f, waitMs: wait));
+    } else {
+      unawaited(
+        _afterHello(
+          from,
+          () => bridge.fromInternet(f, waitMs: wait),
+          waitMs: wait,
+        ),
+      );
+    }
+  }
+
+  /// Who in [room] has the phone ID [phone], of those online.
+  int? _whoIn(String room, int phone) => _netHeard[room]?.keys
+      .where((u) => phoneIdOf(u) == phone && _isIn(room, u))
+      .firstOrNull;
+
+  /// People on LoRa have to know who [userId] is, and that they have no board:
+  /// then answers find the way, and nothing looks forged.
+  Future<void> _afterHello(
+    int userId,
+    void Function() then, {
+    int? waitMs,
+  }) async {
+    final hello = _hellos[userId];
+    final last = _introduced[userId];
+    final now = link.now();
+    if (hello != null &&
+        (last == null || now.difference(last) >= introduceEvery)) {
+      _introduced[userId] = now;
+      final sent = _bridge?.fromInternet(hello, waitMs: waitMs);
+      if (sent != null) {
+        final ok = await sent.timeout(
+          const Duration(seconds: 15),
+          onTimeout: () => true,
+        );
+        if (!ok) _introduced.remove(userId);
+      }
+    }
+    then();
+  }
+
+  /// A group message from LoRa or Bluetooth: to the internet, unless whoever
+  /// wrote it did that already.
+  @override
+  void _groupFromAir(
+    Conversation group,
+    Frame f,
+    InnerPlaintext inner, {
+    required bool fromBoard,
+  }) {
+    final who = inner.sender;
+    if (group.id != ChatService.meshRoomId) {
+      (_members[group.id] ??= {}).add(who);
+    }
+    if (!_canHelp || !mayUseInternet(group) || isOnline(who)) return;
+    final box = NetBox.room(group.id, group.roomTag!);
+    final hello = _boardHellos[who];
+    final last = _introducedUp[(group.id, who)];
+    final now = link.now();
+    if (hello != null &&
+        (last == null || now.difference(last) >= introduceEvery)) {
+      _introducedUp[(group.id, who)] = now;
+      _keepFew(_introducedUp);
+      if (_knownOnNet(hello)) {
+        unawaited(_net?.put(box, _resting(hello), fromBoard: true));
+      }
+    }
+    if (!_mayGo(group, inner)) return;
+    _soonUp(box, f, fromBoard: fromBoard, message: '$who:${f.msgId}');
+  }
+
+  /// A DM or receipt in an envelope, for somebody online in one of our groups.
+  void _passUp(Frame f) {
+    if (!_canHelp) return;
+    for (final g in placeGroups) {
+      if (mayUseInternet(g) && _whoIn(g.id, f.dst) != null) {
+        _soonUp(NetBox.room(g.id, g.roomTag!), f);
+        return;
+      }
+    }
+  }
+
+  /// Group messages that are on the internet, by sender and id: their own copy
+  /// and the one from the radio are sealed differently.
+  final _messagesOnNet = <String>{};
+
+  void _soonUp(
+    NetBox box,
+    Frame f, {
+    bool fromBoard = false,
+    String? message,
+  }) {
+    if (_upTimers.length >= MeshBridge.maxWaiting) return;
+    final ms = f.type == FrameType.dmAck
+        ? _rng.nextInt(MeshBridge.maxAckWaitMs)
+        : _turn(f.msgId);
+    late final Timer t;
+    t = Timer(Duration(milliseconds: ms), () {
+      _upTimers.remove(t);
+      // Somebody else was first.
+      if (_messagesOnNet.contains(message) || !_knownOnNet(f)) return;
+      unawaited(_net?.put(box, _resting(f), fromBoard: fromBoard));
+    });
+    _upTimers.add(t);
+  }
+
+  /// As it travels there: it has nowhere to hop.
+  static Frame _resting(Frame f) => Frame(
+    type: f.type,
+    ttl: 0,
+    src: f.src,
+    dst: f.dst,
+    msgId: f.msgId,
+    payload: f.payload,
+  );
 
   /// Back to the mailbox the message came from.
   @override
