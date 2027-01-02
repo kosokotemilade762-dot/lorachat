@@ -40,10 +40,11 @@ Need a break, Don't disturb, Low battery. Plus one you make yourself: a color, a
 | `chat/service/moods.dart` (step 3) | When to send, whose mood is newest | link, store | widgets |
 
 **On the air (step 3):** a new frame type 12 `MOOD`, laid out like ROOM_MSG or DM. Boards don't know it and pass it on below
-messages, so no new firmware. Never inside a message, no receipt, no retries. Older apps ignore it.
+messages, so moods work without new firmware (but see U6). Never inside a message, no receipt, no retries. Older apps ignore it.
 Plaintext: `user_id` 4, `sent_at` 4, age 1 (steps of 30 s, 0 to 239), mood 1 (0 cleared, 1 to 14, 254 answer, 255 own).
 Own adds color 1, symbol 1, text 1 to 16 bytes UTF-8. An answer adds 1 (1 Wave, 2 Same, 3 On my way, 4 You OK?) and the mood answered 1.
-Answers only go in a DM, so it's clear who is meant; one in a group is ignored.
+Answers only go in a DM, so it's clear who is meant; one in a group is ignored. They go out at once, at most one per person in 5 minutes; until
+then the app says you already answered. They don't count as a mood below: not for the limit, not for which mood wins. A second copy (same person, same `sent_at`) is ignored.
 
 **Which mood wins:** a phone remembers the newest `sent_at` per person and chat, also of a cleared mood, and ignores anything older or the
 same. If that newest one is more than 5 minutes in the future, their clock was wrong: then one from within 5 minutes of now counts
@@ -81,6 +82,7 @@ active in the last 2 hours.
 | U3 | Ring in a chat header | swirls once, then rests (owner, 2027-01-01) |
 | U4 | Moods over the internet too, new since #135 | Yes (owner, 2027-01-01): same groups and DMs, same limits, sealed like messages. Never for a "Radio only" group |
 | U5 | The mascot | **Open.** The owner picks one of 3 sketches before step 6 |
+| U6 | A board without a phone keeps 32 frames, and today's firmware would keep moods too (`phone_inbox.cpp`, `keeps`). When it's full, a group's mood can push out an unread group message | **Open. Ask before step 3.** A: one line of firmware so boards don't keep moods; boards without it still work, with this limit. B: accept it. Recommended: A |
 
 **Steps.** One or more small PRs each.
 
