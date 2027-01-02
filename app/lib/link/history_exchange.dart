@@ -38,11 +38,20 @@ class HistoryExchange {
   /// get there.
   final Future<bool> Function(int user, PhoneMessage m) send;
 
-  /// Opens a message for one of these groups. True if it belonged there.
-  final Future<bool> Function(HistItem i, int fromUser, Set<String> groups)
+  /// Opens a message for one of these groups. Gives it back if it is new here
+  /// and may be passed on.
+  final Future<KeptFrame?> Function(HistItem i, int fromUser, Set<String> groups)
   onItem;
   final Uint8List Function(int length) nonce;
   final Random _rng;
+
+  /// News from one phone goes on to the others after this, and not more often
+  /// than every [newsEvery].
+  static const newsAfter = Duration(seconds: 5);
+  static const newsEvery = Duration(minutes: 1);
+
+  /// More than this from one phone is dropped: it isn't a phone of ours.
+  static const maxLists = 8, maxWaiting = 200;
 
   final Map<int, _Visit> _visits = {}; // by user id
 
@@ -56,22 +65,27 @@ class HistoryExchange {
     );
   }
 
-  void onClosed(int user) => _visits.remove(user)?.start?.cancel();
+  void onClosed(int user) {
+    final v = _visits.remove(user);
+    v?.start?.cancel();
+    v?.newsTimer?.cancel();
+  }
 
   void onMessage(int user, PhoneMessage m) {
     final v = _visits[user];
     if (v == null) return;
     switch (m) {
       case HistRooms():
+        if (v.theirs.length >= maxLists) return;
+        v.theirs.add(m);
         _inOrder(user, v, () async {
-          v.theirs.add(m);
-          if (v.theirs.length > _Visit.maxLists) v.theirs.removeAt(0);
           await _match(user, v);
         });
       case HistHave():
         _inOrder(user, v, () async {
           final room = v.ours[m.room];
-          if (room == null) return; // not a code of ours
+          // Not a code of ours, or answered already.
+          if (room == null || v.served.contains(room)) return;
           v.haves[room] = m;
           _serve(user, v, room);
         });
@@ -102,8 +116,11 @@ class HistoryExchange {
   bool _open(int user, _Visit v) => identical(_visits[user], v);
 
   void _inOrder(int user, _Visit v, Future<void> Function() f) {
+    if (v.waiting >= maxWaiting) return;
+    v.waiting++;
     v.work = v.work
         .then((_) => _open(user, v) ? f() : null)
+        .whenComplete(() => v.waiting--)
         .catchError((Object e) => debugPrint('HistoryExchange: $e'));
   }
 
@@ -162,15 +179,38 @@ class HistoryExchange {
   void _serve(int user, _Visit v, String room) {
     final have = v.haves[room];
     if (have == null || !v.asked.contains(room) || !v.served.add(room)) return;
-    final ids = have.ids.toSet();
-    final missing = [
-      for (final k in recent(room))
-        if (k.canPassOn &&
-            !ids.contains(k.code) &&
-            (have.oldestS == 0 || _age(k) <= have.oldestS))
-          k,
-    ];
-    unawaited(_sendAll(user, v, missing));
+    unawaited(
+      _sendAll(user, v, [
+        for (final k in recent(room))
+          if (k.canPassOn && _lacks(have, k)) k,
+      ]),
+    );
+  }
+
+  bool _lacks(HistHave have, KeptFrame k) =>
+      !have.ids.contains(k.code) &&
+      (have.oldestS == 0 || _age(k) <= have.oldestS);
+
+  /// [k] is new here, from [from]'s phone. The others linked right now that
+  /// had their turn already get it too (a live message is passed on by itself).
+  void _passOn(KeptFrame k, int from) {
+    for (final MapEntry(key: user, value: v) in _visits.entries) {
+      final have = v.haves[k.room];
+      if (user == from || !v.served.contains(k.room) || have == null) continue;
+      if (!_lacks(have, k)) continue;
+      v.news.add(k);
+      if (v.newsTimer?.isActive ?? false) continue;
+      final last = v.newsAt;
+      final gap = last == null
+          ? Duration.zero
+          : newsEvery - now().difference(last);
+      v.newsTimer = Timer(gap > newsAfter ? gap : newsAfter, () {
+        v.newsAt = now();
+        final news = v.news.toList();
+        v.news.clear();
+        unawaited(_sendAll(user, v, news));
+      });
+    }
   }
 
   Future<void> _sendAll(int user, _Visit v, List<KeptFrame> missing) async {
@@ -187,23 +227,28 @@ class HistoryExchange {
   }
 
   Future<void> _take(int user, _Visit v, HistItem i) async {
-    // Not before our own list went out, and never more than was asked for.
+    // Not before our own list went out, and an hour's worth at most.
+    final since = v.itemsSince ??= now();
+    if (now().difference(since) >= const Duration(hours: 1)) {
+      v.itemsSince = now();
+      v.items = 0;
+    }
     if (v.items >= v.asked.length * HistHave.maxIds) return;
     v.items++;
-    await onItem(i, user, {...v.asked});
+    final k = await onItem(i, user, {...v.asked});
+    if (k != null) _passOn(k, user);
   }
 }
 
 /// One link with one person, from HELLO to goodbye.
 class _Visit {
-  /// Their HIST_ROOMS worth remembering: a second one comes after joining.
-  static const maxLists = 4;
-
   Timer? start;
   Future<void> work = Future.value();
 
   /// Our codes on this link -> room.
   final Map<int, String> ours = {};
+
+  /// Their HIST_ROOMS: a second one comes after joining.
   final List<HistRooms> theirs = [];
 
   /// Rooms we share, that our list went out for.
@@ -211,4 +256,13 @@ class _Visit {
   final Map<String, HistHave> haves = {};
   final Set<String> served = {};
   int items = 0;
+  DateTime? itemsSince;
+
+  /// Work not done yet.
+  int waiting = 0;
+
+  /// Came in from others since, for this phone.
+  final List<KeptFrame> news = [];
+  Timer? newsTimer;
+  DateTime? newsAt;
 }

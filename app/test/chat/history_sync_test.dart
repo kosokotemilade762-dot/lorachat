@@ -43,11 +43,12 @@ void main() {
     FakeAsync fake, {
     Set<String> together = const {},
     Set<String> strangers = const {},
+    int chunk = 182,
   }) {
     final air = FakeAir();
     final near = LoraAir();
     final all = [
-      for (final (i, n) in _names.indexed) App(fake, air, n, ids[i], world),
+      for (final (i, n) in _names.indexed) App(fake, air, n, ids[i], world, chunk: chunk),
     ];
     for (final (i, a) in all.indexed) {
       for (final b in _names.skip(i + 1)) {
@@ -169,6 +170,54 @@ void main() {
       final reply = chat(kofi).last;
       expect(reply.text, 'ok');
       expect(kofi.store.findMessage(testGroup, reply.replyTo!), got);
+    });
+  });
+
+  test('C4: it goes on to somebody who is only linked to us', () {
+    fakeAsync((fake) {
+      final [ada, kofi, mia] = people(fake);
+      say(fake, ada, 'gate C at 9');
+      meet(fake, kofi, 'Kofi', 'Mia');
+      expect(chat(mia), isEmpty);
+      meet(fake, ada, 'Ada', 'Kofi');
+      expect(texts(kofi), {'gate C at 9'});
+      expect(chat(mia).single.missedFrom, 'Kofi');
+      expect(chat(mia).single.senderUserId, ada.userId);
+      expect(chat(ada), hasLength(1));
+    });
+  });
+
+  test('C9: a live message waits for at most one from a sync', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = people(fake, chunk: 20);
+      for (var i = 0; i < 40; i++) {
+        say(fake, ada, 'm$i');
+      }
+      final got = <PhoneMessage>[];
+      final joiner = PhoneJoiner();
+      kofi.radio.events.listen((e) {
+        final whole = e is PhoneData ? joiner.add(e.chunk) : null;
+        final m = whole == null ? null : PhoneMessage.decode(whole);
+        if (m != null) got.add(m);
+      });
+      ada.radio.air.meet('Ada', 'Kofi');
+      while (got.whereType<HistItem>().length < 5) {
+        fake.elapse(const Duration(milliseconds: 50));
+      }
+      final before = got.length;
+      ada.chat.sendText(ada.dm(kofi), 'where are you?');
+      fake.elapse(const Duration(seconds: 1));
+      final next = got.skip(before).toList();
+      final dm = next.indexWhere(
+        (m) =>
+            m is PhoneFrame && Frame.decode(m.raw).type == FrameType.dm,
+      );
+      expect(dm, isNonNegative);
+      // The one being written, and the one that was next in line.
+      expect(next.take(dm).whereType<HistItem>().length, lessThanOrEqualTo(2));
+      expect(got.whereType<HistItem>().length, lessThan(40));
+      fake.elapse(const Duration(seconds: 30));
+      expect(chat(kofi), hasLength(40));
     });
   });
 

@@ -1349,10 +1349,13 @@ A body of another length, or a number out of range, makes the message invalid.
   of messages its user deleted or doesn't want.
 - Whoever gets a `HIST_HAVE` **from a proven member** sends each message it has that isn't in the list, oldest first, once per
   link, and not one older than `oldest_s` if that isn't 0. `age_s` counts from when the message was first heard by anyone.
+- A message that is new here goes on to the other linked phones that had their list answered already: 5 s later, and at most
+  once a minute per link. So it also reaches somebody who is only linked to us.
 - These messages wait until nothing else is queued on the link, one at a time.
-- An item counts only after our own `HIST_HAVE` went out, at most 60 per group and link, and only if a shared group's key opens
+- An item counts only after our own `HIST_HAVE` went out, at most 60 per shared group, link and hour, and only if a shared group's key opens
   it, it is a text, reply, urgent text, poll, vote or poll result without a timer, and its `sent_at` is within 6 hours, or at most
   5 min ahead. It gets no `ROOM_ACK`.
+- At most 8 `HIST_ROOMS` per link are read, and one `HIST_HAVE` per group is answered.
 
 ### 7.9 Full photos (DECISIONS #128)
 
