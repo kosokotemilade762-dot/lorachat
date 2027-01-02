@@ -87,11 +87,12 @@ mixin _PollsAndPins on _ChatStoreCore {
     int sentAt, {
     required int now,
   }) {
+    // Before looking for the poll, or it would be kept until it is true.
+    if (sentAt > now + maxAheadS) return true;
     final m = findMessage(conversationId, pollId);
     final p = m?.poll;
     if (m == null || p == null) return false;
     if (p.closed || choice >= p.choices.length) return true;
-    if (sentAt > now + maxAheadS) return true;
     if (p.votes[userId] case (final chosen, final at)) {
       final last = _madeAt(at, now);
       if (sentAt < last || (sentAt == last && choice == chosen)) return true;
