@@ -100,6 +100,7 @@ class MeshBridge {
   static const maxRetries = 6;
 
   static const answerWithin = Duration(seconds: 60);
+  static const _noNews = -1;
 
   /// Anybody can make up new people, and everyone linked hears a welcome: not
   /// more often than this. One counts for all who came meanwhile.
@@ -299,15 +300,20 @@ class MeshBridge {
     if (ok && !w.over) {
       final status = await answer.future.timeout(
         answerWithin,
-        onTimeout: () => TxStatus.sent, // no news: rather once than twice
+        onTimeout: () => _noNews,
       );
-      // Trying again doesn't help one that is invalid.
-      ok = status == TxStatus.sent || status == TxStatus.invalid;
+      // Also if this was called off meanwhile: it is on air.
+      if (status == TxStatus.sent) helped.count(w.frame);
+      // No news: rather once than twice. And trying again doesn't help one
+      // that is invalid.
+      ok =
+          status == TxStatus.sent ||
+          status == TxStatus.invalid ||
+          status == _noNews;
     }
     if (_answers[w.msgId] == answer) _answers.remove(w.msgId);
     if (w.over) return;
     if (!ok) return _retry(w);
-    helped.count(w.frame);
     _waiting.remove(w.key);
     w.finish(sent: true);
   }

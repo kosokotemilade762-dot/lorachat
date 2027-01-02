@@ -164,6 +164,22 @@ void main() {
     });
   });
 
+  test('a board that says nothing: not counted as helped', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, _], lora: _) = scene(fake);
+      final helped = two.link.bridge!.helped;
+      final before = helped.today;
+      two.board.noTxDone = true;
+      one.chat.sendText(testGroup, 'lost on the way');
+      fake.elapse(const Duration(seconds: 90));
+      expect(helped.today, before);
+      two.board.noTxDone = false;
+      one.chat.sendText(testGroup, 'this one goes');
+      fake.elapse(const Duration(seconds: 10));
+      expect(helped.today, before + 1);
+    });
+  });
+
   test('A3: group messages, an SOS and its end, both ways', () {
     fakeAsync((fake) {
       final (apps: [one, two, three], lora: _) = scene(fake);
