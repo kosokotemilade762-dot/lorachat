@@ -8,6 +8,7 @@ import 'package:lorachat/ui/widgets/bubble_style.dart';
 
 import 'app_flow_test.dart' show settle;
 import 'inbox_flow_test.dart' show startApp, stopApp;
+import 'sheets_test.dart' show scrollTo;
 
 void main() {
   tearDown(() => AppColors.use(AppPalette.dark));
@@ -106,6 +107,7 @@ void main() {
     final s = await startApp(tester);
     await tester.longPress(find.text('#crew'));
     await settle(tester);
+    await scrollTo(tester, 'Chat style');
     await tester.tap(find.text('Chat style'));
     await settle(tester);
     await tester.tap(find.bySemanticsLabel('Ocean'));
