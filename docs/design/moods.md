@@ -43,7 +43,14 @@ Need a break, Don't disturb, Low battery. Plus one you make yourself: a color, a
 messages, so no new firmware. Never inside a message, no receipt, no retries. Older apps ignore it.
 Plaintext: `user_id` 4, `sent_at` 4, age 1 (steps of 30 s, 0 to 239), mood 1 (0 cleared, 1 to 14, 254 answer, 255 own).
 Own adds color 1, symbol 1, text 1 to 16 bytes UTF-8. An answer adds 1 (1 Wave, 2 Same, 3 On my way, 4 You OK?) and the mood answered 1.
-The newest `sent_at` wins; an unknown mood is ignored.
+Answers only go in a DM, so it's clear who is meant; one in a group is ignored.
+
+**Which mood wins:** a phone remembers the newest `sent_at` per person and chat, also of a cleared mood, and ignores anything older or the
+same. If that newest one is more than 5 minutes in the future, their clock was wrong: then one from within 5 minutes of now counts
+(the idea of PROTOCOL.md §3.6.2, "Old copies"). An unknown mood is ignored.
+
+**How old it is:** the age in the update, plus the time since it arrived. From the internet also the time since the note was written (its
+`at`, PROTOCOL.md §8), because a note can wait there for hours; an `at` in the future adds nothing. From 2 hours on it isn't shown.
 
 | Example | Plaintext |
 |---|---|
@@ -60,7 +67,8 @@ active in the last 2 hours.
 | If this fails | User sees | Recovery |
 |---|---|---|
 | The update is lost | the old mood, dimming, or none | the next change; after 2 h it's gone anyway |
-| A wrong clock | age counts from when it arrived | none needed |
+| The sender's clock is wrong | the right age over LoRa and Bluetooth, which don't use it; over the internet it can be off | the next mood after the clock is right |
+| A phone comes online hours later | no old moods | none needed |
 
 ## Part 3. The build
 
