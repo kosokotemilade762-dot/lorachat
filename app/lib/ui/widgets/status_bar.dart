@@ -8,6 +8,7 @@ import '../../link/node_link.dart';
 import '../../link/phone_offer.dart';
 import '../../link/switchable_node_link.dart';
 import '../../location/location_service.dart';
+import '../../net/internet_link.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
@@ -48,6 +49,7 @@ class _StatusBarState extends State<StatusBar> {
     final now = link.now();
     final state = link.state;
     final connected = state == LinkState.connected;
+    final online = context.watch<InternetLink?>()?.online ?? false;
 
     final phones = phoneLinkOf(link);
     final bridge = phones?.loraVia;
@@ -95,6 +97,11 @@ class _StatusBarState extends State<StatusBar> {
         'Reconnecting…',
       ),
       LinkState.lost => (AppIcons.bluetoothOff, AppColors.error, 'Signal lost'),
+      LinkState.idle when online => (
+        AppIcons.internet,
+        AppColors.accent,
+        'No board · internet',
+      ),
       LinkState.idle => (
         AppIcons.bluetoothOff,
         AppColors.textSecondary,
@@ -150,6 +157,17 @@ class _StatusBarState extends State<StatusBar> {
               ),
             ),
             if (link.isDemo) ...[const SizedBox(width: 6), const _DemoPill()],
+            if (online && state != LinkState.idle && !link.isDemo) ...[
+              const SizedBox(width: 8),
+              Semantics(
+                label: 'Internet too',
+                child: Icon(
+                  AppIcons.internet,
+                  size: AppSizes.iconDense,
+                  color: AppColors.accent,
+                ),
+              ),
+            ],
             if (live != null) ...[
               const SizedBox(width: 8),
               Semantics(

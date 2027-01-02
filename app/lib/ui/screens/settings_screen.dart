@@ -57,6 +57,7 @@ class SettingsScreen extends StatelessWidget {
         ..._appearance(context, settings),
         ..._haptics(context, settings),
         ..._notifications(context, settings),
+        if (settings.canUseInternet) ..._internet(context, settings),
         ..._privacy(context, settings),
         if (HomeWidgets.supported) ..._homeWidgets(context, settings),
         const SettingsHeading('Map'),
@@ -229,6 +230,29 @@ class SettingsScreen extends StatelessWidget {
           },
         ),
       const _SosPermissionTile(),
+    ];
+  }
+
+  List<Widget> _internet(BuildContext context, AppSettings settings) {
+    final text = Theme.of(context).textTheme;
+    return [
+      const SettingsHeading('Internet'),
+      SwitchListTile(
+        secondary: Icon(AppIcons.internet, size: AppSizes.icon),
+        title: Text('Use the internet', style: text.bodyLarge),
+        subtitle: Text(
+          'Messages also go over the internet when there is any, so friends '
+          "far away get them. The public relays they pass can't read them, but "
+          'see your IP address and when you send. Off: radio and Bluetooth '
+          'only.',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.internet,
+        onChanged: (v) {
+          settings.internet = v;
+          AppHaptics.selection();
+        },
+      ),
     ];
   }
 

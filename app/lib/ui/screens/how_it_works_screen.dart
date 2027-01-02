@@ -16,8 +16,8 @@ class HowItWorksScreen extends StatelessWidget {
       [
         'Your phone talks to your LoRaChat board over Bluetooth. Boards pass '
             'messages to each other by radio, hopping from board to board.',
-        'No internet, mobile signal or account needed. It works in airplane '
-            'mode as long as Bluetooth is on.',
+        'No account needed. Without mobile signal or internet it works just '
+            'the same, also in airplane mode, as long as Bluetooth is on.',
       ],
     ),
     (
@@ -27,6 +27,21 @@ class HowItWorksScreen extends StatelessWidget {
         'Keep the random name or type your own, tap Find my board, then tap '
             'your board. Then pick someone nearby to write to, or make a group.',
         'The bar at the top always shows whether your board is connected.',
+      ],
+    ),
+    (
+      AppIcons.internet,
+      'Internet',
+      [
+        'When your phone has internet, your messages go that way too. So '
+            'friends at home get them, and you can chat without a board.',
+        '"On the internet" under a message means it waits there for them, for '
+            'a day at most. "Delivered" means their phone has it.',
+        'The public relays in between can\'t read your messages or see who '
+            'they are for. They do see your IP address and when you send.',
+        'Never on the internet: the SOS to everyone, photos, live locations '
+            'and chats with disappearing messages. Turn it off in Settings, or '
+            'for one group in Chat options: Radio only.',
       ],
     ),
     (
@@ -207,8 +222,7 @@ class HowItWorksScreen extends StatelessWidget {
             'while it is locked: it gets repeated notifications instead.',
         'If an SOS says "not confirmed", LoRaChat can\'t prove who sent it. '
             'Take it seriously, but it may not be the person it names.',
-        'The map works offline for areas you save with the download button. '
-            'That download is the only time LoRaChat uses the internet.',
+        'The map works offline for areas you save with the download button.',
       ],
     ),
     (
@@ -240,7 +254,7 @@ class HowItWorksScreen extends StatelessWidget {
         'Direct messages are always from who they say. In groups '
             'someone else in there could use a friend\'s name. If something '
             'seems off, ask them in a direct message.',
-        'There are no servers, accounts or tracking. Your chats stay on your '
+        'There are no accounts and no tracking. Your chats stay on your '
             'phone, in an encrypted database.',
       ],
     ),

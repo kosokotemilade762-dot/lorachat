@@ -174,6 +174,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final conv = store.conversation(widget.conversationId);
     if (conv == null) return const SizedBox.shrink(); // just left this room
     final isRoom = conv.kind == ConversationKind.room;
+    context.watch<InternetLink?>(); // comes and goes
+    final online = context.read<ChatService>().worksOnline(conv);
     if (conv.unread > 0 && store.foreground && _visible) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_visible) store.markRead(conv.id);
@@ -227,7 +229,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         conv,
                         // While the board is gone, texts wait for it.
                         enabled:
-                            link.state == LinkState.connected || link.boardGone,
+                            link.state == LinkState.connected ||
+                            link.boardGone ||
+                            online,
                       ),
                 builder: (context, padding) => ChatBackdrop(
                   style: style,
@@ -473,7 +477,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
       );
     }
     final service = context.read<ChatService>();
-    final connected = context.read<NodeLink>().state == LinkState.connected;
+    final connected =
+        context.read<NodeLink>().state == LinkState.connected ||
+        service.worksOnline(conv);
     final isRoom = conv.kind == ConversationKind.room;
     final canAct =
         m.status != DeliveryStatus.failed && conv.id != ChatService.meshRoomId;
@@ -555,7 +561,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// Long-press: react, reply or copy.
   Future<void> _openActions(String convId, ChatMessage m, Rect rect) async {
     final service = context.read<ChatService>();
-    final connected = context.read<NodeLink>().state == LinkState.connected;
+    final conv = _store.conversation(convId);
+    final connected =
+        context.read<NodeLink>().state == LinkState.connected ||
+        conv != null && service.worksOnline(conv);
     final public = convId == ChatService.meshRoomId;
     final action = await showMessageActions(
       context,

@@ -28,6 +28,8 @@ import 'link/switchable_node_link.dart';
 import 'location/location_service.dart';
 import 'location/position_source.dart';
 import 'map/tile_store.dart';
+import 'net/internet_link.dart';
+import 'net/relay_socket.dart';
 import 'notify/message_notifier.dart';
 import 'notify/notification_sink.dart';
 import 'home_widgets/home_widgets.dart';
@@ -54,6 +56,7 @@ class AppServices {
     required this.tiles,
     required this.profiles,
     required this.phoneOffer,
+    this.internet,
     this.keeper,
   });
   final NodeLink link;
@@ -67,6 +70,9 @@ class AppServices {
   final ProfileService profiles;
   final PhoneOffer phoneOffer;
 
+  /// Null where there is none (the web preview).
+  final InternetLink? internet;
+
   /// Android, with a real board.
   final BackgroundKeeper? keeper;
 
@@ -77,6 +83,7 @@ class AppServices {
     location.dispose();
     notifier.dispose();
     service.dispose();
+    internet?.dispose();
     link.dispose();
   }
 }
@@ -95,6 +102,8 @@ Future<AppServices> createServices({
   HeadingSource? headings,
   TileStore? tiles,
   BackgroundService? background,
+  Future<RelaySocket> Function(String url)? relays,
+  SignEvent? signNotes,
 }) async {
   final secretStore =
       secrets ?? (kIsWeb ? MemorySecretStore() : SecureSecretStore());
@@ -183,13 +192,11 @@ Future<AppServices> createServices({
       savedId: data.settings[BoardMemory.idKey],
     ).start(data.settings, resume: !nodeLink.usingDemo);
   }
+  final cipher = MeshCipher(keys, peerPublicKey: store.publicKeyOf);
   final service = ChatService(
     link: nodeLink,
     store: store,
-    cipher: MeshCipher(
-      keys,
-      peerPublicKey: store.publicKeyOf,
-    ),
+    cipher: cipher,
     keys: keys,
     ackWaits: ackWaits,
     random: random,
@@ -197,6 +204,31 @@ Future<AppServices> createServices({
   await service.ensureMeshRoom();
   if (nodeLink case SwitchableNodeLink(:final phones?)) {
     service.syncHistory(phones);
+  }
+  // Tests bring their own relays, or none.
+  final open = relays ?? (link == null ? RelaySocket.opener : null);
+  final internet = open == null
+      ? null
+      : InternetLink(
+          cipher: cipher,
+          userId: identity.userId,
+          open: open,
+          sign: signNotes,
+          now: nodeLink.now,
+        );
+  if (internet != null) {
+    final read = int.tryParse(data.settings[InternetLink.readKey] ?? '');
+    internet
+      ..readUntil = read == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(read)
+      ..onRead = ((at) => unawaited(
+        chatRepo.setSetting(
+          InternetLink.readKey,
+          '${at.millisecondsSinceEpoch}',
+        ),
+      ));
+    service.useInternet(internet);
   }
 
   final profiles = ProfileService(
@@ -285,6 +317,7 @@ Future<AppServices> createServices({
     tiles: tileStore,
     profiles: profiles,
     phoneOffer: offer,
+    internet: internet,
     keeper: keeper,
   );
 }
@@ -301,6 +334,7 @@ Widget buildApp(AppServices s) => MultiProvider(
     Provider<TileStore>.value(value: s.tiles),
     ChangeNotifierProvider<ProfileService>.value(value: s.profiles),
     ChangeNotifierProvider<PhoneOffer>.value(value: s.phoneOffer),
+    ChangeNotifierProvider<InternetLink?>.value(value: s.internet),
   ],
   child: const LoRaChatApp(),
 );

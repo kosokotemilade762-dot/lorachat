@@ -5,6 +5,7 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../link/node_link.dart';
+import '../../settings/app_settings.dart';
 import '../../protocol/payloads.dart' show DisappearTimer;
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
@@ -297,6 +298,26 @@ class _ChatOptions extends StatelessWidget {
                 detail: c.timer == DisappearTimer.off
                     ? 'Off'
                     : '${c.timer.label} after reading',
+              ),
+            if (canLeave && context.read<AppSettings>().canUseInternet)
+              SwitchListTile(
+                secondary: Icon(
+                  AppIcons.broadcast,
+                  size: AppSizes.icon,
+                  color: AppColors.textSecondary,
+                ),
+                title: Text('Radio only', style: text.bodyLarge),
+                subtitle: Text(
+                  'Your phone keeps this group off the internet',
+                  style: text.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                value: c.radioOnly,
+                onChanged: (v) {
+                  store.setRadioOnly(c.id, v);
+                  AppHaptics.selection();
+                },
               ),
             if (isRoom)
               item(

@@ -19,6 +19,7 @@ import 'package:lorachat/ui/screens/thread_screen.dart';
 
 import '../link/ble_node_link_test.dart' show FakeTransport;
 import '../link/phone_mesh_link_test.dart' show FakeAir, FakePhone;
+import '../support/fake_relays.dart';
 import 'app_flow_test.dart' show settle;
 
 class _Shown extends NoNotifications {
@@ -43,6 +44,7 @@ class OfferApp {
     Size? size,
     String? theme,
     PhoneMeshLink Function(FakeTransport)? phones,
+    FakeRelays? relays,
   }) async {
     tester.view.physicalSize = (size ?? const Size(360, 780)) * 3;
     tester.view.devicePixelRatio = 3;
@@ -71,6 +73,8 @@ class OfferApp {
         link: link,
         repo: repo,
         secrets: MemorySecretStore(),
+        relays: relays?.forPhone('me'),
+        signNotes: fakeSign,
       ).then((s) => services = s),
     );
     await tester.pump();

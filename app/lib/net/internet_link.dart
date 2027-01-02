@@ -113,6 +113,7 @@ class InternetLink extends NodeLink {
   void Function(bool online)? onOnline;
 
   /// Notes were read up to here the last time; saved by the app.
+  static const readKey = 'internet_read';
   DateTime? readUntil;
   void Function(DateTime at)? onRead;
 
