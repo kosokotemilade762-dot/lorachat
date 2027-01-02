@@ -80,6 +80,8 @@ void main() {
       expect(one.phones.loraVia, two.userId);
       expect(one.phones.reaches(three.userId), isTrue);
       expect(two.link.bridge!.guests, 1);
+      // The groups' first question about places looks like any message.
+      final before = two.link.bridge!.helped.today;
 
       for (var i = 0; i < 50; i++) {
         one.chat.sendText(one.dm(three), 'to three $i');
@@ -99,6 +101,9 @@ void main() {
       }
       expect(two.store.conversation('dm:${one.userId}')?.messages ?? [], isEmpty);
       expect(two.store.conversation('dm:${three.userId}')?.messages ?? [], isEmpty);
+      // Two counts them, and keeps no more than the number.
+      expect(two.link.bridge!.helped.today - before, 100);
+      expect(one.link.bridge!.helped.today, 0);
       // Nothing had to be sent twice.
       final dms = lora.of(FrameType.bridged).where((f) =>
           BridgedPayload.decode(f.payload).type == FrameType.dm);
@@ -156,6 +161,22 @@ void main() {
       two.board.queueFull = false;
       fake.elapse(const Duration(seconds: 40));
       expect(texts(three, testGroup), ['wait for it']);
+    });
+  });
+
+  test('a board that says nothing: not counted as helped', () {
+    fakeAsync((fake) {
+      final (apps: [one, two, _], lora: _) = scene(fake);
+      final helped = two.link.bridge!.helped;
+      final before = helped.today;
+      two.board.noTxDone = true;
+      one.chat.sendText(testGroup, 'lost on the way');
+      fake.elapse(const Duration(seconds: 90));
+      expect(helped.today, before);
+      two.board.noTxDone = false;
+      one.chat.sendText(testGroup, 'this one goes');
+      fake.elapse(const Duration(seconds: 10));
+      expect(helped.today, before + 1);
     });
   });
 

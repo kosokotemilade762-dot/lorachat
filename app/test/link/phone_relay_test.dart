@@ -336,6 +336,28 @@ void main() {
       });
     });
 
+    test('only what reached another phone counts as passed on', () {
+      fakeAsync((fake) {
+        final (phones, [x, y], _) = hub(fake, 2);
+        final on = <int>[];
+        phones.onPassedOn = (f) => on.add(f.msgId);
+        final radio = phones.transport as FakePhone;
+        x.frame();
+        fake.elapse(soon);
+        expect(on, [1]);
+        radio.failWrites = true;
+        x.frame(msgId: 2);
+        fake.elapse(soon);
+        radio.failWrites = false;
+        x
+          ..frame(msgId: 3, ttl: 0)
+          ..frame(msgId: 4);
+        y.frame(msgId: 4); // both have it
+        fake.elapse(soon);
+        expect(on, [1]);
+      });
+    });
+
     test('TTL 0 stays here; pictures go on like the rest', () {
       fakeAsync((fake) {
         final (_, [x, y], _) = hub(fake, 2);

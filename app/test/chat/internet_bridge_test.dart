@@ -93,6 +93,8 @@ void main() {
       expect(room(you).last.otherBoard, isFalse, reason: 'not suspicious');
       expect(room(you), hasLength(2));
       expect(room(ada), hasLength(2));
+      expect(ada.link.bridge!.helped.today, 2);
+      expect(you.link.bridge!.helped.today, 0);
       fake.elapse(const Duration(minutes: 5));
       expect(room(you), hasLength(2));
       expect(room(sam), hasLength(2));

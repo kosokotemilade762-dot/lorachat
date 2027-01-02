@@ -11,6 +11,7 @@ import '../protocol/frame.dart';
 import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
 import 'couriers.dart';
+import 'helped.dart';
 import 'node_link.dart';
 import 'phone_mesh_link.dart';
 
@@ -30,6 +31,7 @@ class MeshBridge {
   }) : _rng = random ?? Random() {
     phones
       ..onPassing = onPhoneFrame
+      ..onPassedOn = helped.count
       ..addListener(_onPhones);
     toGuests = GuestLink(board, phoneIdOf(userId), doors: doors, now: now);
   }
@@ -40,6 +42,9 @@ class MeshBridge {
   final DateTime Function() now;
   final Random _rng;
 
+  /// What this phone did for others today.
+  late final helped = Helped(now: now);
+
   /// Through whose board people without one were heard last.
   late final doors = Doors(now: now);
 
@@ -49,7 +54,11 @@ class MeshBridge {
   late final couriers = Couriers(
     now: now,
     near: () => phones.near,
-    give: phones.passTo,
+    give: (userId, f) async {
+      final ok = await phones.passTo(userId, f);
+      if (ok) helped.count(f);
+      return ok;
+    },
     toBoard: _again,
   );
   Set<int> _near = const {};
@@ -91,6 +100,7 @@ class MeshBridge {
   static const maxRetries = 6;
 
   static const answerWithin = Duration(seconds: 60);
+  static const _noNews = -1;
 
   /// Anybody can make up new people, and everyone linked hears a welcome: not
   /// more often than this. One counts for all who came meanwhile.
@@ -119,7 +129,7 @@ class MeshBridge {
       waitMs != null && !urgent
           ? waitMs
           : least + _rng.nextInt(most - least),
-      f.msgId,
+      f,
       p.encode(),
       urgent: urgent,
     );
@@ -232,7 +242,7 @@ class MeshBridge {
     };
     final least = f.type == FrameType.dmAck ? 0 : minWaitMs;
     unawaited(
-      _later(key, least + _rng.nextInt(most - least), f.msgId, p.encode()),
+      _later(key, least + _rng.nextInt(most - least), f, p.encode()),
     );
   }
 
@@ -245,7 +255,7 @@ class MeshBridge {
     final key = _keyOf(f);
     if (_waiting.containsKey(key)) return Future.value(false); // on its way
     _cross(key);
-    return _later(key, _rng.nextInt(maxWaitMs), f.msgId, p.encode());
+    return _later(key, _rng.nextInt(maxWaitMs), f, p.encode());
   }
 
   /// Sends [payload] after [ms]. It can be called off until the board has
@@ -253,11 +263,11 @@ class MeshBridge {
   Future<bool> _later(
     String key,
     int ms,
-    int msgId,
+    Frame f,
     Uint8List payload, {
     bool urgent = false,
   }) {
-    final w = _waiting[key] = _Waiting(key, msgId, payload, urgent: urgent);
+    final w = _waiting[key] = _Waiting(key, f, payload, urgent: urgent);
     _start(w, ms);
     return w.done.future;
   }
@@ -290,10 +300,16 @@ class MeshBridge {
     if (ok && !w.over) {
       final status = await answer.future.timeout(
         answerWithin,
-        onTimeout: () => TxStatus.sent, // no news: rather once than twice
+        onTimeout: () => _noNews,
       );
-      // Trying again doesn't help one that is invalid.
-      ok = status == TxStatus.sent || status == TxStatus.invalid;
+      // Also if this was called off meanwhile: it is on air.
+      if (status == TxStatus.sent) helped.count(w.frame);
+      // No news: rather once than twice. And trying again doesn't help one
+      // that is invalid.
+      ok =
+          status == TxStatus.sent ||
+          status == TxStatus.invalid ||
+          status == _noNews;
     }
     if (_answers[w.msgId] == answer) _answers.remove(w.msgId);
     if (w.over) return;
@@ -468,6 +484,7 @@ class MeshBridge {
     couriers.dispose();
     phones
       ..onPassing = null
+      ..onPassedOn = null
       ..removeListener(_onPhones);
     toGuests.dispose();
   }
@@ -475,9 +492,10 @@ class MeshBridge {
 
 /// A frame about to go out, until the board has answered.
 class _Waiting {
-  _Waiting(this.key, this.msgId, this.payload, {this.urgent = false});
+  _Waiting(this.key, this.frame, this.payload, {this.urgent = false});
   final String key;
-  final int msgId;
+  final Frame frame;
+  int get msgId => frame.msgId;
   final Uint8List payload;
 
   /// Doesn't wait for its turn.

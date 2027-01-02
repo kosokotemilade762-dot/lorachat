@@ -23,6 +23,7 @@ import '../widgets/air_rate_card.dart';
 import '../widgets/clock_tick.dart';
 import '../widgets/tx_power_card.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/helped_line.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/name_dialog.dart';
 import '../widgets/scan_pulse.dart';
@@ -329,6 +330,7 @@ class _PhoneMode extends StatelessWidget {
           child: const Text('How it works'),
         ),
         const SizedBox(height: AppSizes.gapLarge),
+        HelpedLine(helped: helpedOf(context.read<NodeLink>())),
         _PhoneModeSwitch(link: context.read<NodeLink>()),
       ],
     );
@@ -563,6 +565,7 @@ class _Connected extends StatelessWidget {
             ),
           ),
         ),
+        HelpedLine(helped: helpedOf(link)),
         const SizedBox(height: AppSizes.gap),
         // Fix 1: everything a first-time user doesn't need, folded away.
         AdvancedSection(
