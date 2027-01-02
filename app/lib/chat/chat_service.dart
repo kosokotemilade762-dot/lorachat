@@ -1594,7 +1594,6 @@ abstract class _ChatServiceCore {
     Frame dmFrame, {
     required bool viaPhones,
     required bool bridged,
-    NetNote? net,
   });
   ChatMessage _incoming(Frame f, InnerPlaintext inner, int? rssi, DateTime at);
   ChatMessage _incomingLocation(

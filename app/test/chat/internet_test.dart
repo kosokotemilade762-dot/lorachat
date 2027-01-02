@@ -179,7 +179,7 @@ void main() {
       LoraAir().give(ada, 0x0101);
       fake.elapse(const Duration(seconds: 40));
       final before = net.notes.length;
-      ada.chat.sendSos(active: true, fix: fixAt(here, ada.link.now()));
+      ada.chat.sendSos(active: true, fix: fixAt(here));
       ada.chat.sendSos(active: false);
       ada.chat.setTimer(ada.dm(sam), DisappearTimer.hour);
       fake.elapse(const Duration(seconds: 5));
@@ -193,7 +193,7 @@ void main() {
       // One for the group does go.
       ada.chat.sendSos(
         active: true,
-        fix: fixAt(here, ada.link.now()),
+        fix: fixAt(here),
         groupId: testGroup,
         sosId: 77,
       );
