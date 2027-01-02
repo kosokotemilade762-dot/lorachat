@@ -42,6 +42,9 @@ abstract class PayloadCipher {
   /// The same for a full photo (PROTOCOL.md §5.15).
   Future<Uint8List?> photoKey(String keyId, Uint8List keySalt);
 
+  /// The keys for notes on internet relays (PROTOCOL.md §8.1).
+  Future<({Uint8List box, Uint8List seal})?> netKeys(String keyId);
+
   /// 8-byte IMG_REQ MAC (PROTOCOL.md §3.8.4), or null if there's no key.
   Future<Uint8List?> imageReqMac(String keyId, int imgId, Uint8List bitmap);
 }

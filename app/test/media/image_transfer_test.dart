@@ -45,6 +45,9 @@ class TestCipher implements PayloadCipher {
   @override
   Future<Uint8List?> photoKey(String keyId, Uint8List keySalt) async => null;
   @override
+  Future<({Uint8List box, Uint8List seal})?> netKeys(String keyId) async =>
+      null;
+  @override
   Future<Uint8List?> imageKey(String keyId, Uint8List keySalt) async {
     final k = _key(keyId);
     return k == null ? null : MeshCrypto.imageKey(k, keySalt);
