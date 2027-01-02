@@ -54,6 +54,15 @@ same. If that newest one is more than 5 minutes in the future, their clock was w
 internet, where a note can wait for hours: arrival minus the note's `at` (PROTOCOL.md §8), never below 0. A frame that a board kept arrived
 when the board heard it (now minus its `age_s`), not when the phone got it. From 2 hours on a mood isn't shown.
 
+**Between networks:** phones that bridge pass moods on like group messages and DMs, with the same turns and limits, and below messages.
+
+- Bluetooth and LoRa: type 12 is added to the types allowed in `BRIDGED` (PROTOCOL.md §3.10, §7). Only an updated bridge phone does it.
+- LoRa or Bluetooth to the internet: the note's `at` is when the mood was heard (for one a board kept: now minus its `age_s`), not when
+  the note is made, so the wait still counts.
+- Internet to LoRa: as for messages, nothing whose `at` is over 2 minutes ago (§8.4).
+
+With no updated bridge near, a mood stays on its own network. Step 3 checks M7 with the bridges on.
+
 | Example | Plaintext |
 |---|---|
 | Hyped, now | `A1B2C3D46955B9000001` |
