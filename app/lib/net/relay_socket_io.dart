@@ -8,21 +8,20 @@ const Future<RelaySocket> Function(String url) relayOpener = _open;
 Future<RelaySocket> _open(String url) async {
   if (!url.startsWith('wss://')) throw ArgumentError('not encrypted: $url');
   final late = WebSocket.connect(url);
-  final WebSocket socket;
   try {
-    socket = await late.timeout(const Duration(seconds: 15));
+    return _WebSocketRelay(await late.timeout(const Duration(seconds: 15)));
   } on TimeoutException {
     // It may still come: nobody would close it then.
     unawaited(late.then((s) => s.close(), onError: (_) {}));
     rethrow;
   }
-  // Finds out when a phone network drops a connection without saying so.
-  socket.pingInterval = const Duration(seconds: 45);
-  return _WebSocketRelay(socket);
 }
 
 class _WebSocketRelay implements RelaySocket {
-  _WebSocketRelay(this._socket);
+  _WebSocketRelay(this._socket) {
+    // Finds out when a phone network drops a connection without saying so.
+    _socket.pingInterval = const Duration(seconds: 45);
+  }
   final WebSocket _socket;
 
   @override
