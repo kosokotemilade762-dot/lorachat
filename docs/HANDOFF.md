@@ -24,15 +24,15 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S10: photos in the database (version 12) | `missed-16b-keep-photos` | #55, on #54 | app tests green |
 | S10: photos in direct messages | `missed-16-photos` | #56, on #55 | app tests green |
 | S10: making and showing photos | `missed-17-photo-screens` | #57, on #56 | app tests green |
-| S11: help pages, docs, phone test | not started | goes on top of #57 | next |
+| S11: help pages, docs, phone test | `missed-18-help-and-docs` | #58, on #57 | see its checks |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. Every pull request on top of #40 shows the same red `mesh-core` check.
 
-**S11, what to do:** `docs/PHASE_HISTORY.md` with the phone test steps, help pages, `README`, the public room in `docs/PLAN.md`, STATUS,
-the #mesh steps in `PHASE_BLUETOOTH.md`, and "They can read the last 6 hours" where you invite somebody. Then `review-change`,
-`pre-ship-security-audit` and CodeRabbit over the whole stack. Only real phones can test E1 (the bubble shows how long a photo took).
+**All slices are built. Next:** `review-change` and `pre-ship-security-audit` over the whole stack (`places-6-find`..`missed-18-help-and-docs`),
+fix what they find, then CodeRabbit on every pull request. After that it waits for the owner: `docs/PHASE_HISTORY.md`, after tests 1 to 6 of
+`docs/PHASE_BLUETOOTH.md`. Merge nothing.
 The simulator averages over layouts with `--compare --layouts N`. Next free decision number: 134.
 Tests: `history_sync_test.dart` has three phones, each with a board; `history_exchange_test.dart` plays the other phone by hand.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.

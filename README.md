@@ -62,9 +62,17 @@ only needed when two boards can't hear each other directly.
 Phone A needs phone B's public key first. It arrives in B's announce, a small public packet with a
 name and a key.
 
-**Rooms** work the same way, with one key made from the room name and password. Everyone has the
-key of the open room `#mesh`, so treat it as public. Only phones one hop away send a receipt for a
-room message.
+**Rooms** work the same way, with one key made from the room name and password. Only phones one hop
+away send a receipt for a room message. There is no public chat: the only thing that goes to everyone
+is an **SOS**. It travels under a key every LoRaChat phone has (`#mesh` in the code).
+
+### When somebody was away
+
+- **Groups:** when two members come within Bluetooth range, each phone gives the other what it missed
+  in the last 6 hours. With nobody close, "Get the last 5" asks over LoRa, only on a tap.
+- **Direct messages:** boards that heard one nobody confirmed keep it, still locked, for up to 30
+  minutes, and send it when they hear that person's board (firmware 0.8.0).
+- **Photos** go in full from phone to phone, in direct messages only. Over LoRa there is a tiny preview.
 
 ### Inside the phone app (Flutter)
 
@@ -155,7 +163,7 @@ Full steps are in [docs/BUILD.md](docs/BUILD.md) under "iOS sideload testing".
 
 1. Open the app. You get a random nickname; change it if you like.
 2. Tap **Find my board**, allow Bluetooth, then tap your board.
-3. You're in **#mesh**, the open group chat for everyone nearby.
+3. Pick someone nearby to write to, make a group, or scan a friend's invite.
 
 Private rooms are shared by QR code: in a room, tap the QR button and let a friend scan it.
 

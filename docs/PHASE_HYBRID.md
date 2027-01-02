@@ -19,8 +19,8 @@ With two phones and two boards you can still do tests 1 to 4 if somebody lends y
 |---|---|---|
 | 1 | B and C connect to their boards. A: Board → **Bluetooth mode**. Put A next to B. Wait 2 minutes | A's bar says "1 phone nearby · LoRa through" and B's name. A sees C in People, and C sees A. |
 | 2 | Send 50 DMs from A to C, and 50 back, about one every 15 s | At least 48 of 50 each way show delivered within 30 s, and none shows twice. B sees none of them. (Short of time: 10 each way, all delivered.) |
-| 3 | Send a #mesh message from A, and one from C | Both are on all three phones, once each. |
-| 4 | B: Settings → turn off **Help nearby phones reach LoRa**. Send a #mesh message from A | It is on B, not on C. A's bar can keep saying "LoRa through" for up to 15 minutes. Turn the switch on again. |
+| 3 | Send a message in one group from A, and one from C | Both are on all three phones, once each. |
+| 4 | B: Settings → turn off **Help nearby phones reach LoRa**. Send a group message from A | It is on B, not on C. A's bar can keep saying "LoRa through" for up to 15 minutes. Turn the switch on again. |
 
 ## Location
 

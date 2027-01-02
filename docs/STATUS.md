@@ -47,6 +47,11 @@ the app; no new firmware.
 `places-6-find`, not merged. Next is the owner's review and phone test, `docs/PHASE_PLACES.md`. Design:
 `docs/design/places.md`, DECISIONS #122. Everyone in a group must update the app; no new firmware.
 
+**Missed messages, no public chat, photos over Bluetooth:** built 2026-12-30 on top of Places, in stacked pull requests from
+#39 on (list in `docs/HANDOFF.md`), not merged. Next are the owner's review and phone test, `docs/PHASE_HISTORY.md`,
+after tests 1 to 6 of `docs/PHASE_BLUETOOTH.md`. Design: `docs/design/missed-messages.md`, DECISIONS #123 to #133. Everyone
+must update the app; the relay cache needs firmware 0.8.0. Open: the "Votes and pins" simulator check is red (see #40).
+
 ## History
 
 **Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware

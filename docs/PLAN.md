@@ -11,7 +11,8 @@ An off-grid text messenger inspired by BitChat. Phones talk over BLE to a person
 nodes relay packets to each other in a flood mesh. No internet, no servers, no accounts.
 
 **v1 must do**
-- Public room `#mesh` that everyone in range sees.
+- ~~Public room `#mesh` that everyone in range sees.~~ Removed 2026-12-30 at the owner's request (DECISIONS
+  #123, #125): the only public feature is the SOS, which still travels under the `#mesh` key.
 - Password-protected rooms.
 - End-to-end encrypted direct messages (DMs) with delivery acknowledgement.
 - Nicknames, contact list, and key-fingerprint verification by QR code.
@@ -26,7 +27,7 @@ nodes relay packets to each other in a flood mesh. No internet, no servers, no a
 **Not in v1** (could be added later)
 - iOS build (planned, after Android is solid).
 - Messages longer than one packet (no fragmentation; text is capped, see §4.4).
-- Images, voice, files.
+- Voice, files. (Pictures came later, in DMs: thumbnails over LoRa, #67, and full photos over Bluetooth, #133.)
 - Forward secrecy (see §7.5).
 - Internet bridging.
 
@@ -194,8 +195,7 @@ storage. The fingerprint is the SHA-256 of the public key, shown as hex groups a
   tuned so this takes about 1 s on a mid-range phone, and run once per join.
 - `room_tag` = the first 2 bytes of SHA-256(key). Receivers use it to pick which room key to
   try; a tag collision just means a failed decrypt, which is ignored.
-- `#mesh` uses the empty password. It is effectively public and only obfuscated, and the UI
-  says so.
+- `#mesh` uses the empty password, so everyone can read it. Since DECISIONS #125 only the public SOS uses it.
 - Encryption is ChaCha20-Poly1305 with a random nonce, the same as DMs.
 
 ### 7.4 Contacts and trust
@@ -212,7 +212,7 @@ nickname or node announces a different key, the app warns the user.
   hidden.
 - **Nicknames are not unique.** Only fingerprints identify people.
 - **SOS can be faked.** It travels in #mesh, whose key everyone has, so anyone can send an SOS
-  under any nickname. Locations shared in #mesh are public in the same way.
+  under any nickname. (Since #110 an SOS is signed, and one that can't be confirmed says so.)
 
 ## 8. App (Flutter, Android first)
 
@@ -310,7 +310,7 @@ A checklist goes in `docs/PHASE0.md`. This phase does not block Phase 1.
 
 **Phase 5 — Identity + rooms.**
 - Key generation and secure storage, nickname, ANNOUNCE, peer list.
-- `#mesh` and password rooms, chat UI, SQLite history, the 140-byte limit.
+- `#mesh` (as a chat until DECISIONS #123) and password rooms, chat UI, SQLite history, the 140-byte limit.
 
 **Phase 6 — Direct messages.**
 - DM encrypt/decrypt, ack and retry, delivery status, contacts.
@@ -327,7 +327,7 @@ A checklist goes in `docs/PHASE0.md`. This phase does not block Phase 1.
 - Map tab: street map with "save this area" for offline use, or a radar view; tap a person
   to open Find (compass arrow + distance).
 - SOS: hold 3 s; sent in #mesh with TTL 7, repeated every 60 s until "I'm safe". It always
-  alerts: red banner on every tab, strong haptic, notification even with #mesh muted.
+  alerts: red banner on every tab, strong haptic, notification even in muted chats.
 - Demo mode: demo people stand around your real GPS position; Ada shares live and walks
   towards you; a demo control makes Mia send an SOS.
 
