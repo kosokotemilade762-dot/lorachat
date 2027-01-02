@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../location/location_service.dart';
@@ -298,18 +297,16 @@ class _SosScreenState extends State<SosScreen> {
                   const SizedBox(height: AppSizes.gapLarge),
                   ..._noteField(loc),
                   if (group != null) _seenBy(store, s.bubbleId),
-                  const SizedBox(height: AppSizes.gap),
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      slideRoute<void>(
-                        ThreadScreen(
-                          conversationId: group ?? ChatService.meshRoomId,
-                        ),
+                  if (group != null) ...[
+                    const SizedBox(height: AppSizes.gap),
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        slideRoute<void>(ThreadScreen(conversationId: group)),
                       ),
+                      icon: Icon(AppIcons.chats(), size: AppSizes.icon),
+                      label: Text('See replies in ${room ?? 'the group'}'),
                     ),
-                    icon: Icon(AppIcons.chats(), size: AppSizes.icon),
-                    label: Text('See replies in ${room ?? '#mesh'}'),
-                  ),
+                  ],
                 ],
               ),
             ),

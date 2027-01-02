@@ -17,10 +17,17 @@ import '../format.dart';
 /// It sits above every screen and buzzes until you tap "I see it" (or the
 /// sender cancels). Shown by AppShell in the root overlay (DECISIONS #88).
 class SosAlert extends StatefulWidget {
-  const SosAlert({super.key, required this.onFind});
+  const SosAlert({
+    super.key,
+    required this.onFind,
+    required this.onMessage,
+  });
 
   /// Opens the Find screen for this person (after acknowledging).
   final void Function(int userId) onFind;
+
+  /// Opens the private chat with this person (after acknowledging).
+  final void Function(int userId) onMessage;
 
   @override
   State<SosAlert> createState() => _SosAlertState();
@@ -83,6 +90,19 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
       store.acknowledgeSos(p.message.msgId);
     }
 
+    final peer = store.peer(p.userId);
+    final cantMessage = peer == null
+        ? "You can't message ${p.name} yet: their key hasn't been heard"
+        : peer.blocked
+        ? 'You blocked ${p.name}. Unblock them to send a message'
+        : null;
+    final second = OutlinedButton.styleFrom(
+      foregroundColor: AppColors.onSos,
+      disabledForegroundColor: AppColors.onSos.withValues(alpha: 0.5),
+      side: const BorderSide(color: AppColors.onSos, width: 2),
+      minimumSize: const Size.fromHeight(AppSizes.minTapTarget * 1.2),
+      textStyle: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+    );
     final type = l.sosType;
     final room = l.sosId == null
         ? null
@@ -221,24 +241,43 @@ class _SosAlertState extends State<SosAlert> with WidgetsBindingObserver {
                   onPressed: acknowledge,
                 ),
                 const SizedBox(height: AppSizes.gapLarge),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.onSos,
-                    side: const BorderSide(color: AppColors.onSos, width: 2),
-                    minimumSize: const Size.fromHeight(
-                      AppSizes.minTapTarget * 1.2,
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: second,
+                        icon: Icon(AppIcons.compass, size: AppSizes.icon),
+                        label: const Text('Find them'),
+                        onPressed: () {
+                          acknowledge();
+                          widget.onFind(p.userId);
+                        },
+                      ),
                     ),
-                    textStyle: text.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                    const SizedBox(width: AppSizes.gap),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: second,
+                        icon: Icon(AppIcons.newMessage, size: AppSizes.icon),
+                        label: const Text('Message'),
+                        onPressed: cantMessage != null
+                            ? null
+                            : () {
+                                acknowledge();
+                                widget.onMessage(p.userId);
+                              },
+                      ),
                     ),
-                  ),
-                  icon: Icon(AppIcons.compass, size: AppSizes.icon),
-                  label: const Text('Find them'),
-                  onPressed: () {
-                    acknowledge();
-                    widget.onFind(p.userId);
-                  },
+                  ],
                 ),
+                if (cantMessage != null) ...[
+                  const SizedBox(height: AppSizes.gap),
+                  Text(
+                    cantMessage,
+                    textAlign: TextAlign.center,
+                    style: text.bodyMedium?.copyWith(color: AppColors.onSos),
+                  ),
+                ],
               ],
             ),
           ),

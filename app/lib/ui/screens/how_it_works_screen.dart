@@ -25,7 +25,7 @@ class HowItWorksScreen extends StatelessWidget {
       'Getting started',
       [
         'Keep the random name or type your own, tap Find my board, then tap '
-            'your board. You land in #mesh, the open chat for everyone nearby.',
+            'your board. Then pick someone nearby to write to, or make a group.',
         'The bar at the top always shows whether your board is connected.',
       ],
     ),
@@ -59,7 +59,7 @@ class HowItWorksScreen extends StatelessWidget {
             'sent over the air. A check mark means delivered (direct '
             'messages). A retry icon means it didn\'t get through: tap to '
             'send again.',
-        'In rooms and #mesh, "heard by N" tells you how many people nearby '
+        'In rooms, "heard by N" tells you how many people nearby '
             'confirmed it.',
         'Every message shows when it was sent and when you got it. If it '
             'arrived more than 2 minutes late, it says "delayed · sent 9:41 PM" '
@@ -102,7 +102,7 @@ class HowItWorksScreen extends StatelessWidget {
         'Press and hold Send to add an effect, like slam, confetti or hidden '
             'until tapped.',
         'Press and hold a message and tap Pin: everyone in the chat sees it at '
-            'the top. In #mesh a pin is only for you.',
+            'the top.',
         'In a group chat, the bar chart button sends a poll. It counts the '
             'votes your phone has heard, so two phones can differ a little '
             'until the poll is closed.',
@@ -123,7 +123,7 @@ class HowItWorksScreen extends StatelessWidget {
             '10 minutes).',
         'Each person can send one urgent alert every 10 minutes; more arrive '
             'as normal messages. Urgent works in direct messages and private '
-            'rooms, not in #mesh.',
+            'rooms.',
       ],
     ),
     (
@@ -218,7 +218,7 @@ class HowItWorksScreen extends StatelessWidget {
       [
         'Messages are encrypted on your phone. Boards only pass on scrambled '
             'data and never see what you write.',
-        'Direct messages are always from who they say. In #mesh and in groups '
+        'Direct messages are always from who they say. In groups '
             'someone else in there could use a friend\'s name. If something '
             'seems off, ask them in a direct message.',
         'There are no servers, accounts or tracking. Your chats stay on your '

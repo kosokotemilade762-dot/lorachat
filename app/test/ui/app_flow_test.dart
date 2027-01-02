@@ -20,7 +20,7 @@ Future<void> settle(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'fix 1: random nickname, Find my board, tap the board, #mesh opens, send (3 taps)',
+    'first run: random nickname, Find my board, tap the board, pick someone, send',
     (tester) async {
       // Argon2 needs real async: warm its memo (and build the demo world) in real
       // time, then create the services on the test's fake clock so their events and
@@ -62,15 +62,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Looking for nearby boards...'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
-      // Tap 2: the board. It connects and #mesh opens by itself.
+      // Tap 2: the board. It connects and asks who to write to.
       await tester.tap(find.text('LoRaChat-1A2B'));
       await tester.pump(const Duration(seconds: 2));
       expect(find.text('Board 1A2B'), findsOneWidget); // status bar
       await settle(tester);
-      expect(find.text('Public · anyone nearby can read'), findsOneWidget);
+      expect(find.text('Join or create a room'), findsOneWidget);
+      expect(find.text('Scan an invite'), findsOneWidget);
+      expect(find.textContaining('#mesh'), findsNothing);
       await tester.pump(const Duration(seconds: 2)); // announces arrive
 
-      // Tap 3: send (really encrypted with the #mesh key now).
+      // Tap 3: someone nearby.
+      await tester.ensureVisible(find.text('Ada').last);
+      await tester.pump();
+      await tester.tap(find.text('Ada').last);
+      await settle(tester);
       await tester.enterText(find.byType(TextField), 'testing from the pit');
       await tester.pump(); // send button enables on the next frame
       await tester.tap(find.bySemanticsLabel('Send'));
@@ -81,6 +87,8 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 1));
       expect(find.bySemanticsLabel(RegExp('On air|Delivered')), findsWidgets);
+      // A direct message is a success once their receipt is back.
+      await tester.pump(const Duration(seconds: 2));
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text("You're on the air"), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));

@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
@@ -196,7 +195,7 @@ void main() {
     final nav = Navigator.of(tester.element(find.byType(Scaffold).first));
     nav.push(
       slideRoute<void>(
-        const ThreadScreen(conversationId: ChatService.meshRoomId),
+        const ThreadScreen(conversationId: 'room:#crew'),
       ),
     );
     await settle(tester);
@@ -206,7 +205,7 @@ void main() {
     await tester.tap(find.text('Share live for 1 hour'));
     await settle(tester);
     await tester.pump(const Duration(seconds: 2));
-    await shot(tester, '36_thread_mesh_sos_live');
+    await shot(tester, '36_thread_live');
     nav.pop();
     await settle(tester);
     nav.push(

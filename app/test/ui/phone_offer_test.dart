@@ -3,7 +3,6 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
@@ -94,6 +93,11 @@ class OfferApp {
     await wait(tester, 32);
   }
 
+  /// A group to have open.
+  static const crew = 'room:#crew';
+  void joinCrew() =>
+      services.store.ensureRoom(crew, '#crew', 7, joined: true);
+
   static Future<void> wait(WidgetTester tester, int seconds) async {
     for (var i = 0; i < seconds; i++) {
       await tester.pump(const Duration(seconds: 1));
@@ -135,12 +139,13 @@ void main() {
     await settle(tester);
     expect(find.text(_asks), findsNothing);
     // Later, from an open chat.
+    app.joinCrew();
     final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
     unawaited(
       nav.push(
         MaterialPageRoute<void>(
           builder: (_) =>
-              const ThreadScreen(conversationId: ChatService.meshRoomId),
+              const ThreadScreen(conversationId: OfferApp.crew),
         ),
       ),
     );
@@ -178,18 +183,18 @@ void main() {
     await app.start(tester, size: const Size(360, 640));
     tester.view.viewInsets = const FakeViewPadding(bottom: 260 * 3);
     await tester.pumpWidget(buildApp(app.services));
+    app.joinCrew();
     await tester.pump();
     final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
     unawaited(
       nav.push(
         MaterialPageRoute<void>(
           builder: (_) =>
-              const ThreadScreen(conversationId: ChatService.meshRoomId),
+              const ThreadScreen(conversationId: OfferApp.crew),
         ),
       ),
     );
     await app.connect(tester);
-    await app.services.service.sendText(ChatService.meshRoomId, 'hello');
     await OfferApp.wait(tester, 1);
     await app.drop(tester);
     expect(find.text(_asks), findsOneWidget);

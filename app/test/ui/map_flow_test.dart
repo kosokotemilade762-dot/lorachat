@@ -161,21 +161,24 @@ void main() {
     expect(services.location.sos, isNull);
     expect(find.text('Your SOS is on'), findsNothing);
 
-    // Share a pin from #mesh's composer.
-    await tester.tap(find.text('Chats'));
+    // Mia needs help again: message her from the alarm, and share a pin.
+    await link.simulateSos();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Message'));
     await settle(tester);
-    await tester.tap(find.text('#mesh').first);
-    await settle(tester);
+    expect(find.text('I see it'), findsNothing);
+    expect(find.text('Direct · end-to-end encrypted'), findsOneWidget);
     await tester.tap(find.byTooltip('Share location'));
     await settle(tester);
     expect(
-      find.text('#mesh is public: everyone nearby will see it.'),
+      find.text('Only people in Mia can see it.'),
       findsOneWidget,
     );
     await tester.tap(find.text('Send my current location'));
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('You shared your location'), findsOneWidget);
 
+    await link.simulateSosSafe();
     await services.link.disconnect();
     await tester.pump(const Duration(seconds: 20)); // SOS cancel repeat
     await tester.pumpWidget(const SizedBox());

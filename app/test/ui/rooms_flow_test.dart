@@ -1,16 +1,21 @@
 // Making, sharing and scanning into a room, through the real screens.
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/chat/room_invite.dart';
 import 'package:lorachat/crypto/user_id.dart';
 import 'package:lorachat/crypto/verify_code.dart';
 import 'package:lorachat/main.dart';
+import 'package:lorachat/ui/screens/thread_screen.dart';
+import 'package:lorachat/ui/widgets/composer.dart';
 import 'package:lorachat/ui/widgets/qr_camera_view.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../chat/inbox_tools_test.dart' show text;
 import 'app_flow_test.dart' show settle;
 import 'inbox_flow_test.dart' show startApp, stopApp;
 
@@ -56,12 +61,15 @@ Future<void> scan(WidgetTester tester, String code) async {
 }
 
 void main() {
-  testWidgets('new message: opens #mesh or a person nearby', (tester) async {
+  testWidgets('new message: a person nearby, and no public chat', (
+    tester,
+  ) async {
     usePhone(tester);
     final s = await startApp(tester);
     await tester.tap(find.byTooltip('New message'));
     await settle(tester);
-    expect(find.text('Everyone nearby'), findsOneWidget);
+    expect(find.text('Everyone nearby'), findsNothing);
+    expect(find.textContaining('#mesh'), findsNothing);
     await tester.tap(find.text('Ada').last);
     await settle(tester);
     expect(s.store.openConversationId, 'dm:2');
@@ -70,9 +78,34 @@ void main() {
 
     await tester.tap(find.byTooltip('New message'));
     await settle(tester);
-    await tester.tap(find.text('#mesh').last);
+    await tester.tap(find.text('Scan an invite'));
     await settle(tester);
-    expect(s.store.openConversationId, 'room:#mesh');
+    expect(find.text('Scan code'), findsOneWidget);
+    await stopApp(tester, s);
+  });
+
+  testWidgets('where an SOS to everyone is kept, nobody can write or react', (
+    tester,
+  ) async {
+    usePhone(tester);
+    final s = await startApp(tester);
+    s.store.addMessage(ChatService.meshRoomId, text(950, 'from an old app'));
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              const ThreadScreen(conversationId: ChatService.meshRoomId),
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('from an old app'), findsOneWidget);
+    expect(find.byType(Composer), findsNothing);
+    await tester.longPress(find.text('from an old app'));
+    await settle(tester);
+    expect(find.text('Delete'), findsOneWidget);
+    expect(find.text('Reply'), findsNothing);
     await stopApp(tester, s);
   });
 

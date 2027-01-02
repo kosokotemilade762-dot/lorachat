@@ -71,16 +71,16 @@ class TutorialScreen extends StatefulWidget {
         'Switch your board on and keep it close, with its antenna attached.',
         'Keep the random name or type your own, then tap Find my board. '
             'Allow Bluetooth when asked.',
-        'Tap your board in the list. You land in #mesh, the open chat for '
-            'everyone nearby. Type a message and send.',
+        'Tap your board in the list. Then pick someone nearby to write to, or '
+            'make a group.',
       ],
     ),
     TutorialPage(
       icon: AppIcons.room,
       title: 'Chats, people and rooms',
       lines: [
-        '#mesh is public: anyone nearby can read it. Don\'t share anything '
-            'private there.',
+        'There is no public chat: you write to a person or to a group. Only an '
+            'SOS goes to everyone nearby.',
         'People shows who your board has heard. Tap someone to send a private '
             'direct message that only they can read.',
         'For a private group, create a room with a password. To invite '
