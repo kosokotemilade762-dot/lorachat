@@ -80,6 +80,8 @@ void main() {
       expect(one.phones.loraVia, two.userId);
       expect(one.phones.reaches(three.userId), isTrue);
       expect(two.link.bridge!.guests, 1);
+      // The groups' first question about places looks like any message.
+      final before = two.link.bridge!.helped.today;
 
       for (var i = 0; i < 50; i++) {
         one.chat.sendText(one.dm(three), 'to three $i');
@@ -100,7 +102,7 @@ void main() {
       expect(two.store.conversation('dm:${one.userId}')?.messages ?? [], isEmpty);
       expect(two.store.conversation('dm:${three.userId}')?.messages ?? [], isEmpty);
       // Two counts them, and keeps no more than the number.
-      expect(two.link.bridge!.helped.today, 100);
+      expect(two.link.bridge!.helped.today - before, 100);
       expect(one.link.bridge!.helped.today, 0);
       // Nothing had to be sent twice.
       final dms = lora.of(FrameType.bridged).where((f) =>
