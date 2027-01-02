@@ -295,17 +295,21 @@ void main() {
 
   test('a group on "Radio only" still reaches who is online elsewhere', () {
     fakeAsync((fake) {
-      final (:you, :sam, helpers: [_, mia], :lora, net: _) = scene(
+      final (:you, sam: _, helpers: [ada, mia], :lora, :net) = scene(
         fake,
         helpers: 2,
       );
-      sam.chat.sendText(testGroup, 'hi');
-      fake.elapse(const Duration(seconds: 40));
-      // Out of Mia's reach by radio, and this group is off the internet there.
-      lora.lost = (f, to) => f.src == 0x0404 || to == 0x0404;
+      you.chat.sendText(testGroup, 'hi');
+      net.setOnline('You', true);
+      fake.elapse(const Duration(minutes: 1));
       you.store.setRadioOnly(testGroup, true);
+      fake.elapse(const Duration(minutes: 1));
+      you.chat.sendText(you.dm(ada), 'just us');
+      fake.elapse(const Duration(minutes: 5, seconds: 45));
+      expect(ada.chat.isOnline(you.userId), isTrue, reason: 'from the DM');
+      lora.lost = (f, to) => f.src == 0x0404 || to == 0x0404;
       mia.chat.sendText(testGroup, 'at the station');
-      fake.elapse(const Duration(seconds: 40));
+      fake.elapse(const Duration(seconds: 30));
       expect(room(you).last.text, 'at the station');
     });
   });
