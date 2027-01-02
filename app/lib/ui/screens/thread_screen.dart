@@ -8,6 +8,7 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../link/node_link.dart';
+import '../../net/internet_link.dart';
 import '../../protocol/payloads.dart' show DisappearTimer;
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
