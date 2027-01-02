@@ -256,12 +256,14 @@ abstract final class MeshCrypto {
 
   // ---- Missed messages and full photos (§5.15) ----
 
-  /// What [sender] calls a group on its link with [receiver].
+  /// What [sender] calls a group on this link with [receiver]. Both nonces
+  /// are of this link, so a recorded code is worth nothing on another.
   static Future<int> groupCode(
     List<int> roomKey, {
     required int sender,
     required int receiver,
-    required List<int> nonce,
+    required List<int> senderNonce,
+    required List<int> receiverNonce,
   }) async {
     final ids = ByteData(8)
       ..setUint32(0, sender)
@@ -269,7 +271,8 @@ abstract final class MeshCrypto {
     final mac = await _hmac.calculateMac([
       ...utf8.encode('hist'),
       ...ids.buffer.asUint8List(),
-      ...nonce,
+      ...senderNonce,
+      ...receiverNonce,
     ], secretKey: SecretKey(roomKey));
     return ByteData.sublistView(Uint8List.fromList(mac.bytes)).getUint32(0);
   }

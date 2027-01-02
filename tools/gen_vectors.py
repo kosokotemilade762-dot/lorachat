@@ -1121,9 +1121,9 @@ def signature_vectors(x_priv: bytes, x_pub: bytes, uid: int, crew: bytes):
     }
 
 
-def group_code(room_key_: bytes, sender: int, receiver: int, nonce: bytes) -> bytes:
+def group_code(room_key_: bytes, sender: int, receiver: int, nonces: bytes) -> bytes:
     import hmac
-    return hmac.new(room_key_, b"hist" + sender.to_bytes(4, "big") + receiver.to_bytes(4, "big") + nonce,
+    return hmac.new(room_key_, b"hist" + sender.to_bytes(4, "big") + receiver.to_bytes(4, "big") + nonces,
                     hashlib.sha256).digest()[:4]
 
 
@@ -1183,6 +1183,7 @@ def crypto_vectors():
     dm_frame, dm_ct = sealed_frame(TYPES["DM"], 3, 0x2E11, 0x5A0C, 0x11223344, k_ab, dm_nonce,
                                    dm_inner, uid_b.to_bytes(4, "big"))
 
+    n_a, n_b = det_bytes("hist-nonce-a", 8), det_bytes("hist-nonce-b", 8)
     return {
         "argon2id": ARGON2,
         "room_name_regex": ROOM_NAME_RE,
@@ -1207,9 +1208,9 @@ def crypto_vectors():
         "image": image_vectors(k_ab, uid_a, uid_b),
         "signatures": signature_vectors(alice_priv, alice_pub, uid_a, crew),
         "loc_list": loc_list_vectors(crew),
-        "history": {"nonce_hex": det_bytes("hist-nonce", 8).hex(),
-                    "alice_to_bob_hex": group_code(crew, uid_a, uid_b, det_bytes("hist-nonce", 8)).hex(),
-                    "bob_to_alice_hex": group_code(crew, uid_b, uid_a, det_bytes("hist-nonce", 8)).hex()},
+        "history": {"alice_nonce_hex": n_a.hex(), "bob_nonce_hex": n_b.hex(),
+                    "alice_to_bob_hex": group_code(crew, uid_a, uid_b, n_a + n_b).hex(),
+                    "bob_to_alice_hex": group_code(crew, uid_b, uid_a, n_b + n_a).hex()},
         "photo": photo_vectors(k_ab),
     }
 

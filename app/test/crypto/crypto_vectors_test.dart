@@ -249,15 +249,17 @@ void main() {
     final key = await MeshCrypto.roomKey('#crew', 'backstage');
     final alice = ids['alice']!.at<int>('user_id');
     final bob = ids['bob']!.at<int>('user_id');
-    for (final (from, to, want) in [
-      (alice, bob, 'alice_to_bob_hex'),
-      (bob, alice, 'bob_to_alice_hex'),
+    final a = unhex(h.at('alice_nonce_hex')), b = unhex(h.at('bob_nonce_hex'));
+    for (final (from, to, mine, theirs, want) in [
+      (alice, bob, a, b, 'alice_to_bob_hex'),
+      (bob, alice, b, a, 'bob_to_alice_hex'),
     ]) {
       final code = await MeshCrypto.groupCode(
         key,
         sender: from,
         receiver: to,
-        nonce: unhex(h.at('nonce_hex')),
+        senderNonce: mine,
+        receiverNonce: theirs,
       );
       expect(code.toRadixString(16).padLeft(8, '0'), h[want]);
     }
