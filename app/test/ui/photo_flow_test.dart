@@ -67,6 +67,12 @@ void main() {
     expect(find.textContaining('Loading photo · 49%'), findsOneWidget);
     await show(tester, m);
     expect(find.text('Waiting for Ada to be close · 49%'), findsOneWidget);
+    m.image!.photo!.paused = true;
+    var taps = 0;
+    await show(tester, m, near: true, get: () => taps++);
+    expect(find.text('Loading stopped'), findsOneWidget);
+    await tester.tap(find.text('Load it again'));
+    expect(taps, 1);
   });
 
   testWidgets('E7: from a stranger it needs a tap', (tester) async {

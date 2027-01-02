@@ -27,6 +27,7 @@ class PhotoActions {
 
 /// Where a photo from [name] is, or null if there is nothing to say.
 String? photoLine(SharedPhoto p, String name, {required bool near}) {
+  if (near && p.paused) return 'Loading stopped';
   final part = p.received == 0 ? '' : ' · ${p.received * 100 ~/ p.pieces}%';
   return switch (p.state) {
     PhotoState.complete || PhotoState.offered => null,

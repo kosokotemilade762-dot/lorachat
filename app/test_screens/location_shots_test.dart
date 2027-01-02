@@ -143,7 +143,13 @@ void main() {
 
     // Places (DECISIONS #122).
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    services.store.ensureRoom('room:#crew', '#crew', 7, joined: true);
+    // With its key, or nothing could be sent there.
+    await tester.runAsync(
+      () => services.service.joinRoom(
+        DemoWorld.crewRoom,
+        DemoWorld.crewPassword,
+      ),
+    );
     for (final (i, (type, name, north, east)) in [
       (PlaceType.bathroom, '', 14000, 4000),
       (PlaceType.water, '', -9000, 14000),

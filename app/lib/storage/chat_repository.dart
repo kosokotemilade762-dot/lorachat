@@ -191,6 +191,7 @@ class MemoryChatRepository implements ChatRepository {
     final all = _photoData[(conversationId, sender, msgId)];
     if (!blocks || all == null) return all?[-1];
     final keys = all.keys.where((b) => b >= 0).toList()..sort();
+    if (keys.isEmpty) return null;
     return Uint8List.fromList([for (final k in keys) ...all[k]!]);
   }
   @override

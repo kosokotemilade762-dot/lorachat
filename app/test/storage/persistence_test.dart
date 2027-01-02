@@ -159,6 +159,7 @@ Future<void> roundTrip(ChatRepository repo) async {
   await repo.savePhoto(photo(PhotoState.complete), data: Uint8List(9));
   expect((await repo.load()).photos.single.blocks, isEmpty);
   expect(await repo.loadPhoto(dmId, 1, 3), hasLength(9));
+  expect(await repo.loadPhoto(dmId, 1, 3, blocks: true), isNull);
   await repo.deleteMessage(dmId, msg(3));
   expect((await repo.load()).photos, isEmpty);
   expect(await repo.loadPhoto(dmId, 1, 3), isNull);

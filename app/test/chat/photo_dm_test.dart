@@ -285,6 +285,43 @@ void main() {
     });
   });
 
+  test('told too early, and then the app closed: she tells him again', () {
+    fakeAsync((fake) {
+      final air = FakeAir()..tooFar.add({'Ada', 'Kofi'});
+      final ada = App(fake, air, 'Ada', ids[0], world);
+      final kofi = App(fake, air, 'Kofi', ids[1], world);
+      final lora = LoraAir()
+        ..give(ada, 0x0A0A)
+        ..give(kofi, 0x0B0B);
+      fake.elapse(const Duration(minutes: 1));
+      friends(fake, ada, kofi);
+      final photo = picture(5000);
+      sendFull(fake, ada, kofi, photo);
+      // As after a restart that lost it.
+      kofi.withApp(ada).last.image!.photo = null;
+      air.meet('Ada', 'Kofi');
+      fake.elapse(const Duration(minutes: 1));
+      expect(saved(fake, kofi, ada), photo);
+      expect(photoOf(ada, kofi)!.told, isTrue);
+      expect(lora.sent, isNotEmpty);
+    });
+  });
+
+  test('blocked while it loads: no more pieces', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = phones(fake);
+      friends(fake, ada, kofi);
+      sendFull(fake, ada, kofi, picture(100 * 1024));
+      fake.elapse(const Duration(seconds: 3));
+      ada.store.setBlocked(kofi.userId, true);
+      fake.elapse(const Duration(seconds: 1));
+      final had = photoOf(kofi, ada)!.received;
+      fake.elapse(const Duration(minutes: 2));
+      expect(photoOf(kofi, ada)!.received, had);
+      expect(photoOf(kofi, ada)!.paused, isTrue);
+    });
+  });
+
   test('E4: two phones away: the preview, and the photo once linked', () {
     fakeAsync((fake) {
       final [ada, kofi, mia] = phones(fake, apart: {'Ada', 'Mia'});
@@ -449,6 +486,39 @@ void main() {
       kofi.store.loadPhoto('dm:${ada.userId}', m).then((b) => left = b);
       fake.flushMicrotasks();
       expect(left, isNull);
+    });
+  });
+
+  test('after a restart a picture loads on the network it was offered on', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = phones(fake);
+      send(fake, ada, ada.dm(kofi));
+      final m = kofi.withApp(ada).single;
+      expect(m.image!.near, isTrue);
+      expect(ChatMessage.decodeExtra(m.encodeExtra()).imageNear, isTrue);
+
+      // One that came over LoRa, with only Bluetooth now.
+      final old = ChatMessage(
+        msgId: 5,
+        text: SharedImage.previewText,
+        outgoing: false,
+        at: m.at,
+        senderUserId: ada.userId,
+        senderName: 'Ada',
+        status: DeliveryStatus.delivered,
+        image: SharedImage(
+          offer: m.image!.offer,
+          width: 64,
+          height: 48,
+          size: m.image!.size,
+          chunks: m.image!.chunks,
+        ),
+      );
+      kofi.store.addMessage('dm:${ada.userId}', old);
+      String? why;
+      kofi.chat.loadImage('dm:${ada.userId}', 5).then((e) => why = e);
+      fake.flushMicrotasks();
+      expect(why, 'Connect a board to load');
     });
   });
 

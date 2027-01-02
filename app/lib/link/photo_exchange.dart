@@ -25,13 +25,17 @@ class PhotoExchange {
     required this.onBlock,
     required this.onDone,
     required this.serve,
+    required this.offers,
+    required this.onPaused,
     required this.onTaken,
   });
 
   final DateTime Function() now;
 
   /// To a linked phone, once nothing more urgent is waiting.
-  final Future<bool> Function(int user, PhoneMessage m) send;
+  /// [skip] says at the last moment that it needn't go.
+  final Future<bool> Function(int user, PhoneMessage m, {bool Function()? skip})
+  send;
   final Future<Uint8List?> Function(int user, Uint8List keySalt) keyFor;
 
   /// The next photo to fetch from somebody, or null.
@@ -52,6 +56,12 @@ class PhotoExchange {
     int offerMsgId,
   )
   serve;
+
+  /// Whether that photo is still there for them.
+  final bool Function(int user, int offerMsgId) offers;
+
+  /// Nothing came for a while: given up until the next link, or a tap.
+  final void Function(int user, int offerMsgId) onPaused;
   final void Function(int user, int offerMsgId) onTaken;
 
   static const blockPieces = PhotoGet.maxPieces;
@@ -125,6 +135,8 @@ class PhotoExchange {
     if (n == null) return;
     final key = await keyFor(user, n.info.keySalt);
     if (key == null || !_open(user, s)) return;
+    // Deleted meanwhile, or something newer.
+    if (next(user)?.info.offerMsgId != n.info.offerMsgId) return _fetch(user, s);
     s
       ..want = _Want(n.info, key, {...n.blocks})
       ..startedAt = n.blocks.isEmpty ? now() : null
@@ -143,15 +155,24 @@ class PhotoExchange {
       bits: w.missingBits,
       mac: await MeshCrypto.photoGetMac(w.key, body),
     );
-    _armStall(user, s);
-    unawaited(send(user, get));
+    // It may wait long for a free moment: only then does the clock start.
+    s.stall?.cancel();
+    unawaited(
+      send(user, get, skip: () => !identical(s.want, w)).then((_) {
+        if (_open(user, s) && identical(s.want, w)) _armStall(user, s);
+      }),
+    );
   }
 
   void _armStall(int user, _Side s) {
     s.stall?.cancel();
     s.stall = Timer(stallAfter, () {
       if (++s.stalls >= maxStalls) {
-        s.want = null; // at the next link, or when something new comes
+        final id = s.want?.info.offerMsgId;
+        s.want = null;
+        if (id != null) onPaused(user, id);
+        // Another one may do better; not the same again and again.
+        if (next(user)?.info.offerMsgId != id) poke(user);
         return;
       }
       _inOrder(user, s, () => _ask(user, s));
@@ -173,19 +194,33 @@ class PhotoExchange {
     onProgress(user, m.offerMsgId, w.pieces);
     if (w.missingBits != 0) return;
     final block = w.block!;
-    if (!await onBlock(user, m.offerMsgId, block, w.takeBlock())) {
-      return _drop(user, s, w);
+    final bool wanted;
+    try {
+      wanted = await onBlock(user, m.offerMsgId, block, w.wholeBlock());
+    } catch (e) {
+      debugPrint('PhotoExchange: $e');
+      w.again(); // asked for once more after the stall time
+      return;
     }
+    w.finishBlock(block);
+    if (!_open(user, s) || !identical(s.want, w)) return;
+    if (!wanted) return _drop(user, s, w);
     await _ask(user, s);
   }
 
   Future<void> _finish(int user, _Side s, _Want w) async {
     final at = s.startedAt;
-    await onDone(
-      user,
-      w.info.offerMsgId,
-      at == null ? null : now().difference(at),
-    );
+    try {
+      await onDone(
+        user,
+        w.info.offerMsgId,
+        at == null ? null : now().difference(at),
+      );
+    } catch (_) {
+      if (identical(s.want, w)) s.want = null; // at the next chance
+      rethrow;
+    }
+    if (!_open(user, s)) return;
     await _drop(user, s, w);
   }
 
@@ -211,6 +246,7 @@ class PhotoExchange {
   // ---------------------------------------------------------------- sending
 
   Future<void> _give(int user, _Side s, PhotoGet m) async {
+    if (!offers(user, m.offerMsgId)) return;
     var p = s.served;
     if (p == null || p.offerMsgId != m.offerMsgId) {
       final ours = await serve(user, m.offerMsgId);
@@ -242,7 +278,12 @@ class PhotoExchange {
     int turn,
   ) async {
     for (final i in wanted) {
-      if (!_open(user, s) || s.turn != turn || s.served != p) return;
+      bool over() =>
+          !_open(user, s) ||
+          s.turn != turn ||
+          s.served != p ||
+          !offers(user, p.offerMsgId);
+      if (over()) return;
       final at = i * photoPieceBytes;
       if (at >= p.bytes.length) return;
       final sealed = await MeshCrypto.sealPhotoPiece(
@@ -254,6 +295,7 @@ class PhotoExchange {
       final ok = await send(
         user,
         PhotoPiece(offerMsgId: p.offerMsgId, index: i, sealed: sealed),
+        skip: over,
       );
       if (!ok) return; // they ask again
     }
@@ -331,13 +373,20 @@ class _Want {
     return n;
   }
 
-  Uint8List takeBlock() {
+  Uint8List wholeBlock() {
     final out = BytesBuilder();
     for (var i = first; i < _end; i++) {
       out.add(_got[i]!);
     }
-    done.add(block!);
-    _got.clear();
     return out.toBytes();
   }
+
+  /// It is saved.
+  void finishBlock(int b) {
+    done.add(b);
+    _got.clear();
+  }
+
+  /// It couldn't be saved: all of it once more.
+  void again() => _got.clear();
 }

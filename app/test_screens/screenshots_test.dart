@@ -135,7 +135,8 @@ void main() {
     await tester.pump();
     await shot(tester, '04_chats_list');
 
-    await tester.tap(find.byTooltip('New message'));
+    // No chat yet: a button in the middle instead of the round one.
+    await tester.tap(find.text('New message').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.tap(find.text('Ada').last);
@@ -158,6 +159,10 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pump();
     await shot(tester, '07_thread_after');
+    // A late receipt celebrates now, over the whole screen.
+    for (var i = 0; i < 20 && find.text("You're on the air").evaluate().isNotEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
 
     // Back to chats, join #crew via the sheet.
     await tester.tap(find.byTooltip('Back'));
