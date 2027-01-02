@@ -1361,10 +1361,12 @@ A body of another length, or a number out of range, makes the message invalid.
 - A message that is new here goes on to the other linked phones that had their list answered already: 5 s later, and at most
   once a minute per link. So it also reaches somebody who is only linked to us.
 - These messages wait until nothing else is queued on the link, one at a time.
-- An item counts only after our own `HIST_HAVE` went out, at most 60 per shared group, link and hour, and only if a shared group's key opens
+- An item counts only after our own `HIST_HAVE` went out, at most 60 times the number of shared groups per link and hour, and only if a shared group's key opens
   it, it is a text, reply, urgent text, poll, vote or poll result without a timer, and its `sent_at` is within 6 hours, or at most
   5 min ahead. It gets no `ROOM_ACK`.
-- At most 8 `HIST_ROOMS` per link are read, and one `HIST_HAVE` per group is answered.
+- At most 8 `HIST_ROOMS` per link are read, one with the same `nonce` once. A new one means they joined a group: each shared group gets
+  a new `HIST_HAVE`, and one `HIST_HAVE` per group is answered after each.
+- `oldest_s` counts from when the list came in. What couldn't be sent is tried again with the next news.
 
 ### 7.9 Full photos (DECISIONS #128)
 
