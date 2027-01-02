@@ -348,7 +348,7 @@ void main() {
 
   test('the end of a live share stays off it too', () {
     fakeAsync((fake) {
-      final (apps: [ada, sam], :net) = scene(fake);
+      final (apps: [ada, sam], net: _) = scene(fake);
       LoraAir().give(ada, 0x0101);
       fake.elapse(const Duration(seconds: 40));
       int? id;
@@ -360,10 +360,11 @@ void main() {
           )
           .then((r) => id = r.$1);
       fake.elapse(const Duration(seconds: 30));
-      final before = net.notes.length;
+      final came = <int>[];
+      sam.internet!.notes.listen((n) => came.add(n.frame.type));
       ada.chat.endLive(testGroup, id!);
       fake.elapse(const Duration(seconds: 50));
-      expect(net.notes.length - before, lessThanOrEqualTo(2)); // hellos
+      expect(came.where((t) => t != FrameType.announce), isEmpty);
       expect(room(sam), isEmpty);
     });
   });

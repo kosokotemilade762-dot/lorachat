@@ -4,7 +4,6 @@ part of '../chat_service.dart';
 mixin _Internet on _ChatServiceCore {
   InternetLink? _net;
   InternetLink? get internet => _net;
-  StreamSubscription<NetNote>? _netSub;
   Timer? _netAnnouncer;
   DateTime? _netAnnouncedAt;
 
@@ -24,15 +23,15 @@ mixin _Internet on _ChatServiceCore {
   void useInternet(InternetLink net) {
     _net = net
       ..boxes = _boxes
-      ..onOnline = _onOnline;
-    _netSub = net.notes.listen(_onNote);
+      ..onOnline = _onOnline
+      ..onNote = _onNote;
     _bridge?.onForOthers = _passUp;
     store.addListener(net.refresh);
   }
 
   @override
   void _disposeNet() {
-    _netSub?.cancel();
+    _net?.onNote = null;
     _bridge?.onForOthers = null;
     for (final t in _upTimers) {
       t.cancel();
@@ -469,7 +468,8 @@ mixin _Internet on _ChatServiceCore {
   /// Members who can only be reached by radio.
   bool _someoneNeedsLora(Conversation group) => _onLora.keys.any(
     (u) =>
-        _isOnLora(u) && !isOnline(u) && _isMember(group, u),
+        // Online, but maybe with this group on "Radio only".
+        _isOnLora(u) && !_isIn(group.id, u) && _isMember(group, u),
   );
 
   /// A group message that came over the internet: to LoRa, if it is one worth
@@ -691,9 +691,8 @@ mixin _Internet on _ChatServiceCore {
     int tries = 0,
   }) async {
     final net = _net;
-    if (net == null || await net.put(box, _resting(f), fromBoard: fromBoard)) {
-      return;
-    }
+    if (net == null || !_boxOpen(box)) return;
+    if (await net.put(box, _resting(f), fromBoard: fromBoard)) return;
     if (tries >= _upTries || _upTimers.length >= MeshBridge.maxWaiting) return;
     late final Timer t;
     t = Timer(_upAgain, () {
@@ -704,6 +703,14 @@ mixin _Internet on _ChatServiceCore {
       );
     });
     _upTimers.add(t);
+  }
+
+  /// Still allowed: it may have been set to "Radio only" meanwhile, or left.
+  bool _boxOpen(NetBox box) {
+    final peer = box.peer;
+    if (peer != null) return !store.isBlocked(peer);
+    final c = store.conversation(box.keyId);
+    return c != null && c.roomTag == box.tag && mayUseInternet(c);
   }
 
   static const _upAgain = Duration(seconds: 15);

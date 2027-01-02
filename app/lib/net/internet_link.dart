@@ -153,6 +153,23 @@ class InternetLink extends NodeLink {
   final _notes = StreamController<NetNote>.broadcast(sync: true);
   Stream<NetNote> get notes => _notes.stream;
 
+  /// Takes each note. Done when it is stored.
+  Future<void> Function(NetNote n)? onNote;
+
+  void _hand(NetNote n) {
+    _notes.add(n);
+    final job = onNote?.call(n);
+    if (job == null) return;
+    _reading++;
+    unawaited(
+      job
+          .catchError((Object error) {
+            debugPrint('Internet: a note was not stored: $error');
+          })
+          .whenComplete(() => _reading--),
+    );
+  }
+
   bool _enabled = false;
   bool get enabled => _enabled;
   bool get online => _pool.online;
@@ -223,7 +240,7 @@ class InternetLink extends NodeLink {
     );
   }
 
-  /// Notes waiting to be opened.
+  /// Notes waiting to be opened, or to be stored by the chat code.
   int _reading = 0;
 
   bool _wasOnline = false;
@@ -372,14 +389,14 @@ class InternetLink extends NodeLink {
     final age = _nowS() - p.at;
     if (age > key.box.keepS || age < -netAheadS) return;
     final note = NetNote(key.box, p);
-    if (age <= liveFor.inSeconds) return _notes.add(note);
+    if (age <= liveFor.inSeconds) return _hand(note);
     _kept.add(note);
     _keptTimer?.cancel();
     _keptTimer = Timer(quiet, () {
       final all = _kept.toList()
         ..sort((a, b) => a.payload.at.compareTo(b.payload.at));
       _kept.clear();
-      all.forEach(_notes.add);
+      all.forEach(_hand);
     });
   }
 

@@ -132,6 +132,24 @@ void main() {
     });
   });
 
+  test('the same note twice, and no answer: both hear no', () {
+    fakeAsync((fake) {
+      final net = FakeRelays();
+      final a = phone(fake, net, 'a')..pool.start();
+      fake.elapse(const Duration(seconds: 1));
+      for (final r in net.all.values) {
+        r.silent = true;
+      }
+      final n = note(DateTime(2027));
+      final got = <bool>[];
+      a.pool.publish(n).then(got.add);
+      a.pool.publish(n).then(got.add);
+      fake.elapse(const Duration(minutes: 2));
+      expect(got, [false, false]);
+      a.pool.dispose();
+    });
+  });
+
   test('a note under a wrong mailbox does not hide the real one', () {
     fakeAsync((fake) {
       final net = FakeRelays();

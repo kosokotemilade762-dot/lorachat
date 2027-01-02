@@ -293,6 +293,41 @@ void main() {
     });
   });
 
+  test('a group on "Radio only" still reaches who is online elsewhere', () {
+    fakeAsync((fake) {
+      final (:you, :sam, helpers: [_, mia], :lora, net: _) = scene(
+        fake,
+        helpers: 2,
+      );
+      sam.chat.sendText(testGroup, 'hi');
+      fake.elapse(const Duration(seconds: 40));
+      // Out of Mia's reach by radio, and this group is off the internet there.
+      lora.lost = (f, to) => f.src == 0x0404 || to == 0x0404;
+      you.store.setRadioOnly(testGroup, true);
+      mia.chat.sendText(testGroup, 'at the station');
+      fake.elapse(const Duration(seconds: 40));
+      expect(room(you).last.text, 'at the station');
+    });
+  });
+
+  test('"Radio only" in between: nothing is tried again', () {
+    fakeAsync((fake) {
+      final (:you, :sam, helpers: [ada], lora: _, :net) = scene(fake);
+      for (final r in net.all.values) {
+        r.refuses = true;
+      }
+      you.chat.sendText(testGroup, 'hi');
+      fake.elapse(const Duration(seconds: 20));
+      expect(room(ada), hasLength(1));
+      ada.store.setRadioOnly(testGroup, true);
+      for (final r in net.all.values) {
+        r.refuses = false;
+      }
+      fake.elapse(const Duration(minutes: 2));
+      expect(room(sam), isEmpty);
+    });
+  });
+
   test('no relay takes it at first: Ada tries again', () {
     fakeAsync((fake) {
       final (:you, :sam, helpers: [ada], lora: _, :net) = scene(fake);

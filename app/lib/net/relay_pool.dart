@@ -43,6 +43,7 @@ class RelayPool {
   /// Notes one relay may bring: what was missed, then a steady pace.
   static const burst = 3000, perSecond = 20;
   static const _maxSeen = 6000;
+  static final _isNote = RegExp(r'^\s*\[\s*"EVENT"');
 
   final Future<RelaySocket> Function(String url) open;
   final void Function(NostrEvent e) onEvent;
@@ -194,6 +195,7 @@ class RelayPool {
       answerWithin,
       onTimeout: () {
         r.answers.remove(e.id);
+        if (!answer.isCompleted) answer.complete(false); // for everyone asking
         return false;
       },
     );
@@ -297,7 +299,7 @@ class RelayPool {
       ..heardAt = now();
     if (text.length > maxMessage) return;
     // Answers have their own budget, so a flood of notes can't hide them.
-    final budget = text.startsWith('["EVENT"') ? r.notes : r.others;
+    final budget = _isNote.hasMatch(text) ? r.notes : r.others;
     if (!budget.take(now())) return;
     final Object? m;
     try {
@@ -316,9 +318,9 @@ class RelayPool {
         r.took |= ok;
         // One that takes nothing from us is no use.
         if (!ok && (!r.took || r.refused >= 3)) _failed(r);
-      case ['EOSE', final String name]:
+      case ['EOSE', final String name] when _filters.containsKey(name):
         r.done.add(name);
-        if (name != _knock && readUntil != null) onCaughtUp();
+        if (readUntil != null) onCaughtUp();
       case ['CLOSED', final String name, ...] when _filters.containsKey(name):
         // It won't let us read: somebody else gets the place.
         _failed(r);
