@@ -186,6 +186,7 @@ class App {
       random: Random(name.hashCode + 1),
     );
     chat.ensureMeshRoom();
+    chat.syncHistory(phones);
     fake.flushMicrotasks();
   }
   late final FakePhone radio;

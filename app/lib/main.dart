@@ -189,6 +189,9 @@ Future<AppServices> createServices({
     random: random,
   );
   await service.ensureMeshRoom();
+  if (nodeLink case SwitchableNodeLink(:final phones?)) {
+    service.syncHistory(phones);
+  }
 
   final profiles = ProfileService(
     store: store,

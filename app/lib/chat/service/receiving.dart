@@ -395,6 +395,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
   }
 
   /// This room message is already here, or you deleted it.
+  @override
   bool _haveRoom(Conversation conv, int userId, int msgId) =>
       store.isDeleted(conv.id, userId, msgId) ||
       conv.messages.any(
@@ -453,6 +454,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     store.setStatus(p?.bubbleId ?? a.ackedMsgId, DeliveryStatus.delivered);
   }
 
+  @override
   void _addIncoming(
     Conversation conv,
     Frame f,

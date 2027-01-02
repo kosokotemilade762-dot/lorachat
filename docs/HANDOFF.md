@@ -14,19 +14,19 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S3a: formats for missed messages | `missed-7-history-formats` | #45, on #44 | app tests green |
 | S3b: formats for photos | `missed-8-photo-formats` | #46, on #45 | app tests green |
 | S4: keep the last 6 hours | `missed-9-keep` | #47, on #46 | app tests green |
-| S5: two phones | not started | goes on top of #47 | next |
+| S5: two phones | `missed-10-two-phones` | #48, on #47 | see the pull request |
+| S6: what you see | not started | goes on top of #48 | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. Every pull request on top of #40 shows the same red `mesh-core` check.
 
-**S5, what to do** (part C, "Rules"): `lib/link/history_exchange.dart` (who has what, per link) and hooks in `phone_mesh_link.dart`
-(`_onMessage` ignores the new kinds now; `_write` is one queue in order, history must wait until nothing else is queued). Then
-`service/history.dart` opens an item: only `ROOM_MSG`, only a shared group, `sent_at` within 6 hours, no ROOM_ACK, no copy.
-C1, C2, C3, C5, C6, C11. Next free decision number: 130.
-What there is: `store.recentOf(room, now)` gives `KeptFrame`s, oldest first; one without a frame is known, but not passed on.
-Codecs `HistRooms`, `HistHave`, `HistItem`; `MeshCrypto.groupCode`. `history_keep_test.dart` has two phones in a group.
-Demo mode keeps nothing, so tests need `App`, not `Harness`.
+**S6, what to do** (part C, "What the user sees", and "Watch out for"): `service/history.dart` `_missed` uses `_addIncoming` and `_onExt`
+like a live message, so missed messages now land at the end, buzz one by one and an urgent one rings. S6: put them in by time
+(`heardAt`), mark them "Missed · from Kofi's phone" (in the message's `extra`), one quiet notification per sync, no urgent alarm (C8).
+`link/history_exchange.dart` calls `onItem` with whose phone it came from; it doesn't say yet when a sync is over.
+S7: again at most once a minute when a sync brought something new (C4), pace (C9), junk limits. Next free decision number: 130.
+Tests: `history_sync_test.dart` has three phones, each with a board.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.
 
 **Tests that need a group:** `app/test/support/group.dart`. A group asks for its places 2 to 20 s after joining or connecting, and the

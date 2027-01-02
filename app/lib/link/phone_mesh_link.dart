@@ -12,6 +12,7 @@ import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
 import 'ble_node_link.dart';
 import 'ble_transport.dart';
+import 'history_exchange.dart';
 import 'node_link.dart';
 import 'phone_transport.dart';
 
@@ -29,6 +30,9 @@ class _Phone {
 
   /// The last write, so messages never mix their pieces.
   Future<void> tail = Future.value();
+
+  /// Writes not finished yet.
+  int writing = 0;
 
   double _relays = PhoneMeshLink.relayBurst.toDouble();
   DateTime? _relaysAt;
@@ -129,6 +133,9 @@ class PhoneMeshLink extends NodeLink {
   /// Whether this phone has no working board, so that its frames ask a bridge
   /// to send them on (PROTOCOL.md §7.7).
   bool Function() needsLora = () => false;
+
+  /// Missed group messages, from link to link (PROTOCOL.md §7.8).
+  HistoryExchange? history;
 
   /// Gets every new frame that isn't for this phone's user.
   void Function(Frame f, {required bool direct})? onPassing;
@@ -275,6 +282,7 @@ class PhoneMeshLink extends NodeLink {
     _connecting.clear();
     for (final p in _phones.values) {
       p.helloTimer?.cancel();
+      if (p.userId != null) history?.onClosed(p.userId!);
     }
     _phones.clear();
     _retryAt.clear();
@@ -387,8 +395,9 @@ class PhoneMeshLink extends NodeLink {
       case final PhoneFrame f:
         if (p.userId != null) _onFrame(p, f.raw);
       case HistRooms() || HistHave() || HistItem():
+        if (p.userId != null) history?.onMessage(p.userId!, m);
       case PhotoGet() || PhotoPiece():
-        break; // read, but not used yet (missed-messages.md S5, S10)
+        break; // read, but not used yet (missed-messages.md S10)
     }
   }
 
@@ -414,6 +423,7 @@ class PhoneMeshLink extends NodeLink {
       if (extra.outgoing) unawaited(_close(extra));
       return;
     }
+    history?.onLinked(user);
     if (state == LinkState.connected) {
       final a = _announce;
       if (a != null) {
@@ -635,6 +645,9 @@ class PhoneMeshLink extends NodeLink {
     p.helloTimer?.cancel();
     _far.removeWhere((_, via) => (via..remove(p)).isEmpty);
     if (_bridge == p) _bridge = _bridgeAt = null;
+    if (p.userId != null && !near.contains(p.userId)) {
+      history?.onClosed(p.userId!);
+    }
     if (state == LinkState.connected && nearby == 0) {
       setState(LinkState.scanning);
     } else {
@@ -704,10 +717,22 @@ class PhoneMeshLink extends NodeLink {
     return f.dst == phoneIdOf(user);
   }
 
+  /// For what can wait (missed messages): goes out once nothing else is
+  /// waiting for this link. False if it didn't get there.
+  Future<bool> sendWhenIdle(int user, PhoneMessage m) async {
+    while (true) {
+      final p = _phones.values.where((p) => p.userId == user).firstOrNull;
+      if (p == null) return false;
+      if (p.writing == 0) return _write(p, m);
+      await p.tail;
+    }
+  }
+
   Future<bool> _write(_Phone p, PhoneMessage m, {bool Function()? skip}) {
+    p.writing++;
     final done = p.tail.then((_) async {
-      if (skip?.call() ?? false) return false;
       try {
+        if (skip?.call() ?? false) return false;
         final size = await transport.maxChunk(p.linkId);
         for (final chunk in p.splitter.split(m.encode(), size)) {
           if (!_isNewest(p)) return false;
@@ -723,6 +748,8 @@ class PhoneMeshLink extends NodeLink {
         return false;
       } catch (_) {
         return false; // a dead link reports itself as closed
+      } finally {
+        p.writing--;
       }
     });
     p.tail = done;

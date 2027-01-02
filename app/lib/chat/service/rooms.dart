@@ -101,6 +101,7 @@ mixin _Rooms on _ChatServiceCore {
       protectedRoom: protected,
     );
     isNew ? _placesJoined(id) : catchUpOnPlaces();
+    if (isNew) _historyJoined(id);
     return id;
   }
 
