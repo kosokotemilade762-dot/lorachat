@@ -12,6 +12,7 @@ import '../widgets/mascot_view.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/scan_pulse.dart';
 import '../widgets/signal_bars.dart';
+import 'mood_preview_screen.dart';
 
 /// Design review page: every state side by side, plus "play" buttons that run
 /// the real transitions (UI_GUIDELINES.md §1 "build every state as a static widget first").
@@ -89,6 +90,18 @@ class _GalleryScreenState extends State<GalleryScreen> {
       body: ListView(
         padding: const EdgeInsets.all(AppSizes.pagePadding),
         children: [
+          heading('Mood rings'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const MoodPreviewScreen(),
+                ),
+              ),
+              child: const Text('See the mood rings'),
+            ),
+          ),
           heading('Delivery states (static)'),
           for (final s in DeliveryStatus.values) ...[
             Text(
