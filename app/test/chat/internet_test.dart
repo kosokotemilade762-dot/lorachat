@@ -326,6 +326,63 @@ void main() {
     });
   });
 
+  test('no live share that nobody gets; a pin is fine', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], net: _) = scene(fake);
+      String? error;
+      ada.chat
+          .sendLive(
+            testGroup,
+            fixAt(here),
+            until: ada.link.now().add(const Duration(hours: 1)),
+          )
+          .then((r) => error = r.$2);
+      fake.elapse(const Duration(seconds: 5));
+      expect(error, ChatService.needsRadio);
+      expect(room(ada), isEmpty);
+      ada.chat.sendPin(testGroup, fixAt(here));
+      fake.elapse(const Duration(seconds: 5));
+      expect(room(sam).single.location?.kind, LocationKind.pin);
+    });
+  });
+
+  test('a chat that was not read online starts from the beginning', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam, mia], net: _) = scene(fake, people: 3);
+      sam.store.setRadioOnly(testGroup, true);
+      fake.elapse(const Duration(minutes: 1));
+      for (var i = 0; i < 3; i++) {
+        ada.chat.sendText(testGroup, 'news $i');
+        fake.elapse(const Duration(minutes: 20));
+      }
+      expect(room(sam), isEmpty);
+      sam.store.setRadioOnly(testGroup, false);
+      fake.elapse(const Duration(seconds: 10));
+      expect(room(sam), hasLength(3));
+      expect(room(mia), hasLength(3));
+    });
+  });
+
+  test('stopped before the relays were done: nothing is skipped next time', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], :net) = scene(fake);
+      final saved = <String>[];
+      sam.internet!
+        ..onRead = saved.add
+        ..stop();
+      expect(saved, hasLength(1));
+      ada.chat.sendText(testGroup, 'an hour old');
+      fake.elapse(const Duration(hours: 1));
+      sam.internet!.start();
+      fake.elapse(const Duration(milliseconds: 250)); // connected, no more
+      sam.internet!.stop();
+      expect(saved, hasLength(1), reason: 'not read up to now');
+      sam.internet!.start();
+      fake.elapse(const Duration(seconds: 10));
+      expect(room(sam).single.text, 'an hour old');
+    });
+  });
+
   test('a relay learns nothing readable, and every note is as long', () {
     fakeAsync((fake) {
       final (apps: [ada, sam], :net) = scene(fake);

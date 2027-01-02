@@ -101,6 +101,62 @@ void main() {
     });
   });
 
+  test('relays that refuse make room for others, and nothing is lost', () {
+    fakeAsync((fake) {
+      final net = FakeRelays();
+      for (final url in RelayPool.defaultRelays.take(3)) {
+        net.all[url]!.refuses = true;
+      }
+      final a = phone(fake, net, 'a')..pool.start();
+      fake.elapse(const Duration(seconds: 1));
+      bool? ok;
+      a.pool.publish(note(DateTime(2027))).then((v) => ok = v);
+      fake.elapse(const Duration(seconds: 3));
+      expect(ok, isTrue);
+      expect(net.all['wss://nostr.mom']!.events, hasLength(1));
+      a.pool.dispose();
+    });
+  });
+
+  test('the same note twice at once: both get the answer', () {
+    fakeAsync((fake) {
+      final a = phone(fake, FakeRelays(), 'a')..pool.start();
+      fake.elapse(const Duration(seconds: 1));
+      final n = note(DateTime(2027));
+      final got = <bool>[];
+      a.pool.publish(n).then(got.add);
+      a.pool.publish(n).then(got.add);
+      fake.elapse(const Duration(seconds: 1));
+      expect(got, [true, true]);
+      a.pool.dispose();
+    });
+  });
+
+  test('a note under a wrong mailbox does not hide the real one', () {
+    fakeAsync((fake) {
+      final net = FakeRelays();
+      final a = phone(fake, net, 'a')
+        ..pool.start()
+        ..pool.listen('x', [boxHex], DateTime(2026, 12, 31));
+      fake.elapse(const Duration(seconds: 1));
+      final real = note(DateTime(2027));
+      net.all['wss://nos.lol']!.sockets.single.flood({
+        ...real.json,
+        'tags': [
+          ['t', 'ab' * 32],
+        ],
+      });
+      fake.elapse(const Duration(seconds: 1));
+      final b = phone(fake, net, 'b')..pool.start();
+      fake.elapse(const Duration(seconds: 1));
+      b.pool.publish(real);
+      fake.elapse(const Duration(seconds: 1));
+      expect(a.got.map((e) => e.box), ['ab' * 32, boxHex]);
+      a.pool.dispose();
+      b.pool.dispose();
+    });
+  });
+
   test('back after a break: asks only for what came since', () {
     fakeAsync((fake) {
       final net = FakeRelays();
@@ -150,7 +206,7 @@ void main() {
       fake.elapse(const Duration(seconds: 1));
       bool? ok;
       a.pool.publish(note(DateTime(2027))).then((v) => ok = v);
-      fake.elapse(const Duration(seconds: 1));
+      fake.elapse(const Duration(seconds: 25));
       expect(ok, isFalse);
       net.setOnline('a', false);
       fake.elapse(const Duration(seconds: 1));

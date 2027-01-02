@@ -56,6 +56,12 @@ class RelayPool {
 
   /// A relay is connected.
   bool get online => _on && _relays.any((r) => r.socket != null);
+  /// Every relay has handed out what it kept for us.
+  bool get caughtUp =>
+      online &&
+      _relays
+          .where((r) => r.socket != null)
+          .every((r) => _filters.keys.every(r.done.contains));
   int get connected => _relays.where((r) => r.socket != null).length;
 
   void start() {
@@ -88,7 +94,7 @@ class RelayPool {
       final s = r.socket;
       if (s == null) continue;
       r.silent = true;
-      r.say(['REQ', _knock, _nothing]);
+      r.ask(_knock, _nothing);
       r.check?.cancel();
       r.check = Timer(const Duration(seconds: 5), () {
         if (r.silent && r.socket == s) _failed(r);
@@ -114,21 +120,41 @@ class RelayPool {
     if (f != null) _filters[name] = f;
     for (final r in _relays) {
       if (f != null) {
-        r.say(['REQ', name, f.from(f.since)]);
+        r.ask(name, f.from(f.since));
       } else if (was != null) {
         r.say(['CLOSE', name]);
       }
     }
   }
 
-  /// Whether any relay took it.
+  /// Whether any relay took it. If all three say no, others get their place,
+  /// and are asked too.
   Future<bool> publish(NostrEvent e) async {
-    _remember(e.content); // ours: don't bring it back
-    final answers = [
-      for (final r in _relays)
-        if (r.socket != null) _put(r, e),
-    ];
-    if (answers.isEmpty) return false;
+    _remember(e); // ours: don't bring it back
+    final asked = <_Relay>{};
+    final until = now().add(answerWithin * 2);
+    while (online || asked.isNotEmpty) {
+      final next = _relays
+          .where((r) => r.socket != null && !asked.contains(r))
+          .toList();
+      if (next.isNotEmpty) {
+        asked.addAll(next);
+        if (await _first([for (final r in next) _put(r, e)])) return true;
+        continue;
+      }
+      final left = until.difference(now());
+      if (!_on || left <= Duration.zero || asked.length == _relays.length) {
+        break;
+      }
+      await _joined.future.timeout(left, onTimeout: () {});
+    }
+    return false;
+  }
+
+  /// Completes when another relay is connected.
+  Completer<void> _joined = Completer();
+
+  static Future<bool> _first(List<Future<bool>> answers) {
     final first = Completer<bool>();
     var left = answers.length;
     for (final a in answers) {
@@ -143,6 +169,8 @@ class RelayPool {
   }
 
   Future<bool> _put(_Relay r, NostrEvent e) {
+    final asked = r.answers[e.id];
+    if (asked != null) return asked.future;
     final answer = r.answers[e.id] = Completer<bool>();
     r.say(['EVENT', e.json]);
     return answer.future.timeout(
@@ -191,8 +219,10 @@ class RelayPool {
     r
       ..socket = s
       ..openedAt = now()
-      ..tokens = burst.toDouble()
-      ..tokensAt = now();
+      ..took = false
+      ..refused = 0
+      ..notes = _Budget(burst, perSecond, now())
+      ..others = _Budget(200, perSecond, now());
     r.sub = s.messages.listen(
       (m) => _onMessage(r, m),
       onError: (_) {},
@@ -205,8 +235,10 @@ class RelayPool {
       // Here before with the same question: only what came since.
       final again =
           left != null && left.isAfter(f.since) && !f.askedAt.isAfter(left);
-      r.say(['REQ', key, f.from(again ? left : f.since)]);
+      r.ask(key, f.from(again ? left : f.since));
     }
+    if (!_joined.isCompleted) _joined.complete();
+    _joined = Completer();
     onChanged();
   }
 
@@ -229,8 +261,9 @@ class RelayPool {
     _fill();
   }
 
-  bool _remember(String content) {
-    if (!_seen.add(content)) return false;
+  /// By mailbox too: another name on the same note must not hide the real one.
+  bool _remember(NostrEvent e) {
+    if (!_seen.add('${e.box}${e.content}')) return false;
     if (_seen.length > _maxSeen) _seen.remove(_seen.first);
     return true;
   }
@@ -238,12 +271,9 @@ class RelayPool {
   void _onMessage(_Relay r, String text) {
     r.silent = false;
     if (text.length > maxMessage) return;
-    final t = now();
-    final passed = max(0, t.difference(r.tokensAt).inMilliseconds);
-    r.tokensAt = t;
-    r.tokens = min(burst.toDouble(), r.tokens + passed * perSecond / 1000);
-    if (r.tokens < 1) return;
-    r.tokens--;
+    // Answers have their own budget, so a flood of notes can't hide them.
+    final budget = text.startsWith('["EVENT"') ? r.notes : r.others;
+    if (!budget.take(now())) return;
     final Object? m;
     try {
       m = jsonDecode(text);
@@ -253,19 +283,43 @@ class RelayPool {
     switch (m) {
       case ['EVENT', final String _, final Object? json]:
         final e = NostrEvent.read(json);
-        if (e != null && _remember(e.content)) onEvent(e);
+        if (e != null && _remember(e)) onEvent(e);
       case ['OK', final String id, final bool ok, ...]:
         final a = r.answers.remove(id);
         if (a != null && !a.isCompleted) a.complete(ok);
+        r.refused = ok ? 0 : r.refused + 1;
+        r.took |= ok;
+        // One that takes nothing from us is no use.
+        if (!ok && (!r.took || r.refused >= 3)) _failed(r);
+      case ['EOSE', final String name]:
+        r.done.add(name);
       case ['CLOSED', final String name, ...] when _filters.containsKey(name):
         // It won't let us read: somebody else gets the place.
         _failed(r);
       default:
-        break; // EOSE, NOTICE, AUTH
+        break; // NOTICE, AUTH
     }
   }
 
   void dispose() => stop();
+}
+
+/// So many at once, then a steady pace.
+class _Budget {
+  _Budget(this.most, this.perSecond, this._at) : _left = most.toDouble();
+  final int most;
+  final int perSecond;
+  double _left;
+  DateTime _at;
+
+  bool take(DateTime now) {
+    final passed = max(0, now.difference(_at).inMilliseconds);
+    _at = now;
+    _left = min(most.toDouble(), _left + passed * perSecond / 1000);
+    if (_left < 1) return false;
+    _left--;
+    return true;
+  }
 }
 
 class _Filter {
@@ -298,8 +352,14 @@ class _Relay {
   /// Nothing was heard since it was asked for a sign of life.
   bool silent = false;
   Timer? check;
-  double tokens = 0;
-  DateTime tokensAt = DateTime(0);
+  _Budget notes = _Budget(0, 0, DateTime(0)), others = _Budget(0, 0, DateTime(0));
+
+  /// Questions it has handed out everything for.
+  final Set<String> done = {};
+
+  /// It took something on this connection, and refusals since the last time.
+  bool took = false;
+  int refused = 0;
   final Map<String, Completer<bool>> answers = {};
 
   void close() {
@@ -314,6 +374,12 @@ class _Relay {
       if (!a.isCompleted) a.complete(false);
     }
     answers.clear();
+    done.clear();
+  }
+
+  void ask(String name, Map<String, Object?> filter) {
+    done.remove(name);
+    say(['REQ', name, filter]);
   }
 
   void say(List<Object?> message) {

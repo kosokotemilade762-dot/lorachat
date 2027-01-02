@@ -336,6 +336,7 @@ class ChatService extends _ChatServiceCore
   static const notHanded = 'Your board did not take the message';
   static const notHandedToPhone = 'No phone nearby took the message';
   static const notOnNet = 'The internet did not take the message';
+  static const needsRadio = 'This needs a board, or phones nearby';
 
   /// The board answers every message with TX_DONE. If none comes (a lost
   /// notification, a restarted board), stop waiting: its queue is never this
@@ -1444,6 +1445,7 @@ abstract class _ChatServiceCore {
   Future<AnnounceProof> _announceProof({int? node});
   _Route? _netRoute(Conversation conv, {bool timed});
   Future<bool> _toNet(int msgId, _Pending p, Conversation conv, Peer? peer);
+  bool _mayGo(Conversation c, InnerPlaintext inner);
   Future<void> _heldToNet(int msgId, Conversation conv, Uint8List inner);
   bool _leaveOnNet(int msgId, _Pending p);
   Future<void> _announceOnNet();

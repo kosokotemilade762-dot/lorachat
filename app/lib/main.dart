@@ -217,17 +217,10 @@ Future<AppServices> createServices({
           now: nodeLink.now,
         );
   if (internet != null) {
-    final read = int.tryParse(data.settings[InternetLink.readKey] ?? '');
     internet
-      ..readUntil = read == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(read)
-      ..onRead = ((at) => unawaited(
-        chatRepo.setSetting(
-          InternetLink.readKey,
-          '${at.millisecondsSinceEpoch}',
-        ),
-      ));
+      ..restoreRead(data.settings[InternetLink.readKey])
+      ..onRead = ((saved) =>
+          unawaited(chatRepo.setSetting(InternetLink.readKey, saved)));
     service.useInternet(internet);
   }
 

@@ -1455,7 +1455,8 @@ A phone with internet and a working board is a bridge for the private groups it 
 
 **To LoRa**, in an envelope (§3.10) as in §7.7, with the same limits, from a group's mailbox:
 - only if somebody who was heard in that group was heard over LoRa in the last **40 min** and isn't online, and for a DM or DM_ACK only if that is who it is for;
-- not if its sender was heard over LoRa on a board of their own in the last 40 min, nor if bit 0 is set;
+- not if bit 0 is set, nor if the same message (sender and `msg_id`) was heard over the radio. If its sender was heard over LoRa on a board of
+  their own in the last 40 min, the bridge waits **6 s** for that first (an SOS 3 s);
 - not if `at` is over **2 min** ago;
 - of group messages only texts, replies, urgent texts, shared positions (pins), places, a changed timer and a private SOS. An SOS doesn't wait and has no limit;
 - a DM to somebody who is online crosses only when a second copy comes: they didn't answer the first;

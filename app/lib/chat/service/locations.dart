@@ -62,6 +62,7 @@ mixin _Locations on _ChatServiceCore {
   }) async {
     final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return (null, error);
+    if (route!.net) return (null, ChatService.needsRadio);
     final near = phonesOnly ? _route(phones: true) : null;
     if (phonesOnly &&
         (near == null || peer != null && !near.link.reaches(peer.userId))) {
@@ -93,7 +94,7 @@ mixin _Locations on _ChatServiceCore {
       );
       _latestFrame[id] = id;
       _wentFar[id] = (fix.point, now);
-      await _queue(id, conv!, peer, route!, inner, repeat: true);
+      await _queue(id, conv!, peer, route, inner, repeat: true);
       return (id, null);
     }
     store.updateLocation(conversationId, bubbleId, (l) {
@@ -152,6 +153,7 @@ mixin _Locations on _ChatServiceCore {
     });
     final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
+    if (route!.net) return ChatService.needsRadio;
     final fix = GeoFix(
       last.point!,
       accuracyM: last.accuracyM.toDouble(),

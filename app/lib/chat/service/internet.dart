@@ -90,6 +90,7 @@ mixin _Internet on _ChatServiceCore {
 
   /// What never goes there: what disappears, what is only true for a moment,
   /// and questions that are for people nearby.
+  @override
   bool _mayGo(Conversation c, InnerPlaintext inner) {
     if (!mayUseInternet(c)) return false;
     final ext = inner.ext;
@@ -460,25 +461,37 @@ mixin _Internet on _ChatServiceCore {
     }
     if (fromBoard) return; // somebody else's LoRa: an envelope can't say so
     if (bridge == null || !_canHelp || ageS > freshFor.inSeconds) return;
-    if (_isOnLora(inner.sender) || !_someoneNeedsLora(group)) return;
+    if (!_someoneNeedsLora(group)) return;
     final ext = inner.ext;
     final sos = ext is GroupSosBody;
     final worth = ext != null
         ? sos || ext is PlaceBody || ext is TimerBody
         : !inner.isReaction && inner.location?.mode != LocationMode.live;
     if (!worth) return;
-    if (sos) {
-      unawaited(bridge.fromInternet(f, urgent: true));
-      return;
+    void go() {
+      if (_messagesOnAir.contains('${inner.sender}:${f.msgId}')) return;
+      if (sos) {
+        unawaited(bridge.fromInternet(f, urgent: true));
+        return;
+      }
+      final wait = _turn(f.msgId);
+      unawaited(
+        _afterHello(
+          inner.sender,
+          () => bridge.fromInternet(f, waitMs: wait),
+          waitMs: wait,
+        ),
+      );
     }
-    final wait = _turn(f.msgId);
-    unawaited(
-      _afterHello(
-        inner.sender,
-        () => bridge.fromInternet(f, waitMs: wait),
-        waitMs: wait,
-      ),
-    );
+
+    if (!_isOnLora(inner.sender)) return go();
+    // Their own board may be sending it. Or they walked off.
+    late final Timer t;
+    t = Timer(sos ? ownBoardFirst ~/ 2 : ownBoardFirst, () {
+      _upTimers.remove(t);
+      go();
+    });
+    _upTimers.add(t);
   }
 
   /// How long to hold back, in ms. Everybody with signal and a board works out
@@ -498,6 +511,12 @@ mixin _Internet on _ChatServiceCore {
     );
     return min(before.length, 4) * turnMs + _rng.nextInt(300);
   }
+
+  /// Long enough for a message to come over a few boards.
+  static const ownBoardFirst = Duration(seconds: 6);
+
+  /// Group messages heard over the radio, by sender and id.
+  final _messagesOnAir = <String>{};
 
   /// Longer than a full frame and its envelope take to be heard.
   static const turnMs = 1200;
@@ -575,6 +594,10 @@ mixin _Internet on _ChatServiceCore {
     final who = inner.sender;
     if (group.id != ChatService.meshRoomId) {
       (_members[group.id] ??= {}).add(who);
+    }
+    _messagesOnAir.add('$who:${f.msgId}');
+    if (_messagesOnAir.length > 2048) {
+      _messagesOnAir.remove(_messagesOnAir.first);
     }
     if (!_canHelp || !mayUseInternet(group) || isOnline(who)) return;
     final box = NetBox.room(group.id, group.roomTag!);

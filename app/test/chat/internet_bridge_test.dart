@@ -264,6 +264,28 @@ void main() {
     });
   });
 
+  test('a sender with a board: the radio first; gone home: through Ada', () {
+    fakeAsync((fake) {
+      final (:you, :sam, helpers: [_, mia], :lora, net: _) = scene(
+        fake,
+        helpers: 2,
+      );
+      you.chat.sendText(testGroup, 'hi');
+      fake.elapse(const Duration(seconds: 20));
+      lora.sent.clear();
+      mia.chat.sendText(testGroup, 'here too');
+      fake.elapse(const Duration(seconds: 30));
+      expect(room(you).last.text, 'here too');
+      expect(envelopes(lora), isEmpty, reason: 'her own board sent it');
+      // She walks off with her board on: still online, out of range.
+      lora.lost = (f, to) => f.src == 0x0404 || to == 0x0404;
+      mia.chat.sendText(testGroup, 'at the station');
+      fake.elapse(const Duration(seconds: 30));
+      expect(room(you).last.text, 'at the station');
+      expect(room(sam).last.text, 'at the station');
+    });
+  });
+
   test('N10: an SOS to the group crosses at once; the public one never', () {
     fakeAsync((fake) {
       final (:you, :sam, helpers: [_], lora: _, :net) = scene(fake);

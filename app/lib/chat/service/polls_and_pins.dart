@@ -23,16 +23,18 @@ mixin _PollsAndPins on _ChatServiceCore {
         ready ??
         (ext is TimerBody && conv != null ? _netRoute(conv, timed: true) : null);
     if (route == null) return error;
+    final inner = InnerPlaintext.extended(
+      sender: store.me.userId,
+      sentAt: sentAt ?? _nowS(),
+      ext: ext,
+    );
+    if (route.net && !_mayGo(conv!, inner)) return ChatService.needsRadio;
     final refused = await _queue(
       msgId ?? randomId(),
       conv!,
       peer,
       route,
-      InnerPlaintext.extended(
-        sender: store.me.userId,
-        sentAt: sentAt ?? _nowS(),
-        ext: ext,
-      ).encode(),
+      inner.encode(),
       repeat: repeat,
       onResult: onLost == null
           ? null

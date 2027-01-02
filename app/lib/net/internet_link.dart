@@ -22,6 +22,9 @@ class NetBox {
   const NetBox.room(this.keyId, [this.tag = 0]) : peer = null;
   const NetBox.dm(int this.peer) : keyId = 'dm:$peer', tag = 0;
 
+  /// This very box, also after a restart.
+  String get id => '$keyId#$tag';
+
   /// As the cipher knows it: `room:#name` or `dm:userId`.
   final String keyId;
   final int? peer;
@@ -112,10 +115,25 @@ class InternetLink extends NodeLink {
   /// Online since a moment ago, or not any more.
   void Function(bool online)? onOnline;
 
-  /// Notes were read up to here the last time; saved by the app.
+  /// Notes in these mailboxes were read up to here; saved by the app.
   static const readKey = 'internet_read';
   DateTime? readUntil;
-  void Function(DateTime at)? onRead;
+  Set<String> readBoxes = {};
+  void Function(String saved)? onRead;
+
+  void restoreRead(String? saved) {
+    try {
+      if (jsonDecode(saved ?? '') case {
+        'at': final int at,
+        'boxes': final List<Object?> boxes,
+      }) {
+        readUntil = DateTime.fromMillisecondsSinceEpoch(at);
+        readBoxes = boxes.whereType<String>().toSet();
+      }
+    } on FormatException {
+      return; // never read anything
+    }
+  }
 
   /// A little more than that is asked for again: clocks and relays differ.
   static const overlap = RelayPool.overlap;
@@ -182,7 +200,22 @@ class InternetLink extends NodeLink {
     _soon = Timer(const Duration(seconds: 1), () => unawaited(_refresh()));
   }
 
-  void _markRead() => onRead?.call(readUntil = now());
+  /// Only once everything they kept is here: what is still on its way would
+  /// never be asked for again.
+  void _markRead() {
+    if (!_pool.caughtUp || _kept.isNotEmpty || _reading > 0) return;
+    final at = readUntil = now();
+    readBoxes = {for (final e in _open.values) e.box.id};
+    onRead?.call(
+      jsonEncode({
+        'at': at.millisecondsSinceEpoch,
+        'boxes': readBoxes.toList(),
+      }),
+    );
+  }
+
+  /// Notes waiting to be opened.
+  int _reading = 0;
 
   bool _wasOnline = false;
   void _onPool() {
@@ -237,16 +270,20 @@ class InternetLink extends NodeLink {
         for (final e in next.entries)
           if (e.value.box.isRoom == room) e.key,
       };
-      final was = _asked[kind] ?? const {};
+      final was = _asked[kind] ?? const <String>{};
       if (setEquals(names, was)) continue;
       _asked[kind] = names;
       final keep = Duration(seconds: room ? netKeepRoomS : netKeepDmS);
       final first = now().subtract(keep);
       final read = readUntil?.subtract(overlap);
       final since = read != null && read.isAfter(first) ? read : first;
-      // A chat that is new here starts from the beginning, by itself.
+      // A chat that wasn't read until then starts from the beginning.
+      final fresh = {
+        for (final n in names)
+          if (!was.contains(n) && !readBoxes.contains(next[n]!.box.id)) n,
+      };
       _pool
-        ..listen('$kind-new', was.isEmpty ? const [] : names.difference(was), first)
+        ..listen('$kind-new', since == first ? const [] : fresh, first)
         ..listen(kind, names, since);
     }
   }
@@ -292,9 +329,13 @@ class InternetLink extends NodeLink {
       Uint8List.fromList(List.generate(n, (_) => _rng.nextInt(256)));
 
   void _onEvent(NostrEvent e) {
-    _opening = _opening.then((_) => _read(e)).catchError((Object error) {
-      debugPrint('Internet: a note was not read: $error');
-    });
+    _reading++;
+    _opening = _opening
+        .then((_) => _read(e))
+        .catchError((Object error) {
+          debugPrint('Internet: a note was not read: $error');
+        })
+        .whenComplete(() => _reading--);
   }
 
   Future<void> _read(NostrEvent e) async {
