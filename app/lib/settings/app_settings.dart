@@ -6,6 +6,7 @@ import '../link/background_keeper.dart';
 import '../link/mesh_bridge.dart';
 import '../link/switchable_node_link.dart';
 import '../notify/message_notifier.dart';
+import '../net/internet_link.dart';
 import '../notify/screen_privacy.dart';
 import '../storage/chat_repository.dart';
 import '../theme/app_haptics.dart';
@@ -102,6 +103,31 @@ class AppSettings extends ChangeNotifier {
   /// Whether this phone can do that at all (not in the web preview).
   bool get canHelpNearby => _bridge != null;
 
+  static const internetKey = 'internet';
+
+  /// Null where there is none (the web preview).
+  InternetLink? get _internet => service.internet;
+  bool get canUseInternet => _internet != null;
+  bool? _useInternet;
+
+  /// On for everyone, but not before they have been told (DECISIONS #135):
+  /// a relay sees the phone's address.
+  bool get tellAboutInternet =>
+      canUseInternet && _useInternet == null && !service.link.isDemo;
+
+  /// The demo people aren't on the internet.
+  void _applyInternet() => (_useInternet ?? false) && !service.link.isDemo
+      ? _internet?.start()
+      : _internet?.stop();
+
+  bool get internet => _useInternet ?? true;
+  set internet(bool v) {
+    _useInternet = v;
+    _applyInternet();
+    repo.setSetting(internetKey, '$v');
+    notifyListeners();
+  }
+
   bool _privateScreen = false;
 
   /// No screenshots, and blank in the app switcher (Android).
@@ -134,6 +160,7 @@ class AppSettings extends ChangeNotifier {
     final blocked = blocksBoardSwitch?.call();
     if (blocked != null) return blocked;
     await link.setUseDemo(v);
+    _applyInternet();
     await repo.setSetting(demoModeKey, '$v');
     notifyListeners();
     return null;
@@ -176,6 +203,12 @@ class AppSettings extends ChangeNotifier {
     _privateScreen = saved[_kPrivateScreen] == 'true';
     if (_privateScreen) ScreenPrivacy.set(private: true);
     _bridge?.enabled = saved[helpNearbyKey] != 'false';
+    _useInternet = switch (saved[internetKey]) {
+      'true' => true,
+      'false' => false,
+      _ => null,
+    };
+    _applyInternet();
   }
 
   bool get notifications => notifier.enabled;

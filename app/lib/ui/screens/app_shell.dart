@@ -11,6 +11,7 @@ import '../../chat/chat_store.dart';
 import '../../home_widgets/home_widgets.dart';
 import '../../link/node_link.dart';
 import '../../location/location_service.dart';
+import '../../net/internet_link.dart';
 import '../../notify/message_notifier.dart';
 import '../../notify/sos_permission.dart';
 import '../../settings/app_settings.dart';
@@ -21,6 +22,7 @@ import '../../theme/app_motion.dart';
 import '../routes.dart';
 import '../widgets/app_tab_bar.dart';
 import '../widgets/celebration_overlay.dart';
+import '../widgets/internet_notice.dart';
 import '../widgets/phone_offer_card.dart';
 import '../widgets/sos_alert.dart';
 import '../widgets/sos_banner.dart';
@@ -104,6 +106,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     // Back in the foreground: retry a dropped board now (fix 3).
     if (state == AppLifecycleState.resumed) {
       _link?.onAppResumed();
+      context.read<InternetLink?>()?.onAppResumed();
       // People who joined while the app was away can find us (DECISIONS #88).
       context.read<ChatService>().announceIfStale();
       context.read<LocationService>().onAppResumed();
@@ -324,6 +327,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           children: [
             const StatusBar(),
             const PhoneOfferCard(),
+            const InternetNotice(),
             const SosBanner(),
             Expanded(
               child: PageTransitionSwitcher(

@@ -48,8 +48,9 @@ class TutorialScreen extends StatefulWidget {
       lines: [
         'LoRaChat sends messages between people nearby when there is no mobile '
             'signal, WiFi or internet: at a concert, a festival, a hike.',
-        'No account, no phone number, no servers. It even works in airplane '
-            'mode, as long as Bluetooth is on.',
+        'No account and no phone number. It even works in airplane mode, as '
+            'long as Bluetooth is on. With internet, friends far away get '
+            'your messages too.',
       ],
     ),
     TutorialPage(

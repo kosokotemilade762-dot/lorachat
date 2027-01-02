@@ -37,7 +37,7 @@ class FakeTiles extends Fake implements TileStore {
 Future<void> scrollTo(WidgetTester tester, String label) async {
   await tester.scrollUntilVisible(
     find.text(label),
-    100,
+    200,
     scrollable: find.byType(Scrollable).last,
   );
   await Scrollable.ensureVisible(
