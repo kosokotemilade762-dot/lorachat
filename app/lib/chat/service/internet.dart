@@ -475,7 +475,7 @@ mixin _Internet on _ChatServiceCore {
   static const turnMs = 1200;
 
   /// DMs seen in a group's mailbox, by sender and id.
-  final _asked = <String>{};
+  final _askedFor = <String>{};
 
   /// A DM or receipt between two members of a group, in its mailbox.
   void _passDown(NetNote n) {
@@ -487,8 +487,8 @@ mixin _Internet on _ChatServiceCore {
         : DmAckPayload.decode(f.payload).toUser;
     if (!_isOnLora(to)) return;
     // They would have answered. The second copy says that they didn't.
-    final again = !_asked.add('${f.src}:${f.msgId}');
-    if (_asked.length > 512) _asked.remove(_asked.first);
+    final again = !_askedFor.add('${f.src}:${f.msgId}');
+    if (_askedFor.length > 512) _askedFor.remove(_askedFor.first);
     if (f.type == FrameType.dm && isOnline(to) && !again) return;
     final wait = f.type == FrameType.dm ? _turn(f.msgId) : null;
     final from = _whoIn(n.box.keyId, f.src);

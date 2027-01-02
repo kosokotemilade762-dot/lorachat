@@ -26,6 +26,7 @@ import '../protocol/frame.dart';
 import '../protocol/image_payloads.dart';
 import '../net/internet_link.dart';
 import '../protocol/location_list.dart';
+import '../protocol/net_payload.dart';
 import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
 import 'chat_store.dart';
