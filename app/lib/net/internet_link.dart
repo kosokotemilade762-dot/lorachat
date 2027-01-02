@@ -99,6 +99,11 @@ class InternetLink extends NodeLink {
       random: random,
       onEvent: _onEvent,
       onChanged: _onPool,
+      // After the last of them was opened.
+      onCaughtUp: () {
+        _caughtUp?.cancel();
+        _caughtUp = Timer(quiet * 2, _markRead);
+      },
     );
   }
 
@@ -164,6 +169,7 @@ class InternetLink extends NodeLink {
   Future<void> _opening = Future.value();
   final List<NetNote> _kept = [];
   Timer? _keptTimer;
+  Timer? _caughtUp;
   List<NetBox> _lastBoxes = const [];
   int _lastDays = 0;
 
@@ -173,6 +179,7 @@ class InternetLink extends NodeLink {
     _pool.start();
     _refresher = Timer.periodic(refreshEvery, (_) {
       if (online) _markRead();
+      _pool.knock();
       unawaited(_refresh());
     });
     unawaited(_refresh());
@@ -188,6 +195,7 @@ class InternetLink extends NodeLink {
     _open = {};
     _asked.clear();
     _keptTimer?.cancel();
+    _caughtUp?.cancel();
     _kept.clear();
     _lastBoxes = const [];
     _pool.stop();
@@ -203,8 +211,9 @@ class InternetLink extends NodeLink {
   /// Only once everything they kept is here: what is still on its way would
   /// never be asked for again.
   void _markRead() {
-    if (!_pool.caughtUp || _kept.isNotEmpty || _reading > 0) return;
-    final at = readUntil = now();
+    final until = _pool.readUntil;
+    if (until == null || _kept.isNotEmpty || _reading > 0) return;
+    final at = readUntil = until;
     readBoxes = {for (final e in _open.values) e.box.id};
     onRead?.call(
       jsonEncode({
@@ -280,7 +289,7 @@ class InternetLink extends NodeLink {
       // A chat that wasn't read until then starts from the beginning.
       final fresh = {
         for (final n in names)
-          if (!was.contains(n) && !readBoxes.contains(next[n]!.box.id)) n,
+          if (!readBoxes.contains(next[n]!.box.id)) n,
       };
       _pool
         ..listen('$kind-new', since == first ? const [] : fresh, first)

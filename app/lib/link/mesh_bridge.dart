@@ -125,6 +125,9 @@ class MeshBridge {
     );
   }
 
+  /// Whether [f] went from one side to the other already.
+  bool crossed(Frame f) => _crossed.containsKey(_keyOf(f));
+
   /// A DM or receipt from LoRa for somebody else, as between phones: they may
   /// be on the internet.
   void Function(Frame inner)? onForOthers;
@@ -593,16 +596,13 @@ class Doors {
   ({int board, int hops})? to(int phone, {required int msgId}) {
     final d = _doors[phone];
     if (d == null || boardOf(phone) == null) return null;
-    if (d.lastId == msgId) {
-      if (++d.used > tries) {
-        _doors.remove(phone);
-        return null;
-      }
-    } else {
-      d
-        ..lastId = msgId
-        ..used = 1;
+    // Each message counts by itself: several can wait for a receipt.
+    final used = d.used[msgId] = (d.used[msgId] ?? 0) + 1;
+    if (used > tries) {
+      _doors.remove(phone);
+      return null;
     }
+    if (d.used.length > 32) d.used.remove(d.used.keys.first);
     return (board: d.board, hops: d.hops);
   }
 }
@@ -612,6 +612,7 @@ class _Door {
   final int board;
   final int hops;
   final DateTime at;
-  int? lastId;
-  int used = 0;
+
+  /// Tries by msg_id.
+  final Map<int, int> used = {};
 }

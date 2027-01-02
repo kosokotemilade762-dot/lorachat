@@ -1443,7 +1443,7 @@ Only ANNOUNCE, ROOM_MSG, DM and DM_ACK frames, never images. A reader ignores a 
   online, or hasn't answered after the first wait (§5.8), it also goes to the mailbox of each group that both are in, for a
   bridge (8.4). A DM_ACK goes back to the mailbox the DM came from.
 - Each phone sends its signed ANNOUNCE, with no board named, to its groups' mailboxes: when it comes online, and every **5 min**, to be
-  kept 15 min. Somebody whose newest note is under **6.5 min** old is **online**. The same goes to the mailbox of somebody whose QR code was scanned but
+  kept 15 min, and one in two hours as long as the messages. Each has its own `msg_id`. Somebody whose newest note is under **6.5 min** old is **online**. The same goes to the mailbox of somebody whose QR code was scanned but
   who was never heard, for 24 h.
 - Never: the public SOS and anything else in #mesh, images, live positions, requests about profiles, places and missed messages, chats with a
   timer, and groups set to "Radio only".

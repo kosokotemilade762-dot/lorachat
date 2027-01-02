@@ -112,21 +112,23 @@ void main() {
       fake.elapse(const Duration(seconds: 10));
       sam.chat.sendText(testGroup, 'hi!');
       fake.elapse(const Duration(seconds: 20));
+      final inTime = {you: 0, sam: 0};
       for (var i = 0; i < 50; i++) {
         you.chat.sendText(you.dm(sam), 'to Sam $i');
-        fake.elapse(const Duration(seconds: 15));
         sam.chat.sendText(sam.dm(you), 'to you $i');
-        fake.elapse(const Duration(seconds: 15));
+        fake.elapse(const Duration(seconds: 30));
+        for (final (me, other) in [(you, sam), (sam, you)]) {
+          final m = me.withApp(other).lastWhere((m) => m.outgoing);
+          if (m.status == DeliveryStatus.delivered) {
+            inTime[me] = inTime[me]! + 1;
+          }
+        }
       }
-      fake.elapse(const Duration(minutes: 1));
+      fake.elapse(const Duration(minutes: 2));
       for (final (me, other) in [(you, sam), (sam, you)]) {
+        expect(inTime[me], greaterThanOrEqualTo(48), reason: 'within 30 s');
         final all = me.withApp(other);
-        final out = all.where((m) => m.outgoing);
-        expect(out, hasLength(50));
-        expect(
-          out.where((m) => m.status == DeliveryStatus.delivered).length,
-          greaterThanOrEqualTo(48),
-        );
+        expect(all.where((m) => m.outgoing), hasLength(50));
         final got = all.where((m) => !m.outgoing).map((m) => m.text).toList();
         expect(got.toSet(), hasLength(got.length), reason: 'none twice');
         expect(got.length, greaterThanOrEqualTo(48));
@@ -166,9 +168,14 @@ void main() {
       mia.chat.helpFriends = true;
       lora.sent.clear();
       you.chat.sendText(you.dm(sam), 'is anyone there?');
+      fake.elapse(const Duration(seconds: 1));
+      you.chat.sendText(you.dm(sam), 'hello?');
       fake.elapse(const Duration(minutes: 2));
-      expect(you.withApp(sam).last.status, DeliveryStatus.delivered);
-      expect(mine().take(3).map((f) => f.dst), [0x0303, 0x0303, broadcastId]);
+      for (final m in you.withApp(sam).reversed.take(2)) {
+        expect(m.status, DeliveryStatus.delivered);
+      }
+      expect(mine().take(4).map((f) => f.dst).toSet(), {0x0303});
+      expect(mine().elementAt(4).dst, broadcastId);
       expect(you.chat.through(sam.userId), 'Mia');
       // Nobody left at all: it says so.
       mia.chat.helpFriends = false;
@@ -283,6 +290,25 @@ void main() {
       fake.elapse(const Duration(seconds: 30));
       expect(room(you).last.text, 'at the station');
       expect(room(sam).last.text, 'at the station');
+    });
+  });
+
+  test('no relay takes it at first: Ada tries again', () {
+    fakeAsync((fake) {
+      final (:you, :sam, helpers: [ada], lora: _, :net) = scene(fake);
+      for (final r in net.all.values) {
+        r.refuses = true;
+      }
+      you.chat.sendText(testGroup, 'hi');
+      fake.elapse(const Duration(seconds: 50));
+      expect(room(ada), hasLength(1));
+      expect(room(sam), isEmpty);
+      for (final r in net.all.values) {
+        r.refuses = false;
+      }
+      fake.elapse(const Duration(minutes: 1));
+      expect(room(sam).single.text, 'hi');
+      expect(room(sam).single.senderName, 'You');
     });
   });
 

@@ -42,7 +42,8 @@ mixin _PollsAndPins on _ChatServiceCore {
               if (step == SendStep.failed) onLost();
             },
     );
-    return sayIfRefused ? refused : null;
+    // Online there is no second try by itself.
+    return sayIfRefused || route.net ? refused : null;
   }
 
   /// Asks [userId], who shares live in [conversationId], for more frequent

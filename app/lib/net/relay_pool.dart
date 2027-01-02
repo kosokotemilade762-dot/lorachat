@@ -13,6 +13,7 @@ class RelayPool {
     required this.onEvent,
     required this.onChanged,
     required this.now,
+    this.onCaughtUp = _nobody,
     List<String> relays = defaultRelays,
     Random? random,
   }) : _rng = random ?? Random() {
@@ -46,6 +47,8 @@ class RelayPool {
   final Future<RelaySocket> Function(String url) open;
   final void Function(NostrEvent e) onEvent;
   final void Function() onChanged;
+  final void Function() onCaughtUp;
+  static void _nobody() {}
   final DateTime Function() now;
   final Random _rng;
 
@@ -56,12 +59,26 @@ class RelayPool {
 
   /// A relay is connected.
   bool get online => _on && _relays.any((r) => r.socket != null);
-  /// Every relay has handed out what it kept for us.
-  bool get caughtUp =>
-      online &&
-      _relays
-          .where((r) => r.socket != null)
-          .every((r) => _filters.keys.every(r.done.contains));
+  /// Everything kept for us until then is here, from every relay. Null: not
+  /// yet. A connection can be dead without anybody knowing, so this is when
+  /// each was last heard, not now.
+  DateTime? get readUntil {
+    DateTime? least;
+    for (final r in _relays) {
+      if (r.socket == null) continue;
+      if (!_filters.keys.every(r.done.contains)) return null;
+      if (least == null || r.heardAt.isBefore(least)) least = r.heardAt;
+    }
+    return least;
+  }
+
+  /// Asks every relay for a sign of life.
+  void knock() {
+    for (final r in _relays) {
+      r.ask(_knock, _nothing);
+    }
+  }
+
   int get connected => _relays.where((r) => r.socket != null).length;
 
   void start() {
@@ -79,7 +96,7 @@ class RelayPool {
       r.retry?.cancel();
       r.fails = 0;
       r.retryAt = null;
-      r.leftAt = null;
+      r.reached.clear();
       r.close();
     }
     onChanged();
@@ -116,7 +133,7 @@ class RelayPool {
   void listen(String name, Iterable<String> boxes, DateTime since) {
     final list = boxes.toList();
     final was = _filters.remove(name);
-    final f = list.isEmpty ? null : _Filter(list, since, now());
+    final f = list.isEmpty ? null : _Filter(list, since);
     if (f != null) _filters[name] = f;
     for (final r in _relays) {
       if (f != null) {
@@ -219,6 +236,7 @@ class RelayPool {
     r
       ..socket = s
       ..openedAt = now()
+      ..heardAt = now()
       ..took = false
       ..refused = 0
       ..notes = _Budget(burst, perSecond, now())
@@ -230,12 +248,14 @@ class RelayPool {
         if (r.socket == s) _failed(r);
       },
     );
-    final left = r.leftAt?.subtract(overlap);
     for (final MapEntry(:key, value: f) in _filters.entries) {
-      // Here before with the same question: only what came since.
-      final again =
-          left != null && left.isAfter(f.since) && !f.askedAt.isAfter(left);
-      r.ask(key, f.from(again ? left : f.since));
+      // It answered this very question before: only what came since.
+      final (asked, until) = r.reached[key] ?? (null, f.since);
+      final from = until.subtract(overlap);
+      r.ask(
+        key,
+        f.from(identical(asked, f) && from.isAfter(f.since) ? from : f.since),
+      );
     }
     if (!_joined.isCompleted) _joined.complete();
     _joined = Completer();
@@ -243,7 +263,10 @@ class RelayPool {
   }
 
   void _failed(_Relay r) {
-    if (r.socket != null) r.leftAt = now();
+    for (final name in r.done) {
+      final f = _filters[name];
+      if (f != null) r.reached[name] = (f, r.heardAt);
+    }
     final up = r.openedAt;
     if (up != null && now().difference(up) > const Duration(minutes: 1)) {
       r.fails = 0;
@@ -269,7 +292,9 @@ class RelayPool {
   }
 
   void _onMessage(_Relay r, String text) {
-    r.silent = false;
+    r
+      ..silent = false
+      ..heardAt = now();
     if (text.length > maxMessage) return;
     // Answers have their own budget, so a flood of notes can't hide them.
     final budget = text.startsWith('["EVENT"') ? r.notes : r.others;
@@ -293,6 +318,7 @@ class RelayPool {
         if (!ok && (!r.took || r.refused >= 3)) _failed(r);
       case ['EOSE', final String name]:
         r.done.add(name);
+        if (name != _knock && readUntil != null) onCaughtUp();
       case ['CLOSED', final String name, ...] when _filters.containsKey(name):
         // It won't let us read: somebody else gets the place.
         _failed(r);
@@ -323,10 +349,9 @@ class _Budget {
 }
 
 class _Filter {
-  _Filter(this.boxes, this.since, this.askedAt);
+  _Filter(this.boxes, this.since);
   final List<String> boxes;
   final DateTime since;
-  final DateTime askedAt;
 
   Map<String, Object?> from(DateTime t) => {
     'kinds': [netKind],
@@ -346,8 +371,9 @@ class _Relay {
   DateTime? retryAt;
   Timer? retry;
 
-  /// When the last connection ended.
-  DateTime? leftAt;
+  /// How far it had handed out what was asked, when the connection ended.
+  final Map<String, (_Filter, DateTime)> reached = {};
+  DateTime heardAt = DateTime(0);
 
   /// Nothing was heard since it was asked for a sign of life.
   bool silent = false;

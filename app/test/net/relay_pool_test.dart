@@ -157,26 +157,79 @@ void main() {
     });
   });
 
+  /// One relay and nobody to take its place, asked for a day's notes.
+  ({RelayPool pool, FakeRelay relay, int Function() since}) lonely(
+    FakeAsync fake,
+  ) {
+    final net = FakeRelays();
+    for (final url in RelayPool.defaultRelays.skip(1)) {
+      net.all[url]!.down = true;
+    }
+    final relay = net.all['wss://nos.lol']!;
+    final a = phone(fake, net, 'a')
+      ..pool.start()
+      ..pool.listen('x', [boxHex], DateTime(2026, 12, 31));
+    fake.elapse(const Duration(seconds: 2));
+    int since() {
+      final asked = relay.sockets.single.said.lastWhere((m) => m[1] == 'x');
+      return (asked[2]! as Map)['since'] as int;
+    }
+
+    return (pool: a.pool, relay: relay, since: since);
+  }
+
   test('back after a break: asks only for what came since', () {
     fakeAsync((fake) {
-      final net = FakeRelays();
-      // Nobody else to take its place.
-      net.all['wss://nostr.mom']!.down = true;
-      net.all['wss://offchain.pub']!.down = true;
-      final a = phone(fake, net, 'a')
-        ..pool.start()
-        ..pool.listen('x', [boxHex], DateTime(2026, 12, 31));
+      final (:pool, :relay, :since) = lonely(fake);
+      final first = since();
       fake.elapse(const Duration(hours: 3));
-      int since(FakeRelay r) =>
-          (r.sockets.single.said.last[2]! as Map)['since'] as int;
-      final relay = net.all['wss://nos.lol']!;
-      final first = since(relay);
+      pool.knock(); // alive until here
+      fake.elapse(const Duration(seconds: 2));
       relay.down = true;
       fake.elapse(const Duration(seconds: 1));
       relay.down = false;
       fake.elapse(const Duration(minutes: 3));
-      expect(since(relay) - first, greaterThan(24 * 3600 + 2 * 3600));
-      a.pool.dispose();
+      // Midnight of the 31st was asked first; now 10 minutes before 3:00.
+      expect(since() - first, closeTo(24 * 3600 + 3 * 3600 - 600, 5));
+      pool.dispose();
+    });
+  });
+
+  test('asleep for hours: the sleep counts as not read', () {
+    fakeAsync((fake) {
+      final (:pool, :relay, :since) = lonely(fake);
+      final first = since();
+      expect(pool.readUntil, isNotNull);
+      relay.sockets.single.deaf = true;
+      fake.elapse(const Duration(hours: 2));
+      expect(pool.readUntil!.isBefore(DateTime(2027, 1, 1, 0, 1)), isTrue);
+      pool.hurry();
+      fake.elapse(const Duration(seconds: 15));
+      expect(since() - first, lessThan(24 * 3600));
+      pool.dispose();
+    });
+  });
+
+  test('cut off before it had handed out everything: asks it all again', () {
+    fakeAsync((fake) {
+      final (:pool, :relay, :since) = lonely(fake);
+      final first = since();
+      fake.elapse(const Duration(hours: 1));
+      relay.down = true;
+      fake.elapse(const Duration(seconds: 1));
+      relay
+        ..down = false
+        ..silent = true;
+      fake.elapse(const Duration(minutes: 3));
+      relay.down = true;
+      fake.elapse(const Duration(seconds: 1));
+      relay
+        ..down = false
+        ..silent = false;
+      fake.elapse(const Duration(minutes: 3));
+      // Not later than where the first connection had got to.
+      expect(since() - first, lessThan(24 * 3600));
+      pool.dispose();
     });
   });
 
