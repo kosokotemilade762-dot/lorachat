@@ -228,6 +228,25 @@ void main() {
     });
   });
 
+  test('a relay leaves halfway: the others do not count as everything', () {
+    fakeAsync((fake) {
+      final net = FakeRelays();
+      final slow = net.all['wss://nos.lol']!..silent = true;
+      final a = phone(fake, net, 'a')
+        ..pool.start()
+        ..pool.listen('x', [boxHex], DateTime(2026, 12, 31));
+      fake.elapse(const Duration(seconds: 2));
+      expect(a.pool.readUntil, isNull);
+      slow.down = true;
+      fake.elapse(const Duration(seconds: 30));
+      expect(a.pool.readUntil, isNull, reason: 'it may have more');
+      // But not for ever.
+      fake.elapse(const Duration(minutes: 11));
+      expect(a.pool.readUntil, isNotNull);
+      a.pool.dispose();
+    });
+  });
+
   test('cut off before it had handed out everything: asks it all again', () {
     fakeAsync((fake) {
       final (:pool, :relay, :since) = lonely(fake);

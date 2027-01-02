@@ -220,7 +220,8 @@ Future<AppServices> createServices({
     internet
       ..restoreRead(data.settings[InternetLink.readKey])
       ..onRead = ((saved) =>
-          unawaited(chatRepo.setSetting(InternetLink.readKey, saved)));
+          // After the messages it covers, which are written one by one.
+          store.saveSetting(InternetLink.readKey, saved));
     service.useInternet(internet);
   }
 

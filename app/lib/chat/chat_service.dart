@@ -1476,6 +1476,7 @@ abstract class _ChatServiceCore {
     Frame f,
     InnerPlaintext inner, {
     required bool fromBoard,
+    required bool overLora,
   });
   void _scheduleAnnounce();
   Future<String?> sendImage(

@@ -444,6 +444,32 @@ void main() {
     });
   });
 
+  test('my own receipt is tried again, helping friends or not', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], :net) = scene(fake);
+      sam.chat.helpFriends = false;
+      final before = net.notes.length;
+      ada.chat.sendText(ada.dm(sam), 'there?');
+      while (net.notes.length == before) {
+        fake.elapse(const Duration(milliseconds: 10));
+      }
+      // On its way to Sam. From here on they take nothing.
+      for (final r in net.all.values) {
+        r.refuses = true;
+      }
+      fake.elapse(const Duration(seconds: 2));
+      expect(sam.withApp(ada), hasLength(1));
+      net.setOnline('Ada', false); // so that she doesn't ask again
+      fake.elapse(const Duration(seconds: 10));
+      expect(net.notes, hasLength(before + 1));
+      for (final r in net.all.values) {
+        r.refuses = false;
+      }
+      fake.elapse(const Duration(minutes: 1));
+      expect(net.notes, hasLength(before + 2));
+    });
+  });
+
   test('a relay learns nothing readable, and every note is as long', () {
     fakeAsync((fake) {
       final (apps: [ada, sam], :net) = scene(fake);

@@ -43,6 +43,9 @@ class RelayPool {
   /// Notes one relay may bring: what was missed, then a steady pace.
   static const burst = 3000, perSecond = 20;
   static const _maxSeen = 6000;
+
+  /// A relay that left before it was done is waited for this long.
+  static const waitForRest = Duration(minutes: 10);
   static final _isNote = RegExp(r'^\s*\[\s*"EVENT"');
 
   final Future<RelaySocket> Function(String url) open;
@@ -66,6 +69,8 @@ class RelayPool {
   DateTime? get readUntil {
     DateTime? least;
     for (final r in _relays) {
+      // Gone halfway: it may have something no other relay has.
+      if (r.owesUntil?.isAfter(now()) ?? false) return null;
       if (r.socket == null) continue;
       if (!_filters.keys.every(r.done.contains)) return null;
       if (least == null || r.heardAt.isBefore(least)) least = r.heardAt;
@@ -98,6 +103,7 @@ class RelayPool {
       r.fails = 0;
       r.retryAt = null;
       r.reached.clear();
+      r.owesUntil = null;
       r.close();
     }
     onChanged();
@@ -265,6 +271,9 @@ class RelayPool {
   }
 
   void _failed(_Relay r) {
+    if (r.socket != null && !_filters.keys.every(r.done.contains)) {
+      r.owesUntil ??= now().add(waitForRest);
+    }
     for (final name in r.done) {
       final f = _filters[name];
       if (f != null) r.reached[name] = (f, r.heardAt);
@@ -320,6 +329,7 @@ class RelayPool {
         if (!ok && (!r.took || r.refused >= 3)) _failed(r);
       case ['EOSE', final String name] when _filters.containsKey(name):
         r.done.add(name);
+        if (_filters.keys.every(r.done.contains)) r.owesUntil = null;
         if (readUntil != null) onCaughtUp();
       case ['CLOSED', final String name, ...] when _filters.containsKey(name):
         // It won't let us read: somebody else gets the place.
@@ -376,6 +386,9 @@ class _Relay {
   /// How far it had handed out what was asked, when the connection ended.
   final Map<String, (_Filter, DateTime)> reached = {};
   DateTime heardAt = DateTime(0);
+
+  /// It left before it had handed out everything: until when to wait for it.
+  DateTime? owesUntil;
 
   /// Nothing was heard since it was asked for a sign of life.
   bool silent = false;

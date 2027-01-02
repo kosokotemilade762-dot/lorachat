@@ -621,12 +621,14 @@ mixin _Internet on _ChatServiceCore {
     Frame f,
     InnerPlaintext inner, {
     required bool fromBoard,
+    required bool overLora,
   }) {
     final who = inner.sender;
     if (group.id != ChatService.meshRoomId) {
       (_members[group.id] ??= {}).add(who);
     }
-    _messagesOnAir.add('$who:${f.msgId}');
+    // A copy over Bluetooth doesn't say that LoRa had it.
+    if (overLora) _messagesOnAir.add('$who:${f.msgId}');
     if (_messagesOnAir.length > 2048) {
       _messagesOnAir.remove(_messagesOnAir.first);
     }
@@ -688,6 +690,7 @@ mixin _Internet on _ChatServiceCore {
     Frame f, {
     required bool fromBoard,
     String? message,
+    bool own = false,
     int tries = 0,
   }) async {
     final net = _net;
@@ -697,9 +700,16 @@ mixin _Internet on _ChatServiceCore {
     late final Timer t;
     t = Timer(_upAgain, () {
       _upTimers.remove(t);
-      if (_messagesOnNet.contains(message) || !helpFriends) return;
+      if (_messagesOnNet.contains(message) || !(own || helpFriends)) return;
       unawaited(
-        _up(box, f, fromBoard: fromBoard, message: message, tries: tries + 1),
+        _up(
+          box,
+          f,
+          fromBoard: fromBoard,
+          message: message,
+          own: own,
+          tries: tries + 1,
+        ),
       );
     });
     _upTimers.add(t);
@@ -739,6 +749,6 @@ mixin _Internet on _ChatServiceCore {
       payload: payload,
     );
     _knownOnNet(f);
-    unawaited(_up(note.box, f, fromBoard: false));
+    unawaited(_up(note.box, f, fromBoard: false, own: true));
   }
 }
