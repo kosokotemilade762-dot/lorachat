@@ -78,6 +78,10 @@ class Conversation {
   /// This chat's own look, or null to use the main one (DECISIONS #90).
   ChatStyle? style;
 
+  /// A group that stays off the internet, for what this phone sends and reads
+  /// (DECISIONS #135).
+  bool radioOnly = false;
+
   /// Everything newer than the first schema, as JSON (null = nothing set).
   String? encodeExtra() => encodeExtraJson({
     if (style != null) 'st': style!.toJson(),
@@ -88,6 +92,7 @@ class Conversation {
       ],
     if (places.isNotEmpty) 'pl': [for (final p in places.values) p.toJson()],
     if (avatar != null) 'av': avatar,
+    if (radioOnly) 'ro': true,
     if (pinOrder != null) 'pin': pinOrder,
     if (mutedUntil != null) 'mu': mutedUntil!.millisecondsSinceEpoch,
   });
@@ -97,6 +102,7 @@ class Conversation {
     pinOrder = j['pin'] as int?;
     style = ChatStyle.fromJson(j['st']);
     avatar = j['av'] as int?;
+    radioOnly = j['ro'] == true;
     final ti = (j['ti'] as List?)?.cast<int>();
     if (ti != null) {
       timer = DisappearTimer.of(ti[0]);

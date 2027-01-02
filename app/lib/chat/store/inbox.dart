@@ -47,6 +47,13 @@ mixin _InboxTools on _ChatStoreCore {
     _saveConversation(c);
   }
 
+  void setRadioOnly(String conversationId, bool v) {
+    final c = _conversations[conversationId];
+    if (c == null || c.radioOnly == v) return;
+    c.radioOnly = v;
+    _saveConversation(c);
+  }
+
   List<ChatFolder> get folders => List.unmodifiable(_folders);
 
   ChatFolder? folder(String? id) {

@@ -19,8 +19,10 @@ import '../media/image_shrink.dart';
 import '../media/image_transfer.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/bridge_payload.dart';
+import '../protocol/crc16.dart';
 import '../protocol/frame.dart';
 import '../protocol/image_payloads.dart';
+import '../net/internet_link.dart';
 import '../protocol/location_list.dart';
 import '../protocol/payloads.dart';
 import '../protocol/phone_message.dart';
@@ -32,6 +34,7 @@ part 'service/announcing.dart';
 part 'service/history.dart';
 part 'service/history_lora.dart';
 part 'service/images.dart';
+part 'service/internet.dart';
 part 'service/location_lists.dart';
 part 'service/locations.dart';
 part 'service/photos.dart';
@@ -66,18 +69,26 @@ enum VerifyOutcome {
 
 /// Where a message goes out, and our own address there.
 class _Route {
-  const _Route(this.link, this.nodeId, {this.toGuest = false});
+  const _Route(
+    this.link,
+    this.nodeId, {
+    this.toGuest = false,
+    this.net = false,
+  });
   final NodeLink link;
   final int nodeId;
 
   /// Over LoRa to someone behind a bridge (PROTOCOL.md §7.7).
   final bool toGuest;
 
+  /// Over the internet and nothing else (PROTOCOL.md §8).
+  final bool net;
+
   /// Over Bluetooth, straight to phones nearby.
   bool get phones => link.isPhones;
 
   /// Addresses are phone IDs instead of boards'.
-  bool get phoneIds => phones || toGuest;
+  bool get phoneIds => phones || toGuest || net;
 }
 
 /// How far a message got: the board (or a phone) took it, it went out, or it
@@ -100,6 +111,7 @@ class _Pending {
     this.roomAck = false,
     this.demo = false,
     this.phones = false,
+    this.net = false,
     this.onResult,
   }) : viaPhones = phones;
   final String conversationId;
@@ -114,6 +126,16 @@ class _Pending {
 
   /// Where the last try went.
   bool viaPhones;
+
+  /// There is no other way than the internet.
+  final bool net;
+
+  /// A relay has it, in its receiver's own mailbox.
+  bool onNet = false;
+  int netTries = 0;
+
+  /// Running while a relay is being asked to take it.
+  Future<bool>? netBusy;
 
   /// Sent over LoRa, and a phone nearby took a copy.
   bool copied = false;
@@ -134,7 +156,7 @@ class _Pending {
     lost = !sent;
     onResult?.call(
       sent ? SendStep.sent : SendStep.failed,
-      phones: viaPhones ? took : null,
+      phones: viaPhones || net ? took : null,
     );
     onResult = null;
   }
@@ -186,6 +208,7 @@ class ChatService extends _ChatServiceCore
         _History,
         _HistoryLora,
         _Images,
+        _Internet,
         _LocationLists,
         _Locations,
         _Photos,
@@ -309,6 +332,7 @@ class ChatService extends _ChatServiceCore
 
   static const notHanded = 'Your board did not take the message';
   static const notHandedToPhone = 'No phone nearby took the message';
+  static const notOnNet = 'The internet did not take the message';
 
   /// The board answers every message with TX_DONE. If none comes (a lost
   /// notification, a restarted board), stop waiting: its queue is never this
@@ -486,7 +510,8 @@ abstract class _ChatServiceCore {
     final most = replyTo == null ? maxTextBytes : maxReplyBytes;
     if (utf8.encode(trimmed).length > most) return 'Message is too long';
     final (conv, peer, route, error) = _ready(conversationId);
-    // The board is gone for a moment: the message waits for it.
+    // The board is gone for a moment: the message waits for it, and goes over
+    // the internet meanwhile.
     final hold = error != null && link.boardGone && conv != null;
     if (error != null && !hold) return error;
 
@@ -525,6 +550,7 @@ abstract class _ChatServiceCore {
 
     if (hold) {
       _held[msgId] = (conv: conv, inner: inner);
+      unawaited(_heldToNet(msgId, conv, inner));
       return null;
     }
     await _queue(msgId, conv, peer, route!, inner, roomAck: peer == null);
@@ -538,7 +564,9 @@ abstract class _ChatServiceCore {
   void _sendHeld() {
     for (final MapEntry(key: msgId, value: h) in _held.entries.toList()) {
       // Left meanwhile; a room joined again by that name may not be the same.
-      if (!identical(store.conversation(h.conv.id), h.conv)) {
+      final m = store.findOutgoing(msgId)?.$2;
+      if (!identical(store.conversation(h.conv.id), h.conv) ||
+          m?.status == DeliveryStatus.delivered) {
         _held.remove(msgId);
         continue;
       }
@@ -674,7 +702,9 @@ abstract class _ChatServiceCore {
       if (peer == null) return (null, null, null, 'Unknown contact');
     }
     final route =
-        _routeTo(peer) ?? (sos ? _route(phones: !link.isPhones) : null);
+        _routeTo(peer) ??
+        (sos ? _route(phones: !link.isPhones) : null) ??
+        _netRoute(conv);
     if (route == null) {
       return (
         conv,
@@ -684,6 +714,8 @@ abstract class _ChatServiceCore {
       );
     }
     if (peer != null && _addressOf(peer, route) == noBoardId) {
+      final net = _netRoute(conv);
+      if (net != null) return (conv, peer, net, null);
       return (
         null,
         null,
@@ -717,21 +749,23 @@ abstract class _ChatServiceCore {
       ttl: ttl ?? this.ttl,
       repeat: repeat && peer == null,
       imageOffer: imageOffer && peer != null,
-      roomAck: roomAck && peer == null,
+      roomAck: roomAck && peer == null && !route.net,
       demo: route.link.isDemo,
       phones: route.phones,
+      net: route.net,
       onResult: onResult,
     );
-    if (pending.isDm) {
-      final m = store.findOutgoing(pending.bubbleId)?.$2;
-      pending.carriedBefore = m?.carriedBy ?? 0;
-    }
+    final m = store.findOutgoing(pending.bubbleId)?.$2;
+    if (pending.isDm) pending.carriedBefore = m?.carriedBy ?? 0;
+    pending.onNet = msgId == pending.bubbleId && (m?.onNet ?? false);
     _pending[msgId] = pending;
     if (pending.repeat) _repeatFrame[pending.bubbleId] = msgId;
     return await _transmit(msgId, pending, conv, route)
         ? null
         : (route.phones
               ? ChatService.notHandedToPhone
+              : route.net
+              ? ChatService.notOnNet
               : ChatService.notHanded);
   }
 
@@ -744,8 +778,8 @@ abstract class _ChatServiceCore {
     Conversation conv,
     _Route route,
   ) async {
-    if (p.imageOffer && route.toGuest) {
-      _fail(msgId); // a bridge doesn't carry pictures
+    if (p.imageOffer && (route.toGuest || route.net)) {
+      _fail(msgId); // neither a bridge nor the internet carries pictures
       return false;
     }
     p.viaPhones = route.phones;
@@ -753,6 +787,14 @@ abstract class _ChatServiceCore {
       final Peer? peer = p.isDm ? store.peer(p.peerUserId!) : null;
       if (p.isDm && peer == null) throw StateError('peer gone');
       unawaited(_copyToPhones(msgId, p, conv, peer));
+      final net = _toNet(msgId, p, conv, peer);
+      if (route.net) {
+        if (!await net) throw StateError('no relay took it');
+        if (_pending[msgId] == p) {
+          _onTxDone(BleTxDone(msgId: msgId, status: TxStatus.sent));
+        }
+        return true;
+      }
       final send = await _seal(
         route,
         conv,
@@ -916,12 +958,13 @@ abstract class _ChatServiceCore {
     // A picture stays on the network it was offered on.
     final route = p.imageOffer
         ? _route(phones: p.phones)
-        : _routeTo(store.peer(p.peerUserId!));
+        : _routeTo(store.peer(p.peerUserId!)) ??
+              (conv == null ? null : _netRoute(conv));
     if (p.attempts >= ackWaits.length ||
         conv == null ||
         route == null ||
         route.link.isDemo != p.demo) {
-      if (!_leaveToCouriers(msgId, p)) _fail(msgId);
+      if (!_leaveToCouriers(msgId, p)) _fail(msgId); // or it waits online
       return;
     }
     _transmit(msgId, p, conv, route);
@@ -946,7 +989,8 @@ abstract class _ChatServiceCore {
 
   Timer? _carriedTimer;
 
-  /// Texts that couriers have had for a day without an answer have failed.
+  /// Texts that couriers, or relays on the internet, have had for a day
+  /// without an answer have failed.
   void _watchCarried() {
     _carriedTimer?.cancel();
     final now = link.now();
@@ -954,7 +998,8 @@ abstract class _ChatServiceCore {
     for (final conv in store.allConversations) {
       for (final m in conv.messages) {
         if (!m.outgoing ||
-            m.carriedBy == 0 ||
+            m.carriedBy == 0 &&
+                !(m.onNet && conv.kind == ConversationKind.direct) ||
             m.status != DeliveryStatus.transmitted) {
           continue;
         }
@@ -1087,6 +1132,7 @@ abstract class _ChatServiceCore {
         _leaveToCouriers(msgId, waiting)) {
       return;
     }
+    if (waiting != null && _leaveOnNet(msgId, waiting)) return;
     final p = _pending.remove(msgId);
     p?.cancelTimers();
     p?.report(false);
@@ -1137,7 +1183,8 @@ abstract class _ChatServiceCore {
             (e) =>
                 e.value.ackTimer == null &&
                 e.value.viaPhones == link.isPhones &&
-                !e.value.copied,
+                !e.value.copied &&
+                !e.value.net,
           )
           .map((e) => e.key)
           .toList();
@@ -1193,8 +1240,15 @@ abstract class _ChatServiceCore {
     if (t.status != TxStatus.sent) {
       // First try rejected by the board: tell the user now.
       // A rejected retry just counts as a lost attempt.
-      if (p.attempts == 1 && !p.copied) {
-        _fail(t.msgId);
+      if (p.attempts == 1 && !p.copied && !p.onNet) {
+        final asking = p.netBusy;
+        if (asking == null) return _fail(t.msgId);
+        // A relay may still take it.
+        p.attempts = 0;
+        asking.then((ok) {
+          if (_pending[t.msgId] != p) return;
+          ok || p.onNet ? _onTxDone(t) : _fail(t.msgId);
+        });
         return;
       }
       p.report(false);
@@ -1261,7 +1315,8 @@ abstract class _ChatServiceCore {
     final since = link.now().subtract(ChatService.resendFailedWithin);
     for (final m in conv.messages.toList()) {
       final carried =
-          m.status == DeliveryStatus.transmitted && m.carriedBy > 0;
+          m.status == DeliveryStatus.transmitted &&
+          (m.carriedBy > 0 || m.onNet);
       if (!m.outgoing ||
           (m.status != DeliveryStatus.failed && !carried) ||
           _pending.containsKey(m.msgId) ||
@@ -1377,11 +1432,21 @@ abstract class _ChatServiceCore {
     _disposeHistory();
     _disposeHistoryLora();
     _disposePhotos();
+    _disposeNet();
   }
 
   // ------------------------------------------- what the core uses of its parts
 
   Future<bool> announceNow({bool signed});
+  Future<AnnounceProof> _announceProof({int? node});
+  _Route? _netRoute(Conversation conv);
+  Future<bool> _toNet(int msgId, _Pending p, Conversation conv, Peer? peer);
+  Future<void> _heldToNet(int msgId, Conversation conv, Uint8List inner);
+  bool _leaveOnNet(int msgId, _Pending p);
+  Future<void> _announceOnNet();
+  void _metOnNet(int userId, NetNote note, {required bool isNew});
+  void _ackOnNet(Peer peer, Frame dmFrame, Uint8List payload, NetNote note);
+  void _disposeNet();
   void _scheduleAnnounce();
   Future<String?> sendImage(
     String conversationId,
@@ -1492,6 +1557,7 @@ abstract class _ChatServiceCore {
     required int ageS,
     required bool isPeerReplay,
     required bool viaPhones,
+    NetNote? net,
   });
   void _onAnnounce(
     Frame f,
@@ -1500,6 +1566,7 @@ abstract class _ChatServiceCore {
     required bool live,
     required bool viaPhones,
     required bool bridged,
+    NetNote? net,
   });
   Future<void> _announceOn(NodeLink out);
   Future<void> _proveSos(int userId);

@@ -353,6 +353,8 @@ class _MessageBubbleState extends State<MessageBubble>
               child: Text(
                 m.copied
                     ? 'Passed on by ${m.missedFrom}'
+                    : m.missedFrom == ChatMessage.fromNet
+                    ? 'Missed · from the internet'
                     : "Missed · from ${m.missedFrom}'s phone",
                 style: text.labelMedium?.copyWith(
                   color: AppColors.textSecondary,

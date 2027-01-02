@@ -122,6 +122,12 @@ String formatOutgoingTimes(ChatMessage m) {
     return '$time · carried by '
         '${m.carriedBy == 1 ? '1 phone' : '${m.carriedBy} phones'}';
   }
+  // A relay has it. Only "delivered" says that they do.
+  if (m.onNet &&
+      (m.status == DeliveryStatus.handed ||
+          m.status == DeliveryStatus.transmitted)) {
+    return '$time · on the internet';
+  }
   return time;
 }
 

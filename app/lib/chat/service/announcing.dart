@@ -16,6 +16,7 @@ mixin _Announcing on _ChatServiceCore {
       ?link.on(phones: false),
       ?link.on(phones: true),
     ].where((l) => l.state == LinkState.connected).toList();
+    unawaited(_announceOnNet());
     if (outs.isEmpty || store.me.nickname.isEmpty) return false;
     _lastAnnounceAt = link.now();
     for (final out in outs) {
@@ -46,11 +47,12 @@ mixin _Announcing on _ChatServiceCore {
     );
   }
 
-  Future<AnnounceProof> _announceProof() async {
+  @override
+  Future<AnnounceProof> _announceProof({int? node}) async {
     final me = keys.identity;
     final signKey = await me.signKey();
     final at = link.now().millisecondsSinceEpoch ~/ 1000;
-    final node = _route(phones: false)?.nodeId ?? noNode;
+    node ??= _route(phones: false)?.nodeId ?? noNode;
     final part = AnnouncePayload.signedPart(
       publicKey: me.publicKey,
       signKey: signKey,
@@ -124,6 +126,7 @@ mixin _Announcing on _ChatServiceCore {
     required bool live,
     required bool viaPhones,
     required bool bridged,
+    NetNote? net,
   }) {
     final a = AnnouncePayload.decode(f.payload);
     final uid = userIdFromPublicKey(a.publicKey);
@@ -137,10 +140,21 @@ mixin _Announcing on _ChatServiceCore {
       if (!viaPhones && proof.node != f.src) return; // sent on by a stranger
       _proving = Future.wait([
         ?_proving,
-        _checkAnnounce(a, proof, uid, rssi, ageS, live, viaPhones, bridged),
+        _checkAnnounce(
+          a,
+          proof,
+          uid,
+          rssi,
+          ageS,
+          live,
+          viaPhones,
+          bridged,
+          net,
+        ),
       ]);
       return;
     }
+    if (net != null) return; // there they are always signed
     // A short one proves nothing: anyone can send it. It can introduce
     // someone, but not change what we know about a contact.
     final trusted =
@@ -169,6 +183,7 @@ mixin _Announcing on _ChatServiceCore {
     bool live,
     bool viaPhones,
     bool bridged,
+    NetNote? net,
   ) async {
     final part = AnnouncePayload.signedPart(
       publicKey: a.publicKey,
@@ -190,6 +205,7 @@ mixin _Announcing on _ChatServiceCore {
     // Recorded earlier and sent again. (A last time in the future was a wrong
     // clock.)
     final last = known?.provenAt ?? 0;
+    final isNew = known == null;
     if (p.at < last && last <= _nowS()) return;
     _meet(
       a,
@@ -203,6 +219,7 @@ mixin _Announcing on _ChatServiceCore {
       viaPhones: viaPhones,
       bridged: bridged,
     );
+    if (net != null) _metOnNet(uid, net, isNew: isNew);
     await _proveSos(uid);
   }
 

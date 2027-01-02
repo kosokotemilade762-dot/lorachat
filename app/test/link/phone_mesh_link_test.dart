@@ -21,6 +21,7 @@ import 'package:lorachat/link/switchable_node_link.dart';
 import 'package:lorachat/location/location_service.dart';
 import 'package:lorachat/location/position_source.dart';
 import 'package:lorachat/media/image_shrink.dart';
+import 'package:lorachat/net/internet_link.dart';
 import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/image_payloads.dart';
@@ -30,6 +31,7 @@ import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/ui/format.dart';
 
 import '../chat/location_test.dart' show FakePositions;
+import '../support/fake_relays.dart';
 import '../support/group.dart';
 import 'ble_node_link_test.dart' show FakeTransport;
 
@@ -159,6 +161,7 @@ class App {
     DemoWorld world, {
     int chunk = 182,
     ChatRepository? repo,
+    FakeRelays? net,
   }) {
     final now = fake.getClock(DateTime(2026, 12, 24, 20)).now;
     radio = FakePhone(air, name, chunk: chunk);
@@ -181,15 +184,30 @@ class App {
       me: LocalUser(userId: id.userId, nickname: name),
       repo: repo,
     );
+    final cipher = MeshCipher(keys, peerPublicKey: store.publicKeyOf);
     chat = ChatService(
       link: link,
       store: store,
-      cipher: MeshCipher(keys, peerPublicKey: (u) => store.peer(u)?.publicKey),
+      cipher: cipher,
       keys: keys,
       random: Random(name.hashCode + 1),
     );
     chat.ensureMeshRoom();
     chat.syncHistory(phones);
+    internet = net == null
+        ? null
+        : InternetLink(
+            cipher: cipher,
+            userId: id.userId,
+            open: net.forPhone(name),
+            sign: fakeSign,
+            random: Random(name.hashCode + 3),
+            now: now,
+          );
+    if (internet case final i?) {
+      chat.useInternet(i);
+      i.start();
+    }
     fake.flushMicrotasks();
   }
   late final FakePhone radio;
@@ -198,6 +216,9 @@ class App {
   late final SwitchableNodeLink link;
   late final ChatStore store;
   late final ChatService chat;
+
+  /// Only with relays to talk to.
+  late final InternetLink? internet;
 
   int get userId => store.me.userId;
   String dm(App other) => chat.openDirect(store.peer(other.userId)!);
