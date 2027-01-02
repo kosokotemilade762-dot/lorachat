@@ -69,6 +69,9 @@ class FakeRelay {
   final List<Map<String, Object?>> events = [];
   final List<FakeSocket> sockets = [];
   bool refuses = false;
+
+  /// Takes connections, and never answers.
+  bool silent = false;
   bool _down = false;
   bool get down => _down;
   set down(bool v) {
@@ -116,7 +119,7 @@ class FakeSocket implements RelaySocket {
   @override
   void send(String text) {
     if (_out.isClosed) throw StateError('closed');
-    if (deaf) return;
+    if (deaf || relay.silent) return;
     final m = jsonDecode(text) as List;
     said.add(m);
     switch (m) {

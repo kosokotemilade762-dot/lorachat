@@ -62,6 +62,7 @@ mixin _Locations on _ChatServiceCore {
   }) async {
     final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return (null, error);
+    if (route!.net) return (null, ChatService.needsRadio);
     final near = phonesOnly ? _route(phones: true) : null;
     if (phonesOnly &&
         (near == null || peer != null && !near.link.reaches(peer.userId))) {
@@ -93,7 +94,7 @@ mixin _Locations on _ChatServiceCore {
       );
       _latestFrame[id] = id;
       _wentFar[id] = (fix.point, now);
-      await _queue(id, conv!, peer, route!, inner, repeat: true);
+      await _queue(id, conv!, peer, route, inner, repeat: true);
       return (id, null);
     }
     store.updateLocation(conversationId, bubbleId, (l) {
@@ -115,7 +116,7 @@ mixin _Locations on _ChatServiceCore {
         !always &&
         last != null &&
         now.difference(last.$2) < ChatService.farAnyway;
-    if (lately && !route!.phones) {
+    if (lately && !route.phones) {
       if (peer == null && _listsOthers(conversationId)) {
         _planList(conversationId); // in there, with the people we help
         return (bubbleId, null);
@@ -124,13 +125,13 @@ mixin _Locations on _ChatServiceCore {
       if (!moved || route.toGuest) return (bubbleId, null);
     }
     // In Bluetooth mode somebody else's board has to do the work.
-    final nearbyOnly = lately && route!.phones;
+    final nearbyOnly = lately && route.phones;
     if (!nearbyOnly) _wentFar[bubbleId] = (fix.point, now);
     await _queueUpdate(
       bubbleId,
       conv!,
       peer,
-      route!,
+      route,
       inner,
       repeat: true,
       nearbyOnly: nearbyOnly,
@@ -152,6 +153,10 @@ mixin _Locations on _ChatServiceCore {
     });
     final (conv, peer, route, error) = _ready(conversationId);
     if (error != null) return error;
+    if (route!.net) {
+      _dropRepeat(bubbleId); // it must not say "live" later
+      return ChatService.needsRadio;
+    }
     final fix = GeoFix(
       last.point!,
       accuracyM: last.accuracyM.toDouble(),
@@ -161,7 +166,7 @@ mixin _Locations on _ChatServiceCore {
       bubbleId,
       conv!,
       peer,
-      route!,
+      route,
       _locationInner(now, fix, LocationMode.liveEnd, 0),
       repeat: true,
     );
@@ -329,6 +334,13 @@ mixin _Locations on _ChatServiceCore {
     return n;
   }
 
+  /// The frame before is out of date: no more tries and no second copy.
+  void _dropRepeat(int bubbleId) {
+    final prev = _latestFrame[bubbleId];
+    if (prev != null) _pending.remove(prev)?.cancelTimers();
+    _repeatTimers.remove(bubbleId)?.cancel();
+  }
+
   /// Sends a new frame for an existing bubble. A DM update makes the
   /// previous frame obsolete, so its retries stop (PROTOCOL.md §3.6.2).
   Future<String?> _queueUpdate(
@@ -342,10 +354,7 @@ mixin _Locations on _ChatServiceCore {
     bool nearbyOnly = false,
     SendResult? onResult,
   }) async {
-    final prev = _latestFrame[bubbleId];
-    if (prev != null) _pending.remove(prev)?.cancelTimers();
-    // The previous frame's second copy is out of date now.
-    _repeatTimers.remove(bubbleId)?.cancel();
+    _dropRepeat(bubbleId);
     final frameId = _rng.nextInt(0xFFFFFFFF) + 1;
     _latestFrame[bubbleId] = frameId;
     if (nearbyOnly) route.link.stayNearby(frameId);

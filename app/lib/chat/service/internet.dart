@@ -4,7 +4,6 @@ part of '../chat_service.dart';
 mixin _Internet on _ChatServiceCore {
   InternetLink? _net;
   InternetLink? get internet => _net;
-  StreamSubscription<NetNote>? _netSub;
   Timer? _netAnnouncer;
   DateTime? _netAnnouncedAt;
 
@@ -24,15 +23,15 @@ mixin _Internet on _ChatServiceCore {
   void useInternet(InternetLink net) {
     _net = net
       ..boxes = _boxes
-      ..onOnline = _onOnline;
-    _netSub = net.notes.listen(_onNote);
+      ..onOnline = _onOnline
+      ..onNote = _onNote;
     _bridge?.onForOthers = _passUp;
     store.addListener(net.refresh);
   }
 
   @override
   void _disposeNet() {
-    _netSub?.cancel();
+    _net?.onNote = null;
     _bridge?.onForOthers = null;
     for (final t in _upTimers) {
       t.cancel();
@@ -90,6 +89,7 @@ mixin _Internet on _ChatServiceCore {
 
   /// What never goes there: what disappears, what is only true for a moment,
   /// and questions that are for people nearby.
+  @override
   bool _mayGo(Conversation c, InnerPlaintext inner) {
     if (!mayUseInternet(c)) return false;
     final ext = inner.ext;
@@ -104,8 +104,12 @@ mixin _Internet on _ChatServiceCore {
           ext is GroupSosBody ||
           ext is SosSeenBody;
     }
-    return inner.sos == null && inner.location?.mode != LocationMode.live;
+    return inner.sos == null && _noLive(inner);
   }
+
+  /// The end of a live share has a position in it too.
+  static bool _noLive(InnerPlaintext i) =>
+      i.location == null || i.location!.mode == LocationMode.pin;
 
   List<NetBox> _boxes() {
     if (link.isDemo) return const [];
@@ -165,7 +169,13 @@ mixin _Internet on _ChatServiceCore {
     ]..sort((a, b) => last(b).compareTo(last(a)));
   }
 
-  final Map<int, (_Pending, Conversation, DateTime)> _later = {};
+  /// [bubble]: it is a message of yours that shows how far it got.
+  final Map<
+    int,
+    ({_Pending p, Conversation conv, DateTime at, bool bubble})
+  >
+  _later = {};
+  final Map<String, DateTime> _helloKeptAt = {};
 
   @override
   Future<bool> _toNet(
@@ -181,7 +191,14 @@ mixin _Internet on _ChatServiceCore {
       return Future.value(false);
     }
     if (!n.online) {
-      if (!p.onNet) _later[msgId] = (p, conv, link.now());
+      if (!p.onNet) {
+        _later[msgId] = (
+          p: p,
+          conv: conv,
+          at: link.now(),
+          bubble: store.findOutgoing(p.bubbleId) != null,
+        );
+      }
       if (_later.length > _maxLater) _later.remove(_later.keys.first);
       return Future.value(false);
     }
@@ -200,10 +217,11 @@ mixin _Internet on _ChatServiceCore {
     // Nobody answered: somebody in a group you share may bring it to them.
     final wide = peer != null && (p.netTries > 0 || !isOnline(peer.userId));
     final boxes = [
-      if (!p.onNet)
-        peer == null
-            ? NetBox.room(conv.id, conv.roomTag!)
-            : NetBox.dm(peer.userId),
+      // A DM again on every try: maybe only the receipt got lost.
+      if (peer != null)
+        NetBox.dm(peer.userId)
+      else if (!p.onNet)
+        NetBox.room(conv.id, conv.roomTag!),
       if (wide)
         for (final g in _sharedGroups(peer.userId).take(3))
           NetBox.room(g.id, g.roomTag!),
@@ -224,8 +242,8 @@ mixin _Internet on _ChatServiceCore {
       _knownOnNet(f);
       _keepOwn(route, conv, s, p.inner);
       final took = await Future.wait(boxes.map((b) => n.put(b, f)));
-      if (!p.onNet && took.first) p.onNet = true;
       if (!took.contains(true)) return p.onNet;
+      p.onNet = true;
     } catch (e) {
       debugPrint('Internet: not sent: $e');
       return p.onNet;
@@ -279,10 +297,10 @@ mixin _Internet on _ChatServiceCore {
     final since = link.now().subtract(laterFor);
     final waiting = _later.entries.toList();
     _later.clear();
-    for (final MapEntry(key: msgId, value: (p, conv, at)) in waiting) {
+    for (final MapEntry(key: msgId, value: (:p, :conv, :at, :bubble))
+        in waiting) {
       // Deleted, sent again by hand, or there already.
       final m = store.findOutgoing(p.bubbleId)?.$2;
-      final bubble = msgId == p.bubbleId;
       if (at.isBefore(since) ||
           bubble && (m == null || m.status == DeliveryStatus.delivered) ||
           !identical(store.conversation(conv.id), conv)) {
@@ -304,26 +322,38 @@ mixin _Internet on _ChatServiceCore {
     final now = link.now();
     if (last != null && now.difference(last).inSeconds.abs() < 20) return;
     _netAnnouncedAt = now;
-    final frame = Frame(
-      type: FrameType.announce,
-      ttl: 0,
-      src: phoneIdOf(store.me.userId),
-      dst: broadcastId,
-      msgId: randomId(),
-      payload: AnnouncePayload(
-        publicKey: keys.identity.publicKey,
-        nickname: store.me.nickname,
-        proof: await _announceProof(node: noNode),
-      ).encode(),
-    );
+    final payload = AnnouncePayload(
+      publicKey: keys.identity.publicKey,
+      nickname: store.me.nickname,
+      proof: await _announceProof(node: noNode),
+    ).encode();
     final boxes = [
       for (final c in placeGroups)
         if (mayUseInternet(c)) NetBox.room(c.id, c.roomTag!),
       for (final id in store.preVerified.take(maxPeople)) NetBox.dm(id),
     ];
     for (final b in boxes) {
-      // In a group the next one follows soon; the other waits for somebody.
-      await n.put(b, frame, keepS: b.isRoom ? netKeepHelloS : null);
+      // In a group the next one follows soon. Now and then one stays as long
+      // as the messages, for whoever reads those later.
+      final kept = _helloKeptAt[b.id];
+      final keep =
+          !b.isRoom ||
+          kept == null ||
+          now.difference(kept) >= const Duration(hours: 2);
+      final ok = await n.put(
+        b,
+        // Its own id in each group, or somebody in two hears it in one only.
+        Frame(
+          type: FrameType.announce,
+          ttl: 0,
+          src: phoneIdOf(store.me.userId),
+          dst: broadcastId,
+          msgId: randomId(),
+          payload: payload,
+        ),
+        keepS: keep ? null : netKeepHelloS,
+      );
+      if (ok && keep) _helloKeptAt[b.id] = now;
     }
   }
 
@@ -438,9 +468,8 @@ mixin _Internet on _ChatServiceCore {
   /// Members who can only be reached by radio.
   bool _someoneNeedsLora(Conversation group) => _onLora.keys.any(
     (u) =>
-        _isOnLora(u) &&
-        !_isIn(group.id, u) &&
-        _isMember(group, u),
+        // Online, but maybe with this group on "Radio only".
+        _isOnLora(u) && !_isIn(group.id, u) && _isMember(group, u),
   );
 
   /// A group message that came over the internet: to LoRa, if it is one worth
@@ -460,25 +489,37 @@ mixin _Internet on _ChatServiceCore {
     }
     if (fromBoard) return; // somebody else's LoRa: an envelope can't say so
     if (bridge == null || !_canHelp || ageS > freshFor.inSeconds) return;
-    if (_isOnLora(inner.sender) || !_someoneNeedsLora(group)) return;
+    if (!_someoneNeedsLora(group)) return;
     final ext = inner.ext;
     final sos = ext is GroupSosBody;
     final worth = ext != null
         ? sos || ext is PlaceBody || ext is TimerBody
-        : !inner.isReaction && inner.location?.mode != LocationMode.live;
+        : !inner.isReaction && _noLive(inner);
     if (!worth) return;
-    if (sos) {
-      unawaited(bridge.fromInternet(f, urgent: true));
-      return;
+    void go() {
+      if (_messagesOnAir.contains('${inner.sender}:${f.msgId}')) return;
+      if (sos) {
+        unawaited(bridge.fromInternet(f, urgent: true));
+        return;
+      }
+      final wait = _turn(f.msgId);
+      unawaited(
+        _afterHello(
+          inner.sender,
+          () => bridge.fromInternet(f, waitMs: wait),
+          waitMs: wait,
+        ),
+      );
     }
-    final wait = _turn(f.msgId);
-    unawaited(
-      _afterHello(
-        inner.sender,
-        () => bridge.fromInternet(f, waitMs: wait),
-        waitMs: wait,
-      ),
-    );
+
+    if (!_isOnLora(inner.sender)) return go();
+    // Their own board may be sending it. Or they walked off.
+    late final Timer t;
+    t = Timer(sos ? ownBoardFirst ~/ 2 : ownBoardFirst, () {
+      _upTimers.remove(t);
+      go();
+    });
+    _upTimers.add(t);
   }
 
   /// How long to hold back, in ms. Everybody with signal and a board works out
@@ -498,6 +539,12 @@ mixin _Internet on _ChatServiceCore {
     );
     return min(before.length, 4) * turnMs + _rng.nextInt(300);
   }
+
+  /// Long enough for a message to come over a few boards.
+  static const ownBoardFirst = Duration(seconds: 6);
+
+  /// Group messages heard over the radio, by sender and id.
+  final _messagesOnAir = <String>{};
 
   /// Longer than a full frame and its envelope take to be heard.
   static const turnMs = 1200;
@@ -552,6 +599,9 @@ mixin _Internet on _ChatServiceCore {
         (last == null || now.difference(last) >= introduceEvery)) {
       _introduced[userId] = now;
       final sent = _bridge?.fromInternet(hello, waitMs: waitMs);
+      if (sent == null && !(_bridge?.crossed(hello) ?? false)) {
+        _introduced.remove(userId); // no room for it: next time
+      }
       if (sent != null) {
         final ok = await sent.timeout(
           const Duration(seconds: 15),
@@ -571,10 +621,16 @@ mixin _Internet on _ChatServiceCore {
     Frame f,
     InnerPlaintext inner, {
     required bool fromBoard,
+    required bool overLora,
   }) {
     final who = inner.sender;
     if (group.id != ChatService.meshRoomId) {
       (_members[group.id] ??= {}).add(who);
+    }
+    // A copy over Bluetooth doesn't say that LoRa had it.
+    if (overLora) _messagesOnAir.add('$who:${f.msgId}');
+    if (_messagesOnAir.length > 2048) {
+      _messagesOnAir.remove(_messagesOnAir.first);
     }
     if (!_canHelp || !mayUseInternet(group) || isOnline(who)) return;
     final box = NetBox.room(group.id, group.roomTag!);
@@ -585,9 +641,8 @@ mixin _Internet on _ChatServiceCore {
         (last == null || now.difference(last) >= introduceEvery)) {
       _introducedUp[(group.id, who)] = now;
       _keepFew(_introducedUp);
-      if (_knownOnNet(hello)) {
-        unawaited(_net?.put(box, _resting(hello), fromBoard: true));
-      }
+      _knownOnNet(hello);
+      unawaited(_up(box, hello, fromBoard: true));
     }
     if (!_mayGo(group, inner)) return;
     _soonUp(box, f, fromBoard: fromBoard, message: '$who:${f.msgId}');
@@ -623,10 +678,53 @@ mixin _Internet on _ChatServiceCore {
       _upTimers.remove(t);
       // Somebody else was first.
       if (_messagesOnNet.contains(message) || !_knownOnNet(f)) return;
-      unawaited(_net?.put(box, _resting(f), fromBoard: fromBoard));
+      unawaited(_up(box, f, fromBoard: fromBoard, message: message));
     });
     _upTimers.add(t);
   }
+
+  /// Puts [f] on the internet, and tries again for a while if nobody took it:
+  /// whoever wrote it may have a receipt already, and won't.
+  Future<void> _up(
+    NetBox box,
+    Frame f, {
+    required bool fromBoard,
+    String? message,
+    bool own = false,
+    int tries = 0,
+  }) async {
+    final net = _net;
+    if (net == null || !_boxOpen(box)) return;
+    if (await net.put(box, _resting(f), fromBoard: fromBoard)) return;
+    if (tries >= _upTries || _upTimers.length >= MeshBridge.maxWaiting) return;
+    late final Timer t;
+    t = Timer(_upAgain, () {
+      _upTimers.remove(t);
+      if (_messagesOnNet.contains(message) || !(own || helpFriends)) return;
+      unawaited(
+        _up(
+          box,
+          f,
+          fromBoard: fromBoard,
+          message: message,
+          own: own,
+          tries: tries + 1,
+        ),
+      );
+    });
+    _upTimers.add(t);
+  }
+
+  /// Still allowed: it may have been set to "Radio only" meanwhile, or left.
+  bool _boxOpen(NetBox box) {
+    final peer = box.peer;
+    if (peer != null) return !store.isBlocked(peer);
+    final c = store.conversation(box.keyId);
+    return c != null && c.roomTag == box.tag && mayUseInternet(c);
+  }
+
+  static const _upAgain = Duration(seconds: 15);
+  static const _upTries = 8;
 
   /// As it travels there: it has nowhere to hop.
   static Frame _resting(Frame f) => Frame(
@@ -651,6 +749,6 @@ mixin _Internet on _ChatServiceCore {
       payload: payload,
     );
     _knownOnNet(f);
-    unawaited(_net?.put(note.box, f));
+    unawaited(_up(note.box, f, fromBoard: false, own: true));
   }
 }

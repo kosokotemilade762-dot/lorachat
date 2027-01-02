@@ -133,8 +133,11 @@ class _Pending {
   /// There is no other way than the internet.
   final bool net;
 
-  /// A relay has it, in its receiver's own mailbox.
+  /// A relay has it.
   bool onNet = false;
+
+  /// The board didn't take it, but a relay did: nothing went out over LoRa.
+  bool boardRefused = false;
   int netTries = 0;
 
   /// Running while a relay is being asked to take it.
@@ -159,7 +162,7 @@ class _Pending {
     lost = !sent;
     onResult?.call(
       sent ? SendStep.sent : SendStep.failed,
-      phones: viaPhones || net ? took : null,
+      phones: viaPhones || net || boardRefused ? took : null,
     );
     onResult = null;
   }
@@ -336,6 +339,7 @@ class ChatService extends _ChatServiceCore
   static const notHanded = 'Your board did not take the message';
   static const notHandedToPhone = 'No phone nearby took the message';
   static const notOnNet = 'The internet did not take the message';
+  static const needsRadio = 'This needs a board, or phones nearby';
 
   /// The board answers every message with TX_DONE. If none comes (a lost
   /// notification, a restarted board), stop waiting: its queue is never this
@@ -569,7 +573,8 @@ abstract class _ChatServiceCore {
       // Left meanwhile; a room joined again by that name may not be the same.
       final m = store.findOutgoing(msgId)?.$2;
       if (!identical(store.conversation(h.conv.id), h.conv) ||
-          m?.status == DeliveryStatus.delivered) {
+          m == null || // sent again by hand, or deleted
+          m.status == DeliveryStatus.delivered) {
         _held.remove(msgId);
         continue;
       }
@@ -1250,7 +1255,9 @@ abstract class _ChatServiceCore {
         p.attempts = 0;
         asking.then((ok) {
           if (_pending[t.msgId] != p) return;
-          ok || p.onNet ? _onTxDone(t) : _fail(t.msgId);
+          if (!ok && !p.onNet) return _fail(t.msgId);
+          p.boardRefused = true;
+          _onTxDone(BleTxDone(msgId: t.msgId, status: TxStatus.sent));
         });
         return;
       }
@@ -1444,6 +1451,7 @@ abstract class _ChatServiceCore {
   Future<AnnounceProof> _announceProof({int? node});
   _Route? _netRoute(Conversation conv, {bool timed});
   Future<bool> _toNet(int msgId, _Pending p, Conversation conv, Peer? peer);
+  bool _mayGo(Conversation c, InnerPlaintext inner);
   Future<void> _heldToNet(int msgId, Conversation conv, Uint8List inner);
   bool _leaveOnNet(int msgId, _Pending p);
   Future<void> _announceOnNet();
@@ -1468,6 +1476,7 @@ abstract class _ChatServiceCore {
     Frame f,
     InnerPlaintext inner, {
     required bool fromBoard,
+    required bool overLora,
   });
   void _scheduleAnnounce();
   Future<String?> sendImage(

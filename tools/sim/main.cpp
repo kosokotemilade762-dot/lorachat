@@ -1365,17 +1365,19 @@ Results runOnce(const Options& opt) {
     }
     if (w.now < stopSending) {
       if (w.now >= nextHello) {
-        for (int k = 0; k < 3; k++) w.phones[0]->sendEnvelope(homeRng, 150, -1, 0);
+        for (int k = 0; k < 3 && !w.away(0); k++) w.phones[0]->sendEnvelope(homeRng, 150, -1, 0);
         nextHello += 1800000;
       }
       if (w.now >= nextHome) {
-        w.phones[0]->sendEnvelope(homeRng, 2 + 12 + 9 + 40 + 16, -1, 0);
+        if (!w.away(0)) w.phones[0]->sendEnvelope(homeRng, 2 + 12 + 9 + 40 + 16, -1, 0);
         nextHome += homeGap(w.opt.homeEverySec);
       }
       if (w.now >= nextHomeDm) {
         const int who = 1 + static_cast<int>(homeRng() % (n - 1));
-        w.phones[who]->sendEnvelope(homeRng, 4 + 12 + 9 + 40 + 16, w.opt.door ? 0 : -1, away0[who]);
-        homeAcks.push_back({w.now + 2500.0, who});
+        if (!w.away(who)) {
+          w.phones[who]->sendEnvelope(homeRng, 4 + 12 + 9 + 40 + 16, w.opt.door ? 0 : -1, away0[who]);
+          if (!w.away(0)) homeAcks.push_back({w.now + 2500.0, who});
+        }
         nextHomeDm += homeGap(w.opt.homeDmEverySec);
       }
     }
@@ -1384,7 +1386,7 @@ Results runOnce(const Options& opt) {
         ++a;
         continue;
       }
-      w.phones[0]->sendEnvelope(homeRng, 16, w.opt.door ? a->second : -1, away0[a->second]);
+      if (!w.away(0)) w.phones[0]->sendEnvelope(homeRng, 16, w.opt.door ? a->second : -1, away0[a->second]);
       a = homeAcks.erase(a);
     }
     for (int i = 0; i < n; i++) {

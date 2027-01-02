@@ -326,6 +326,151 @@ void main() {
     });
   });
 
+  test('no live share that nobody gets; a pin is fine', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], net: _) = scene(fake);
+      String? error;
+      ada.chat
+          .sendLive(
+            testGroup,
+            fixAt(here),
+            until: ada.link.now().add(const Duration(hours: 1)),
+          )
+          .then((r) => error = r.$2);
+      fake.elapse(const Duration(seconds: 5));
+      expect(error, ChatService.needsRadio);
+      expect(room(ada), isEmpty);
+      ada.chat.sendPin(testGroup, fixAt(here));
+      fake.elapse(const Duration(seconds: 5));
+      expect(room(sam).single.location?.kind, LocationKind.pin);
+    });
+  });
+
+  test('the end of a live share stays off it too', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], net: _) = scene(fake);
+      LoraAir().give(ada, 0x0101);
+      fake.elapse(const Duration(seconds: 40));
+      int? id;
+      ada.chat
+          .sendLive(
+            testGroup,
+            fixAt(here),
+            until: ada.link.now().add(const Duration(hours: 1)),
+          )
+          .then((r) => id = r.$1);
+      fake.elapse(const Duration(seconds: 30));
+      final came = <int>[];
+      sam.internet!.notes.listen((n) => came.add(n.frame.type));
+      ada.chat.endLive(testGroup, id!);
+      fake.elapse(const Duration(seconds: 50));
+      expect(came.where((t) => t != FrameType.announce), isEmpty);
+      expect(room(sam), isEmpty);
+    });
+  });
+
+  test('a reaction made without internet goes later too', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], :net) = scene(fake);
+      LoraAir().give(ada, 0x0101);
+      sam.chat.sendText(testGroup, 'hi');
+      fake.elapse(const Duration(minutes: 1));
+      net.setOnline('Ada', false);
+      fake.elapse(const Duration(seconds: 5));
+      ada.chat.react(testGroup, room(ada).single.msgId, 2);
+      fake.elapse(const Duration(minutes: 2));
+      expect(room(sam).single.reactions, isEmpty);
+      net.setOnline('Ada', true);
+      fake.elapse(const Duration(minutes: 4));
+      expect(room(sam).single.reactions, {ada.userId: 2});
+    });
+  });
+
+  test('a board that could not send a group SOS, and a relay that did', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], net: _) = scene(fake);
+      LoraAir().give(ada, 0x0101);
+      fake.elapse(const Duration(seconds: 40));
+      ada.board.failWrites = true;
+      final steps = <(SendStep, Set<int>?)>[];
+      ada.chat.sendSos(
+        active: true,
+        fix: fixAt(here),
+        groupId: testGroup,
+        sosId: 5,
+        onResult: (step, {phones}) => steps.add((step, phones)),
+      );
+      fake.elapse(const Duration(seconds: 10));
+      expect(sam.store.activeSos.single.userId, ada.userId);
+      expect(steps.last.$1, SendStep.sent);
+      expect(steps.last.$2, isNotNull, reason: 'not over LoRa');
+    });
+  });
+
+  test('a chat that was not read online starts from the beginning', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam, mia], net: _) = scene(fake, people: 3);
+      sam.store.setRadioOnly(testGroup, true);
+      fake.elapse(const Duration(minutes: 1));
+      for (var i = 0; i < 3; i++) {
+        ada.chat.sendText(testGroup, 'news $i');
+        fake.elapse(const Duration(minutes: 20));
+      }
+      expect(room(sam), isEmpty);
+      sam.store.setRadioOnly(testGroup, false);
+      fake.elapse(const Duration(seconds: 10));
+      expect(room(sam), hasLength(3));
+      expect(room(mia), hasLength(3));
+    });
+  });
+
+  test('stopped before the relays were done: nothing is skipped next time', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], :net) = scene(fake);
+      final saved = <String>[];
+      sam.internet!
+        ..onRead = saved.add
+        ..stop();
+      expect(saved, hasLength(1));
+      ada.chat.sendText(testGroup, 'an hour old');
+      fake.elapse(const Duration(hours: 1));
+      sam.internet!.start();
+      fake.elapse(const Duration(milliseconds: 250)); // connected, no more
+      sam.internet!.stop();
+      expect(saved, hasLength(1), reason: 'not read up to now');
+      sam.internet!.start();
+      fake.elapse(const Duration(seconds: 10));
+      expect(room(sam).single.text, 'an hour old');
+    });
+  });
+
+  test('my own receipt is tried again, helping friends or not', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], :net) = scene(fake);
+      sam.chat.helpFriends = false;
+      final before = net.notes.length;
+      ada.chat.sendText(ada.dm(sam), 'there?');
+      for (var i = 0; i < 300 && net.notes.length == before; i++) {
+        fake.elapse(const Duration(milliseconds: 10));
+      }
+      expect(net.notes, hasLength(before + 1));
+      // On its way to Sam. From here on they take nothing.
+      for (final r in net.all.values) {
+        r.refuses = true;
+      }
+      fake.elapse(const Duration(seconds: 2));
+      expect(sam.withApp(ada), hasLength(1));
+      net.setOnline('Ada', false); // so that she doesn't ask again
+      fake.elapse(const Duration(seconds: 10));
+      expect(net.notes, hasLength(before + 1));
+      for (final r in net.all.values) {
+        r.refuses = false;
+      }
+      fake.elapse(const Duration(minutes: 1));
+      expect(net.notes, hasLength(before + 2));
+    });
+  });
+
   test('a relay learns nothing readable, and every note is as long', () {
     fakeAsync((fake) {
       final (apps: [ada, sam], :net) = scene(fake);

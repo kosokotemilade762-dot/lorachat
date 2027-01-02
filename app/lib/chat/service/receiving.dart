@@ -176,7 +176,13 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
         );
       } else if (link.now().difference(at) < _stillNews) {
         if (!viaPhones && !bridged) _heardOnBoard(inner.sender, at);
-        _groupFromAir(conv, f, inner, fromBoard: !viaPhones);
+        _groupFromAir(
+          conv,
+          f,
+          inner,
+          fromBoard: !viaPhones,
+          overLora: !viaPhones || bridged,
+        );
       }
       // Everyone can write here, so only an SOS counts. The rest comes from
       // older apps: not shown, no receipt (DECISIONS #125).

@@ -31,7 +31,7 @@ if [ -n "$hits" ]; then
 fi
 # The relay file opens WebSockets to relays and nothing else.
 relay=app/lib/net/relay_socket_io.dart
-if [ -f "$relay" ] && grep -nE "package:http/|HttpClient|(^|[^b])Socket\.connect|RawSocket|[^s]ws://" "$relay"; then
+if [ -f "$relay" ] && grep -nE "package:http/|HttpClient|(^|[^b])Socket\.connect|RawSocket|[^s]ws://|Network(Vector)?TileProvider|PmTilesVectorTileProvider|StyleReader|NetworkImage|Image\.network|package:url_launcher" "$relay"; then
   bad "$relay does more than encrypted WebSockets (above)"
 fi
 # The map must not fetch tiles while browsing on the phone (saved tiles only).
