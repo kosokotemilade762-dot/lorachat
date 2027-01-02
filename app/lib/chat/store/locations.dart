@@ -14,6 +14,18 @@ mixin _StoredLocations on _ChatStoreCore {
     final other = disputed ? SosProof.confirmed : SosProof.disputed;
     final c = _conversations[conversationId];
     if (c == null) return null;
+    if (disputed) {
+      // An unsigned one that came later must not keep it from being ended.
+      for (final m in c.messages.reversed) {
+        final l = m.location;
+        if (m.senderUserId == senderUserId &&
+            l?.kind == kind &&
+            l!.proof == SosProof.disputed &&
+            !l.ended) {
+          return m;
+        }
+      }
+    }
     for (final m in c.messages.reversed) {
       if (m.senderUserId != senderUserId || m.location?.kind != kind) continue;
       if (kind != LocationKind.sos || m.location!.proof != other) return m;
@@ -188,6 +200,7 @@ mixin _StoredLocations on _ChatStoreCore {
               : r.untilStopped
           ..updatedAt = late ? r.updatedAt : loc.updatedAt
           ..proof = loc.proof
+          ..signedBy = loc.signedBy
           ..safeClaimed = false
           ..note = loc.kind == LocationKind.sos ? loc.note : r.note
           ..sosId = loc.sosId ?? r.sosId

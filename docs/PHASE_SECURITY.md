@@ -52,12 +52,12 @@ App only, no new firmware. Both phones need the new version.
 
 | # | Do this | Pass looks like |
 |---|---|---|
-| 20 | People → your friend → Scan their code, both ways | Verified, no question about their phone |
+| 20 | People → Scan a code, both ways | Verified, no question about their phone |
 | 21 | Start an SOS on A, then "I'm safe", then a new SOS right away | B alarms, stops, and alarms again (the second time it may take up to a minute) |
 | 22 | In a group: pin a message, unpin it on the other phone, vote in a poll, change the disappearing timer | Both phones show the same |
-| 23 | Change your picture and bio on A, wait until B hears A (up to an hour after the last change) | B shows the new ones |
-| 24 | Bluetooth mode: phone C without a board next to B with one. Wait a minute | C sees who is on LoRa, and messages cross as in `docs/PHASE_HYBRID.md` |
-| 25 | People → a friend → Compare fingerprints, and My code on the other phone | Both keys match on both screens |
+| 23 | Change your picture and bio on A. A sends them when it next hears B, and at most once an hour: allow an hour and 10 minutes | B shows the new ones |
+| 24 | (needs a third phone) Bluetooth mode: phone C without a board next to B with one. Wait a minute | C sees who is on LoRa, and messages cross as in `docs/PHASE_HYBRID.md` |
+| 25 | People → a friend → Remove verification (the next button only shows then) → Compare fingerprints, and My code on the other phone | Both keys match on both screens. Scan the code again afterwards |
 
 **Pass overall:** 1 to 25. The ones that matter most: **1, 2 and 5** (you can always get into your own
 board) and **9 to 11**.

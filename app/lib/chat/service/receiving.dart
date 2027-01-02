@@ -390,7 +390,11 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     final m = inner.sos != null
         ? _incomingLocation(f, inner, rssi, at)
         : _incomingGroupSos(f, inner, rssi, at);
-    m.location!.proof = proof;
+    m.location!
+      ..proof = proof
+      ..signedBy = proof == SosProof.disputed
+          ? store.rivalSignKey(inner.sender)
+          : null;
     store.applyIncomingLocation(conv.id, m);
   }
 

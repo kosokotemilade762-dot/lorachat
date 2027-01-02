@@ -69,6 +69,7 @@ class SharedLocation {
     this.safeOwed = false,
     this.proof = SosProof.none,
     this.safeClaimed = false,
+    this.signedBy,
     this.via,
     Set<int>? seenBy,
   }) : seenBy = seenBy ?? {};
@@ -78,6 +79,10 @@ class SharedLocation {
 
   /// Someone's SOS: is it really theirs?
   SosProof proof;
+
+  /// The key that signed a [SosProof.disputed] one. Not saved: after a restart
+  /// it stays disputed until the next repeat.
+  List<int>? signedBy;
 
   /// An "I'm safe" arrived that we can't check, so the SOS stays on.
   bool safeClaimed;
@@ -197,6 +202,7 @@ class SharedLocation {
     safeOwed: safeOwed,
     proof: proof,
     safeClaimed: safeClaimed,
+    signedBy: signedBy,
     via: via,
     seenBy: Set.of(seenBy),
   );
