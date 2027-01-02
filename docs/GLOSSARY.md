@@ -20,3 +20,6 @@ Name files, screens and functions after these terms.
 | Courier | A phone that keeps a sealed DM for somebody out of reach and passes it on later | A bridge |
 | Location list | Several people's live positions in one group, sent by one bridge | A live share |
 | Demo board | A fake board inside the app, for use without hardware | A real board in a test mode |
+| Relay (internet) | A public Nostr server that passes on and keeps locked notes | A board that relays. Specs say "internet relay" |
+| Mailbox | The name a note for one group or person has on internet relays, for one day | A chat |
+| Door | The board whose owner's phone brought somebody's messages to LoRa | A relay |

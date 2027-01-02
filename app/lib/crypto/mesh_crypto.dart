@@ -327,6 +327,36 @@ abstract final class MeshCrypto {
     return Uint8List.fromList(mac.bytes.sublist(0, 8));
   }
 
+  // ---- Internet relays (§8.1) ----
+
+  /// What [key] (a room's or two people's) gives for notes on the internet.
+  static Future<({Uint8List box, Uint8List seal})> netKeys(
+    List<int> key,
+  ) async {
+    Future<Uint8List> derive(String info) async {
+      final k = await _hkdf.deriveKey(
+        secretKey: SecretKey(key),
+        nonce: utf8.encode('lorachat-net-v1'),
+        info: utf8.encode(info),
+      );
+      return Uint8List.fromList(await k.extractBytes());
+    }
+
+    return (box: await derive('box'), seal: await derive('seal'));
+  }
+
+  /// The mailbox of [to] (0: the whole room) on [day].
+  static Future<Uint8List> netBox(List<int> boxKey, int to, int day) async {
+    final b = ByteData(8)
+      ..setUint32(0, to)
+      ..setUint32(4, day);
+    final mac = await _hmac.calculateMac(
+      b.buffer.asUint8List(),
+      secretKey: SecretKey(boxKey),
+    );
+    return Uint8List.fromList(mac.bytes);
+  }
+
   // ---- DM_ACK (§5.5) ----
 
   /// ROOM_ACK MAC (PROTOCOL.md §5.10). [ackerSrc] is the node sending it.

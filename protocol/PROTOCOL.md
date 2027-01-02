@@ -13,8 +13,8 @@ General rules:
 - Text is UTF-8.
 - "Reserved" values must be sent as 0. Receivers ignore them, and relays preserve them unchanged.
 
-**These are the only protocols LoRaChat speaks (fix 9, DECISIONS #81).** There is no server,
-account, sync or telemetry protocol. The one other network use is the app's explicit "save this
+**These are the only protocols LoRaChat speaks (DECISIONS #81, #135).** There is no server of ours, and no
+account or telemetry protocol. Messages may also go to public internet relays (§8). The one other network use is the app's explicit "save this
 map area" download: plain HTTPS GETs of OpenFreeMap tiles (`tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf`),
 made only when the user taps download. No user data is sent; requests carry only the app's
 User-Agent, as OpenFreeMap's terms ask. Room invites travel as QR codes (§5.12), never over
@@ -1407,3 +1407,65 @@ it all, or don't want it any more". A repeated `PHOTO_GET` only makes the other 
   blocking them, stops the pieces at once.
 - The whole photo is only kept if its size and `hash` are those in `PHOTO_INFO`.
 - It loads by itself from somebody you verified or wrote to, else only after a tap; never from somebody you blocked.
+
+---
+
+## 8. Internet relays (DECISIONS #135, #136)
+
+A phone with internet also sends its own messages to public [Nostr](https://github.com/nostr-protocol/nips) relays, and reads
+there. Frames and encryption are those between phones (§7): `src` is the sender's phone ID. A relay sees the IP address, the time,
+the mailbox name and a fixed-length block.
+
+### 8.1 Keys and mailboxes
+
+`K` is the `room_key` of a private group, or the `dm_key` of two people.
+
+- `box_key` = HKDF-SHA256(IKM = `K`, salt = `"lorachat-net-v1"`, info = `"box"`, 32 bytes); `seal_key` the same with info `"seal"`.
+- `day` = unix time ÷ 86,400, rounded down.
+- `box` = HMAC-SHA256(`box_key`, `to` (4) ‖ `day` (4)). `to` is the receiver's `user_id`, or 0 for a group.
+
+### 8.2 The note
+
+Sealed text, always **205 bytes**: `bits` (1: bit 0 = the frame's `src` is a board, the rest 0) ‖ `at` (4, unix time at which this
+phone sent it or heard it) ‖ one frame (13–200) ‖ zeros.
+
+`content` = base64(nonce (12, random) ‖ ChaCha20-Poly1305(`seal_key`, nonce, sealed text, AD = `box`)), 312 characters.
+
+The Nostr event: `kind` **4117**, `created_at` = `at`, tags `["t", box as hex]` and `["expiration", at + 86,400]` (a group: `at` + 21,600),
+signed (BIP-340) with a new random key each time.
+
+Only ANNOUNCE, ROOM_MSG, DM and DM_ACK frames, never images. A reader ignores a note it can't open, one over 5 min ahead, one older than
+24 h (a group: 6 h), and a frame it has had.
+
+### 8.3 Where what goes
+
+- A group message goes to the group's mailbox. A DM or DM_ACK goes to the receiver's mailbox of those two. If the receiver isn't known to be
+  online, or hasn't answered after the first wait (§5.8), it also goes to the mailbox of each group that both are in, for a
+  bridge (8.4). A DM_ACK goes back to the mailbox the DM came from.
+- Each phone sends its signed ANNOUNCE, with no board named, to its groups' mailboxes: when it comes online, and every **10 min**. Somebody
+  heard there in the last **25 min** is **online**.
+- Never: the public SOS and anything else in #mesh, images, live positions, requests about profiles, places and missed messages, chats with a
+  timer, and groups set to "Radio only".
+- Three relays at a time. The mailboxes read are today's and yesterday's, and tomorrow's in the last hour of a day.
+
+### 8.4 Bridges
+
+A phone with internet and a working board is a bridge for the private groups it is in, unless "Help friends without signal" is off.
+
+**To LoRa**, in an envelope (§3.10) as in §7.7, with the same limits, from a group's mailbox:
+- only if somebody of that group was heard over LoRa in the last **30 min** who isn't online, and for a DM or DM_ACK only if that is who it is for;
+- not if its sender was heard over LoRa on a board of their own in the last 30 min;
+- not if `at` is over **2 min** ago;
+- of group messages only texts, replies, urgent texts, pins, places and a private SOS. An SOS doesn't wait and has no limit;
+- the sender's ANNOUNCE goes first, at most once per 30 min for each person: it makes them a guest (§7.7), so that answers find the way.
+
+**From LoRa or Bluetooth** to the group's mailbox, after 0.3–3 s: a group message this phone could open, and that isn't there yet; and DMs and
+DM_ACKs in an envelope for somebody online in one of its groups. A frame from a board has bit 0 set.
+
+Frames that crossed are remembered as in §7.7: none goes back.
+
+### 8.5 The door
+
+The outer `src` of an envelope from LoRa is the board of the bridge that sent it: that person's **door**. A DM or DM_ACK to them goes to that
+board only (outer `dst`), with the TTL that the envelope had used up. After 2 tries without an answer, or 30 min, the door is forgotten
+and the next try goes to everyone.

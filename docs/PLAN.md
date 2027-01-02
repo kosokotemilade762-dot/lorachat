@@ -8,7 +8,8 @@ Changes after approval are made only with the owner's agreement and logged in `d
 ## 1. Goal and scope
 
 An off-grid text messenger inspired by BitChat. Phones talk over BLE to a personal LoRa node;
-nodes relay packets to each other in a flood mesh. No internet, no servers, no accounts.
+nodes relay packets to each other in a flood mesh. No accounts and no servers of ours. ~~No internet.~~ Since
+2027-01-01 messages also use the internet when there is any (owner, DECISIONS #135).
 
 **v1 must do**
 - ~~Public room `#mesh` that everyone in range sees.~~ Removed 2026-12-30 at the owner's request (DECISIONS
@@ -29,7 +30,7 @@ nodes relay packets to each other in a flood mesh. No internet, no servers, no a
 - Messages longer than one packet (no fragmentation; text is capped, see §4.4).
 - Voice, files. (Pictures came later, in DMs: thumbnails over LoRa, #67, and full photos over Bluetooth, #133.)
 - Forward secrecy (see §7.5).
-- Internet bridging.
+- ~~Internet bridging.~~ Added 2027-01-01 (`docs/design/internet-bridge.md`, DECISIONS #135).
 
 ## 2. Architecture
 

@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Offline only (no servers, trackers or WiFi; fix 9)
+      - name: Network rules (no trackers, no WiFi, network code in two places)
         run: tools/check_offline.sh
 
       - name: mesh_core must not use Arduino APIs
