@@ -176,12 +176,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
     if (conv == null) return const SizedBox.shrink(); // just left this room
     final isRoom = conv.kind == ConversationKind.room;
     context.watch<InternetLink?>(); // comes and goes
-    final service = context.read<ChatService>();
-    final online = service.worksOnline(conv);
-    // Whose phone brings messages to somebody without a board here.
-    final through = conv.peerUserId == null
-        ? null
-        : service.through(conv.peerUserId!);
+    final online = context.read<ChatService>().worksOnline(conv);
     if (conv.unread > 0 && store.foreground && _visible) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_visible) store.markRead(conv.id);
@@ -281,6 +276,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// Back, who you're talking to, invite and options.
   Widget _topBar(BuildContext context, Conversation conv, Peer? peer) {
     final text = Theme.of(context).textTheme;
+    // Whose phone brings messages to somebody without a board here.
+    final through = peer == null
+        ? null
+        : context.read<ChatService>().through(peer.userId);
     final isRoom = conv.kind == ConversationKind.room;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),

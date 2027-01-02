@@ -1,6 +1,5 @@
 // Against the real internet relays, by hand (.github/workflows/relays.yml):
 // do they still take, hand out and keep our notes?
-import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
