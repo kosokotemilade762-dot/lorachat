@@ -78,7 +78,9 @@ class FakeSocket implements RelaySocket {
     final boxes = f['#t']! as List;
     return (f['kinds']! as List).contains(e['kind']) &&
         (e['created_at']! as int) >= (f['since']! as int) &&
-        (e['tags']! as List).any((t) => t[0] == 't' && boxes.contains(t[1]));
+        (e['tags']! as List).cast<List<Object?>>().any(
+          (t) => t[0] == 't' && boxes.contains(t[1]),
+        );
   }
 
   /// A relay that says more than anybody asked for.

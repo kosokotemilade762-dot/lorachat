@@ -12,11 +12,10 @@ class RelayPool {
     required this.open,
     required this.onEvent,
     required this.onChanged,
-    required DateTime Function() now,
+    required this.now,
     List<String> relays = defaultRelays,
     Random? random,
-  }) : _now = now,
-       _rng = random ?? Random() {
+  }) : _rng = random ?? Random() {
     _relays.addAll(relays.map(_Relay.new));
   }
 
@@ -44,7 +43,7 @@ class RelayPool {
   final Future<RelaySocket> Function(String url) open;
   final void Function(NostrEvent e) onEvent;
   final void Function() onChanged;
-  final DateTime Function() _now;
+  final DateTime Function() now;
   final Random _rng;
 
   final List<_Relay> _relays = [];
@@ -71,7 +70,7 @@ class RelayPool {
       r.retry?.cancel();
       r.fails = 0;
       r.retryAt = null;
-      _drop(r);
+      r.close();
     }
     onChanged();
   }
@@ -142,7 +141,7 @@ class RelayPool {
   void _fill() {
     if (!_on) return;
     var busy = _relays.where((r) => r.socket != null || r.opening).length;
-    final t = _now();
+    final t = now();
     for (final r in _relays) {
       if (busy >= atOnce) break;
       if (r.socket != null || r.opening) continue;
@@ -175,9 +174,9 @@ class RelayPool {
     }
     r
       ..socket = s
-      ..openedAt = _now()
+      ..openedAt = now()
       ..tokens = burst.toDouble()
-      ..tokensAt = _now();
+      ..tokensAt = now();
     r.sub = s.messages.listen(
       (m) => _onMessage(r, m),
       onError: (_) {},
@@ -193,33 +192,20 @@ class RelayPool {
 
   void _failed(_Relay r) {
     final up = r.openedAt;
-    if (up != null && _now().difference(up) > const Duration(minutes: 1)) {
+    if (up != null && now().difference(up) > const Duration(minutes: 1)) {
       r.fails = 0;
     }
-    _drop(r);
+    r.close();
     if (!_on) return;
     final wait = min(
       lastRetry.inMilliseconds,
       firstRetry.inMilliseconds << min(r.fails++, 10),
     );
-    r.retryAt = _now().add(
+    r.retryAt = now().add(
       Duration(milliseconds: wait + _rng.nextInt(wait ~/ 2 + 1)),
     );
     onChanged();
     _fill();
-  }
-
-  void _drop(_Relay r) {
-    final s = r.socket;
-    r.socket = null;
-    r.openedAt = null;
-    unawaited(r.sub?.cancel());
-    r.sub = null;
-    if (s != null) unawaited(s.close().catchError((_) {}));
-    for (final a in r.answers.values.toList()) {
-      if (!a.isCompleted) a.complete(false);
-    }
-    r.answers.clear();
   }
 
   bool _remember(String content) {
@@ -230,7 +216,7 @@ class RelayPool {
 
   void _onMessage(_Relay r, String text) {
     if (text.length > maxMessage) return;
-    final t = _now();
+    final t = now();
     final passed = max(0, t.difference(r.tokensAt).inMilliseconds);
     r.tokensAt = t;
     r.tokens = min(burst.toDouble(), r.tokens + passed * perSecond / 1000);
@@ -273,6 +259,19 @@ class _Relay {
   double tokens = 0;
   DateTime tokensAt = DateTime(0);
   final Map<String, Completer<bool>> answers = {};
+
+  void close() {
+    final s = socket;
+    socket = null;
+    openedAt = null;
+    unawaited(sub?.cancel());
+    sub = null;
+    if (s != null) unawaited(s.close().catchError((_) {}));
+    for (final a in answers.values.toList()) {
+      if (!a.isCompleted) a.complete(false);
+    }
+    answers.clear();
+  }
 
   void say(List<Object?> message) {
     try {
