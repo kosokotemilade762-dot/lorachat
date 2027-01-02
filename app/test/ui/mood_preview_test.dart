@@ -43,6 +43,12 @@ void main() {
         );
         await tester.ensureVisible(find.text('Dancing'));
         await tester.pump();
+        // Twice the text, twice the room for the name.
+        final tile = find.ancestor(
+          of: find.text('Dancing'),
+          matching: find.byType(InkWell),
+        );
+        expect(tester.getSize(tile.first).width, 208);
         await tester.tap(find.text('Dancing'));
         await tester.pump();
         await tester.scrollUntilVisible(

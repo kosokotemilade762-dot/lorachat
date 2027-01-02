@@ -181,7 +181,8 @@ class _MoodPreviewScreenState extends State<MoodPreviewScreen> {
       onTap: () => _pick(m),
       borderRadius: BorderRadius.circular(AppSizes.radius),
       child: SizedBox(
-        width: 104,
+        // Wider with large text, so a name isn't broken inside a word.
+        width: 104 * MediaQuery.textScalerOf(context).scale(16) / 16,
         child: Column(
           children: [
             const SizedBox(height: AppSizes.gap),
