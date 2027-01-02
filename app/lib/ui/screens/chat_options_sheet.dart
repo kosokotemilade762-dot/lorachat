@@ -308,7 +308,8 @@ class _ChatOptions extends StatelessWidget {
                 ),
                 title: Text('Radio only', style: text.bodyLarge),
                 subtitle: Text(
-                  'Your phone keeps this group off the internet',
+                  'Your phone keeps this group off the internet. Others in it '
+                  'may still pass messages on.',
                   style: text.bodyMedium?.copyWith(
                     color: AppColors.textSecondary,
                   ),

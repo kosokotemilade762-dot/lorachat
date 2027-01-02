@@ -33,6 +33,9 @@ class RelayPool {
   static const firstRetry = Duration(seconds: 2);
   static const lastRetry = Duration(minutes: 2);
 
+  /// Asked for once more after a break: clocks and relays differ.
+  static const overlap = Duration(minutes: 10);
+
   /// Longer than any message with one of our notes in it.
   static const maxMessage = 4096;
 
@@ -47,7 +50,7 @@ class RelayPool {
   final Random _rng;
 
   final List<_Relay> _relays = [];
-  final Map<String, Map<String, Object?>> _filters = {};
+  final Map<String, _Filter> _filters = {};
   final _seen = <String>{};
   bool _on = false;
 
@@ -70,35 +73,48 @@ class RelayPool {
       r.retry?.cancel();
       r.fails = 0;
       r.retryAt = null;
+      r.leftAt = null;
       r.close();
     }
     onChanged();
   }
 
-  /// The app is in front again: don't wait for the next try.
+  /// The app is in front again: don't wait for the next try, and find out
+  /// whether the connections survived.
   void hurry() {
     if (!_on) return;
     for (final r in _relays) {
       r.retryAt = null;
+      final s = r.socket;
+      if (s == null) continue;
+      r.silent = true;
+      r.say(['REQ', _knock, _nothing]);
+      r.check?.cancel();
+      r.check = Timer(const Duration(seconds: 5), () {
+        if (r.silent && r.socket == s) _failed(r);
+      });
     }
     _fill();
   }
+
+  /// A question whose answer is only "that was all".
+  static const _knock = 'knock';
+  static final _nothing = {
+    'kinds': [netKind],
+    '#t': ['0' * 64],
+    'limit': 1,
+  };
 
   /// Asks for notes in [boxes] from [since] on, under [name]; replaces what
   /// was asked under it before.
   void listen(String name, Iterable<String> boxes, DateTime since) {
     final list = boxes.toList();
     final was = _filters.remove(name);
-    if (list.isNotEmpty) {
-      _filters[name] = {
-        'kinds': [netKind],
-        '#t': list,
-        'since': since.millisecondsSinceEpoch ~/ 1000,
-      };
-    }
+    final f = list.isEmpty ? null : _Filter(list, since, now());
+    if (f != null) _filters[name] = f;
     for (final r in _relays) {
-      if (list.isNotEmpty) {
-        r.say(['REQ', name, _filters[name]]);
+      if (f != null) {
+        r.say(['REQ', name, f.from(f.since)]);
       } else if (was != null) {
         r.say(['CLOSE', name]);
       }
@@ -184,13 +200,18 @@ class RelayPool {
         if (r.socket == s) _failed(r);
       },
     );
-    for (final MapEntry(:key, :value) in _filters.entries) {
-      r.say(['REQ', key, value]);
+    final left = r.leftAt?.subtract(overlap);
+    for (final MapEntry(:key, value: f) in _filters.entries) {
+      // Here before with the same question: only what came since.
+      final again =
+          left != null && left.isAfter(f.since) && !f.askedAt.isAfter(left);
+      r.say(['REQ', key, f.from(again ? left : f.since)]);
     }
     onChanged();
   }
 
   void _failed(_Relay r) {
+    if (r.socket != null) r.leftAt = now();
     final up = r.openedAt;
     if (up != null && now().difference(up) > const Duration(minutes: 1)) {
       r.fails = 0;
@@ -215,6 +236,7 @@ class RelayPool {
   }
 
   void _onMessage(_Relay r, String text) {
+    r.silent = false;
     if (text.length > maxMessage) return;
     final t = now();
     final passed = max(0, t.difference(r.tokensAt).inMilliseconds);
@@ -246,6 +268,19 @@ class RelayPool {
   void dispose() => stop();
 }
 
+class _Filter {
+  _Filter(this.boxes, this.since, this.askedAt);
+  final List<String> boxes;
+  final DateTime since;
+  final DateTime askedAt;
+
+  Map<String, Object?> from(DateTime t) => {
+    'kinds': [netKind],
+    '#t': boxes,
+    'since': t.millisecondsSinceEpoch ~/ 1000,
+  };
+}
+
 class _Relay {
   _Relay(this.url);
   final String url;
@@ -256,12 +291,20 @@ class _Relay {
   DateTime? openedAt;
   DateTime? retryAt;
   Timer? retry;
+
+  /// When the last connection ended.
+  DateTime? leftAt;
+
+  /// Nothing was heard since it was asked for a sign of life.
+  bool silent = false;
+  Timer? check;
   double tokens = 0;
   DateTime tokensAt = DateTime(0);
   final Map<String, Completer<bool>> answers = {};
 
   void close() {
     final s = socket;
+    check?.cancel();
     socket = null;
     openedAt = null;
     unawaited(sub?.cancel());

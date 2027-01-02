@@ -224,7 +224,9 @@ mixin _Announcing on _ChatServiceCore {
       hello: f,
     );
     // One that somebody passed on from LoRa doesn't say they are online.
-    if (net != null && viaPhones) _metOnNet(uid, net, isNew: isNew);
+    if (net != null && viaPhones) {
+      _metOnNet(uid, net, signedAt: p.at, isNew: isNew);
+    }
     await _proveSos(uid);
   }
 

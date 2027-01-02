@@ -118,7 +118,7 @@ class InternetLink extends NodeLink {
   void Function(DateTime at)? onRead;
 
   /// A little more than that is asked for again: clocks and relays differ.
-  static const overlap = Duration(minutes: 10);
+  static const overlap = RelayPool.overlap;
   static const refreshEvery = Duration(minutes: 5);
   static const _day = 86400;
 
@@ -241,12 +241,13 @@ class InternetLink extends NodeLink {
       if (setEquals(names, was)) continue;
       _asked[kind] = names;
       final keep = Duration(seconds: room ? netKeepRoomS : netKeepDmS);
-      var since = now().subtract(keep);
+      final first = now().subtract(keep);
       final read = readUntil?.subtract(overlap);
-      // A chat that is new here starts from the beginning.
-      final fresh = was.isNotEmpty && !was.containsAll(names);
-      if (read != null && read.isAfter(since) && !fresh) since = read;
-      _pool.listen(kind, names, since);
+      final since = read != null && read.isAfter(first) ? read : first;
+      // A chat that is new here starts from the beginning, by itself.
+      _pool
+        ..listen('$kind-new', was.isEmpty ? const [] : names.difference(was), first)
+        ..listen(kind, names, since);
     }
   }
 
