@@ -4,8 +4,9 @@
 yet.** Design: `docs/design/internet-bridge.md`. DECISIONS #135 to #138.
 
 You need an Android phone (**A**) and an iPhone (**B**) with this build, both in one group with a password, and you have written to
-each other. Tests 8 to 13 need two boards and a third phone (**C**) **in the same group**. Get the app from the newest "Android app" and "iOS app (unsigned)"
-runs on `main`, and install it over the old one. No new firmware.
+each other. Tests 8 to 13 need two boards and a third phone (**C**) **in the same group**. Get the app from the
+last internet pull request's Checks (after the merge: from `main`): "Android app" → `lorachat-apk`, "iOS app (unsigned)" → `LoRaChat-ipa`,
+and install it over the old one. No new firmware.
 
 "No signal" means: airplane mode on, then Bluetooth on again.
 
