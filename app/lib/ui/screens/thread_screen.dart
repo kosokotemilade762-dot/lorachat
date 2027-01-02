@@ -17,6 +17,7 @@ import '../../theme/app_sizes.dart';
 import '../conversation_labels.dart';
 import '../routes.dart';
 import '../widgets/avatar.dart';
+import '../widgets/catch_up_bar.dart';
 import '../widgets/composer.dart';
 import 'chat_options_sheet.dart';
 import 'poll_sheet.dart';
@@ -206,6 +207,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         find: (id) => store.findMessage(conv.id, id),
                         onOpen: _jumpTo,
                         onUnpin: (id) => _pin(conv.id, id, false),
+                      ),
+                    if (selected == null && isRoom)
+                      CatchUpBar(
+                        service: context.read<ChatService>(),
+                        room: conv.id,
                       ),
                     ?_keyBanner(context, store, peer),
                   ],

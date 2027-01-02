@@ -1,11 +1,46 @@
 // A message another phone brought later says so (missed-messages.md part C).
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/models.dart';
 
 import 'app_flow_test.dart' show settle;
 import 'inbox_flow_test.dart' show startApp, stopApp;
 
 void main() {
+  testWidgets('"Get the last 5": offered, asking, nothing, closed', (
+    tester,
+  ) async {
+    const room = 'room:#crew';
+    final s = await startApp(tester);
+    await tester.tap(find.text('#crew'));
+    await settle(tester);
+    const offer = 'You may have missed messages';
+    expect(find.text(offer), findsNothing);
+    final state = s.service.catchUp;
+    state.value = {room: CatchUp.mayMiss};
+    await settle(tester);
+    expect(find.text(offer), findsOneWidget);
+
+    // No board yet: it says why, and can be tried again.
+    await tester.tap(find.text('Get the last 5'));
+    await settle(tester);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(state.value[room], CatchUp.mayMiss);
+
+    state.value = {room: CatchUp.asking};
+    await settle(tester);
+    expect(find.text('Asking…'), findsOneWidget);
+    expect(find.text('Get the last 5'), findsNothing);
+    state.value = {room: CatchUp.nothing};
+    await settle(tester);
+    expect(find.text('Nobody in range had more'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await settle(tester);
+    expect(find.text('Nobody in range had more'), findsNothing);
+    await stopApp(tester, s);
+  });
+
   testWidgets('a missed message is marked, also after a restart', (
     tester,
   ) async {

@@ -228,6 +228,16 @@ For when no member is in Bluetooth range. It follows the Places catch-up, but is
 - D5: In the simulator with 30 people and 9 boards, 3 people asking in the same minute lower live text delivery by at most 1 point.
 - D6: Works for a phone with no board, through somebody's bridge.
 
+**Measured in the simulator** (every 10 min 3 people ask within the same minute, average over 6 to 8 layouts):
+
+| Boards | Group texts | DM receipts |
+|---|---|---|
+| 9 (D5) | -0.1 points | -0.2 |
+| 20 | -0.9 | -0.4 |
+| 50 | -2.3 | -0.5 |
+
+So with 50 boards close together it does cost something when people keep asking.
+
 ## Part E. Photos over Bluetooth (DMs only)
 
 **Today:** pictures are 64x64 thumbnails (at most 900 bytes), in DMs, over LoRa only.
@@ -380,7 +390,7 @@ class HistoryExchange {
 - [x] **S6: what you see.** Order, label, one notification, urgent. C8.
 - [x] **S7: onward and limits.** Third phone, pace, junk. C4, C9.
 - [x] **S8a: over LoRa.** Asking and answering. D1 to D4, D6.
-- [ ] **S8b: over LoRa, on the screen and in the simulator.** The line in the chat, D5.
+- [x] **S8b: over LoRa, on the screen and in the simulator.** The line in the chat, D5.
 - [ ] **S9: photos, preview and speed.** Previews over Bluetooth, and a speed test on two real phones. E4, E6.
 - [ ] **S10: photos, full size.** E1 to E3, E5, E7, E8.
 - [ ] **S11: help page, docs, `PHASE_HISTORY.md`.**
