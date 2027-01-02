@@ -9,11 +9,18 @@ import '../crypto/mesh_crypto.dart';
 import '../crypto/user_id.dart';
 import '../geo/geo.dart';
 import '../protocol/payloads.dart'
-    show DisappearTimer, historyFor, maxPlaces, maxRemovedPlaces;
+    show
+        DisappearTimer,
+        PayloadFormatException,
+        PhotoInfoBody,
+        historyFor,
+        maxPlaces,
+        maxRemovedPlaces;
 import 'models.dart';
 
 part 'store/inbox.dart';
 part 'store/locations.dart';
+part 'store/photos.dart';
 part 'store/places.dart';
 part 'store/polls_and_pins.dart';
 part 'store/recent.dart';
@@ -74,6 +81,7 @@ class ChatStore extends _ChatStoreCore
     with
         _InboxTools,
         _StoredLocations,
+        _StoredPhotos,
         _StoredPlaces,
         _PollsAndPins,
         _RecentFrames {
@@ -132,6 +140,8 @@ abstract class _ChatStoreCore extends ChangeNotifier {
 
   /// Room -> msg_id -> its sealed frame.
   final Map<String, Map<int, KeptFrame>> _recent = {};
+
+  void _hydratePhotos(List<SavedPhoto> saved);
 
   void _addRecent(KeptFrame k) {
     final room = _recent[k.room] ??= {};
@@ -253,6 +263,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     _deleted.addAll(data.deleted);
     _blobs.addAll(data.blobs);
     data.recent.forEach(_addRecent);
+    _hydratePhotos(data.photos);
     final heard = int.tryParse(data.settings[_kHeardAt] ?? '');
     _heardAt = heard == null
         ? null

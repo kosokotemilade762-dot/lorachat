@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -21,7 +22,7 @@ class SqliteChatRepository implements ChatRepository {
   @override
   final bool plaintextOnDisk;
 
-  static const _version = 11;
+  static const _version = 12;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -223,6 +224,18 @@ class SqliteChatRepository implements ChatRepository {
     await _createV8Tables(db);
     await _createV9Tables(db);
     await _createV11Tables(db);
+    await _createV12Tables(db);
+  }
+
+  static Future<void> _createV12Tables(Database db) async {
+    const key =
+        'conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL';
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS photos($key, info BLOB NOT NULL, state TEXT NOT NULL, told INTEGER NOT NULL, PRIMARY KEY(conversation_id, sender_user_id, msg_id))',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS photo_data($key, block INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(conversation_id, sender_user_id, msg_id, block))',
+    );
   }
 
   static Future<void> _createV11Tables(Database db) => db.execute(
@@ -301,6 +314,10 @@ class SqliteChatRepository implements ChatRepository {
     if (from < 11) {
       // v11 (DECISIONS #129): sealed group messages of the last 6 hours.
       await _createV11Tables(db);
+    }
+    if (from < 12) {
+      // v12 (DECISIONS #133): full photos.
+      await _createV12Tables(db);
     }
   }
 
@@ -397,7 +414,28 @@ class SqliteChatRepository implements ChatRepository {
           frame: Uint8List.fromList(r['frame'] as List<int>),
         ),
     ];
+    final blocks = <(String, int, int), Set<int>>{};
+    for (final r in await _db.query(
+      'photo_data',
+      columns: ['conversation_id', 'sender_user_id', 'msg_id', 'block'],
+      where: 'block >= 0',
+    )) {
+      (blocks[_photoKey(r)] ??= {}).add(r['block'] as int);
+    }
+    final photos = [
+      for (final r in await _db.query('photos'))
+        SavedPhoto(
+          conversationId: r['conversation_id'] as String,
+          sender: r['sender_user_id'] as int,
+          msgId: r['msg_id'] as int,
+          info: Uint8List.fromList(r['info'] as List<int>),
+          state: PhotoState.values.byName(r['state'] as String),
+          told: r['told'] == 1,
+          blocks: blocks[_photoKey(r)] ?? {},
+        ),
+    ];
     return StoredData(
+      photos: photos,
       recent: recent,
       blobs: blobs,
       carried: carried,
@@ -492,6 +530,79 @@ class SqliteChatRepository implements ChatRepository {
     whereArgs: [cutoff.millisecondsSinceEpoch],
   );
 
+  static (String, int, int) _photoKey(Map<String, Object?> r) => (
+    r['conversation_id'] as String,
+    r['sender_user_id'] as int,
+    r['msg_id'] as int,
+  );
+
+  static const _oneMessage =
+      'conversation_id = ? AND sender_user_id = ? AND msg_id = ?';
+
+  @override
+  Future<void> savePhoto(SavedPhoto p, {Uint8List? data}) =>
+      _db.transaction((t) async {
+        await t.insert('photos', {
+          'conversation_id': p.conversationId,
+          'sender_user_id': p.sender,
+          'msg_id': p.msgId,
+          'info': p.info,
+          'state': p.state.name,
+          'told': p.told ? 1 : 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        if (data == null) return;
+        await t.delete(
+          'photo_data',
+          where: _oneMessage,
+          whereArgs: [p.conversationId, p.sender, p.msgId],
+        );
+        if (data.isEmpty) return;
+        await t.insert('photo_data', {
+          'conversation_id': p.conversationId,
+          'sender_user_id': p.sender,
+          'msg_id': p.msgId,
+          'block': -1,
+          'data': data,
+        });
+      });
+
+  @override
+  Future<void> savePhotoBlock(
+    String conversationId,
+    int sender,
+    int msgId,
+    int block,
+    Uint8List data,
+  ) => _db.insert('photo_data', {
+    'conversation_id': conversationId,
+    'sender_user_id': sender,
+    'msg_id': msgId,
+    'block': block,
+    'data': data,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<Uint8List?> loadPhoto(
+    String conversationId,
+    int sender,
+    int msgId, {
+    bool blocks = false,
+  }) async {
+    final rows = await _db.query(
+      'photo_data',
+      columns: ['data'],
+      where: '$_oneMessage AND block ${blocks ? '>= 0' : '= -1'}',
+      whereArgs: [conversationId, sender, msgId],
+      orderBy: 'block ASC',
+    );
+    if (rows.isEmpty) return null;
+    final out = BytesBuilder();
+    for (final r in rows) {
+      out.add(r['data'] as List<int>);
+    }
+    return out.toBytes();
+  }
+
   @override
   Future<void> saveRecent(KeptFrame k) => _db.insert('recent', {
     'room': k.room,
@@ -526,6 +637,9 @@ class SqliteChatRepository implements ChatRepository {
   Future<void> deleteConversation(String id) async {
     await _db.delete('messages', where: 'conversation_id = ?', whereArgs: [id]);
     await _db.delete('recent', where: 'room = ?', whereArgs: [id]);
+    for (final t in ['photos', 'photo_data']) {
+      await _db.delete(t, where: 'conversation_id = ?', whereArgs: [id]);
+    }
     await _db.delete('conversations', where: 'id = ?', whereArgs: [id]);
   }
 
@@ -557,12 +671,15 @@ class SqliteChatRepository implements ChatRepository {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
-  Future<void> deleteMessage(String conversationId, ChatMessage m) =>
-      _db.delete(
-        'messages',
-        where: 'conversation_id = ? AND sender_user_id = ? AND msg_id = ?',
+  Future<void> deleteMessage(String conversationId, ChatMessage m) async {
+    for (final t in ['messages', 'photos', 'photo_data']) {
+      await _db.delete(
+        t,
+        where: _oneMessage,
         whereArgs: [conversationId, m.senderUserId, m.msgId],
       );
+    }
+  }
 
   @override
   Future<void> upsertPeer(Peer peer) => _db.insert('peers', {
