@@ -59,7 +59,8 @@ when the board heard it (now minus its `age_s`), not when the phone got it. From
 - Bluetooth and LoRa: type 12 is added to the types allowed in `BRIDGED` (PROTOCOL.md §3.10, §7). Only an updated bridge phone does it.
 - LoRa or Bluetooth to the internet: the note's `at` is when the mood was heard (for one a board kept: now minus its `age_s`), not when
   the note is made, so the wait still counts.
-- Internet to LoRa: as for messages, nothing whose `at` is over 2 minutes ago (§8.4).
+- Internet to LoRa: as for messages, nothing whose `at` is over 2 minutes ago (§8.4). `BRIDGED` can't carry that
+  time, and the age is sealed, so there a mood can look up to 2 minutes newer and stay that much longer. That's accepted.
 
 With no updated bridge near, a mood stays on its own network. Step 3 checks M7 with the bridges on.
 
