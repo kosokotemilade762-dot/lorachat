@@ -163,6 +163,9 @@ class PhoneMeshLink extends NodeLink {
   /// Gets every new frame that isn't for this phone's user.
   void Function(Frame f, {required bool direct})? onPassing;
 
+  /// One of somebody else's went on to a phone that didn't have it.
+  void Function(Frame f)? onPassedOn;
+
   /// People heard on LoRa through a bridge: user id -> when.
   final Map<int, DateTime> _onLora = {};
   _Phone? _bridge;
@@ -699,7 +702,9 @@ class PhoneMeshLink extends NodeLink {
         payload: f.payload,
       ).encode(),
     );
-    for (final p in _targets(f)) {
+    final to = _targets(f);
+    if (to.any((p) => !has.contains(p))) onPassedOn?.call(f);
+    for (final p in to) {
       // Asked when it is really sent: it may have to wait for other writes.
       unawaited(_write(p, frame, skip: () => has.contains(p)));
     }

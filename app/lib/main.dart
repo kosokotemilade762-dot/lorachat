@@ -20,6 +20,7 @@ import 'link/ble_node_link.dart';
 import 'link/board_memory.dart';
 import 'link/ble_transport.dart';
 import 'link/couriers.dart';
+import 'link/helped.dart';
 import 'link/node_link.dart';
 import 'link/phone_mesh_link.dart';
 import 'link/phone_offer.dart';
@@ -201,6 +202,9 @@ Future<AppServices> createServices({
     ackWaits: ackWaits,
     random: random,
   );
+  bridge?.helped
+    ..restore(data.settings[Helped.settingKey])
+    ..onChanged = ((saved) => store.saveSetting(Helped.settingKey, saved));
   await service.ensureMeshRoom();
   if (nodeLink case SwitchableNodeLink(:final phones?)) {
     service.syncHistory(phones);

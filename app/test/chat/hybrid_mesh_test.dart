@@ -99,6 +99,9 @@ void main() {
       }
       expect(two.store.conversation('dm:${one.userId}')?.messages ?? [], isEmpty);
       expect(two.store.conversation('dm:${three.userId}')?.messages ?? [], isEmpty);
+      // Two counts them, and keeps no more than the number.
+      expect(two.link.bridge!.helped.today, 100);
+      expect(one.link.bridge!.helped.today, 0);
       // Nothing had to be sent twice.
       final dms = lora.of(FrameType.bridged).where((f) =>
           BridgedPayload.decode(f.payload).type == FrameType.dm);

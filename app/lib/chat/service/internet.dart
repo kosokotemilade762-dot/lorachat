@@ -695,7 +695,10 @@ mixin _Internet on _ChatServiceCore {
   }) async {
     final net = _net;
     if (net == null || !_boxOpen(box)) return;
-    if (await net.put(box, _resting(f), fromBoard: fromBoard)) return;
+    if (await net.put(box, _resting(f), fromBoard: fromBoard)) {
+      if (!own) _bridge?.helped.count(f);
+      return;
+    }
     if (tries >= _upTries || _upTimers.length >= MeshBridge.maxWaiting) return;
     late final Timer t;
     t = Timer(_upAgain, () {
