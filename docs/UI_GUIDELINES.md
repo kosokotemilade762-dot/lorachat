@@ -82,7 +82,7 @@ Bars, menus and sheets use `GlassSurface` / `showGlassSheet`. Nothing else does:
 Always `PersonAvatar` (people) or `ConversationAvatar` (chats), never an icon. Avatars are drawn in `avatar_art.dart`: original shapes only.
 
 ### Accessibility
-If `MediaQuery.of(context).disableAnimations` is true, replace springs, shakes, and ripples with simple short fades. State changes must still be clear without motion (color + icon change).
+If `AppMotion.reduced(context)` is true (Android "Remove animations" or the iPhone's "Reduce Motion"), replace springs, shakes, and ripples with simple short fades. State changes must still be clear without motion (color + icon change).
 
 ### How to build animations (instructions for Claude Code)
 **Do not one-shot complex animations.** Build them in granular steps and verify each before moving on:
