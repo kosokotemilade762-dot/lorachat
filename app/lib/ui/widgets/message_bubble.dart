@@ -17,6 +17,7 @@ import 'location_bubble.dart';
 import 'thumbnail_bubble.dart';
 import 'message_effects.dart';
 import 'message_extras.dart';
+import 'full_photo.dart';
 import 'person_avatar.dart';
 import 'poll_bubble.dart';
 
@@ -36,6 +37,7 @@ class MessageBubble extends StatefulWidget {
     this.animateIn = false,
     this.onRetry,
     this.onLoadImage,
+    this.photo,
     this.hasQuote = false,
     this.quoted,
     this.myUserId = 0,
@@ -59,6 +61,9 @@ class MessageBubble extends StatefulWidget {
 
   /// Thumbnails: tap to load / try again.
   final VoidCallback? onLoadImage;
+
+  /// The full photo behind a picture, if there is one.
+  final PhotoActions? photo;
 
   /// True for replies: [quoted] is the original, or null if it isn't on this phone.
   final bool hasQuote;
@@ -112,6 +117,7 @@ class _MessageBubbleState extends State<MessageBubble>
       return ThumbnailBubbleContent(
         message: m,
         onLoad: m.outgoing ? null : widget.onLoadImage,
+        photo: widget.photo,
       );
     }
     if (m.location != null) return LocationBubbleContent(message: m);

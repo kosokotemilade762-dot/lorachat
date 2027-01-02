@@ -106,10 +106,13 @@ class TutorialScreen extends StatefulWidget {
     ),
     TutorialPage(
       icon: AppIcons.image,
-      title: 'Thumbnails',
+      title: 'Photos',
       lines: [
-        'In a direct message, the photo button sends a tiny thumbnail, about '
-            '64 pixels across. That is all that fits through a radio.',
+        'In a direct message, a friend close by gets your full photo over '
+            'Bluetooth.',
+        'Farther away they get a tiny thumbnail, about 64 pixels across. That '
+            'is all that fits through a radio. The photo follows once you are '
+            'close.',
         'People who get one see "Tap to load". Nothing is sent until they '
             'tap, so thumbnails never use airtime on their own.',
         'Loading takes anywhere from a few seconds to under a minute. If it '

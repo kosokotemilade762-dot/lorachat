@@ -25,6 +25,7 @@ import 'send_options_sheet.dart';
 import 'share_location_sheet.dart';
 import 'room_invite_sheet.dart';
 import 'thumbnail_sheet.dart';
+import '../widgets/full_photo.dart';
 import '../widgets/key_change_banner.dart';
 import '../widgets/verified_badge.dart';
 import 'contact_screen.dart';
@@ -491,6 +492,13 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ? () => _run(service.closePoll(conv.id, m.msgId))
           : null,
       onLoadImage: m.image == null ? null : () => _loadImage(conv.id, m.msgId),
+      photo: m.image?.photo == null
+          ? null
+          : PhotoActions(
+              near: service.isNear(conv.peerUserId!),
+              read: () => _store.loadPhoto(conv.id, m),
+              get: () => service.getPhoto(conv.id, m.msgId),
+            ),
       hasQuote: m.replyTo != null,
       quoted: m.replyTo == null
           ? null

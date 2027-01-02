@@ -43,7 +43,12 @@ class PhoneModeHelpScreen extends StatelessWidget {
       'Your phone passes messages on for others too, as long as LoRaChat is '
           "open. It can't read their private messages.",
     ),
-    (AppIcons.image, "Pictures reach people nearby, but don't cross to LoRa."),
+    (
+      AppIcons.image,
+      'In a direct message, a photo goes in full straight to a friend next '
+          'to you. Farther away they get a tiny preview, and the photo '
+          'follows once your phones are close.',
+    ),
   ];
 
   @override

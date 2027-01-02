@@ -51,7 +51,8 @@ mixin _StoredPhotos on _ChatStoreCore {
   /// Progress: shown, not saved.
   void photoProgress(SharedPhoto p, int received) {
     p.received = received;
-    notifyListeners();
+    // Dozens come in each second: redraw now and then.
+    if (received % 16 == 0) notifyListeners();
   }
 
   /// The photo, or with [blocks] what came in so far, in order.

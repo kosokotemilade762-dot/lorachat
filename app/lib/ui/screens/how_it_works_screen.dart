@@ -46,8 +46,8 @@ class HowItWorksScreen extends StatelessWidget {
       'Direct messages and photos',
       [
         'Open someone in People to message them privately.',
-        'In a direct message, the photo button sends a small thumbnail. It '
-            'takes a few packets, so it arrives a little slower than text.',
+        'In a direct message, the photo button sends a small preview. The '
+            'full photo goes from phone to phone, once you are close together.',
       ],
     ),
     (
