@@ -38,6 +38,8 @@ dependencies:
   animations: ^3.0.0
   vibration: ^3.2.1
   cryptography: ^2.9.0
+  # Signs notes for internet relays with throwaway keys (DECISIONS #136).
+  bip340: ^0.3.1
   flutter_secure_storage: ^11.2.0
   sqflite_sqlcipher: ^3.4.1
   sqflite_common: ^2.5.6

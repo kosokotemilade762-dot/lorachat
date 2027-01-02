@@ -31,8 +31,9 @@ The simulator limits and the firmware, Android and iPhone builds run in GitHub A
 
 ## LoRaChat rules
 
-1. **Boundaries**: no network outside the offline-map download; the firmware never turns WiFi on;
-   `mesh_core` stays free of Arduino calls; no servers, telemetry or ML Kit.
+1. **Boundaries**: network code only in the offline-map download and `app/lib/net/relay_socket_io.dart`
+   (DECISIONS #135); the firmware never turns WiFi on; `mesh_core` stays free of Arduino calls; no servers
+   of ours, telemetry or ML Kit.
 2. **Contracts never change silently**: wire format, BLE message ids, database schema, room-key
    settings. Ask the owner, then add a decision entry. Write `PROTOCOL.md` and `vectors.json` before
    any codec code; `vectors.json` comes from `tools/gen_vectors.py`, never by hand. The C++ and Dart

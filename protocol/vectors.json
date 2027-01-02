@@ -2972,7 +2972,79 @@
           "hex": "07556677880000000000000165ff2d6598f59c"
         }
       ]
-    }
+    },
+    "net": [
+      {
+        "name": "group message from a board",
+        "key_hex": "5c26a857b1a1e325cfd1940572d1d6ad8f9304d665a5185e77ebfda54c1d0ce0",
+        "to": 0,
+        "from_board": true,
+        "at": 1767312000,
+        "day": 20455,
+        "keep_s": 21600,
+        "frame_hex": "12202e11ffff0a0b0c0d3a07ebbb52e1408988fd01a39e66a1c204db21581d53d4e4c813e79374672d0d10309aa4ebd07af31cea167425bc02f44daaa452f256769ca2dea9455d",
+        "box_key_hex": "a4cb4c86e86b3ffe5f1a6d7a4f1912a1b03bda046f8eaab65490d304e6336f79",
+        "seal_key_hex": "ec7b3ab63118e15fcc008eba181c6ec16ee6402f159438327653301d0c7211e0",
+        "box_hex": "db7fdbadb0108b4961a400a08f85313dde77abdb49a56c7715c6659294f0f8e8",
+        "nonce_hex": "d8de765ae64c3bd78b8c6c80",
+        "plain_hex": "0169570a8012202e11ffff0a0b0c0d3a07ebbb52e1408988fd01a39e66a1c204db21581d53d4e4c813e79374672d0d10309aa4ebd07af31cea167425bc02f44daaa452f256769ca2dea9455d000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "secret_hex": "c71119b2fca46764e22d5ef4af3e64d6b90ad654adea36dd452120e89039a34f",
+        "aux_hex": "460c74348886e212124bf92a6233ea44727d416594f563db09e320608e5456e1",
+        "event": {
+          "id": "61913c4d6338af1f2c4e6d987a26dbc558b539df292c66f0b4ab5d9a3ecee248",
+          "pubkey": "cc6ee2d2402ce92f0dee1886c2877af0ceb233bae22088a52d3ed499d470434f",
+          "created_at": 1767312000,
+          "kind": 4117,
+          "tags": [
+            [
+              "t",
+              "db7fdbadb0108b4961a400a08f85313dde77abdb49a56c7715c6659294f0f8e8"
+            ],
+            [
+              "expiration",
+              "1767333600"
+            ]
+          ],
+          "content": "2N52WuZMO9eLjGyAfHn8yr+Lc06F8qsYChr22b9TphLmLVl9T8u+gskNqcQhB/r/CxqFnRIVCQaOm79EICLy1ezErcxqn4RuZGURbIBD60Jh3yNxs6DGQsOqURW5ZEKHHfcKAqXbsgC8BhqnOTTeJCQVmJLvCP9DWaYNWID+21T6AX3IYT26rEEYXEXkr+NR0NQFZPN44uFdgB8g03sqvfDwbTirGY8qMfhkxYGjP/E6bObhla4SSPzFcB8O6ichC/rhMNbxePzCoQn42VTKHPaqq+nlgrznCYFHXYaIumDsWYv8isJOvXo=",
+          "sig": "ecad2fb344892df7237414c8cca8c549ab1c2eced6f88988f81d0f3aa69b0172e23465104a27cfc54b32336e0ad3fc54e3b55c4fe9113cfa1706953f1863e864"
+        }
+      },
+      {
+        "name": "direct message to bob",
+        "key_hex": "4c7f6cfb42f2e22faa834b17c8df7356460c4deabe12dc22ef4551628a887df1",
+        "to": 354448957,
+        "from_board": false,
+        "at": 1767311999,
+        "day": 20454,
+        "keep_s": 86400,
+        "frame_hex": "13302e115a0c112233443b1520763dac5cbc56aff30e70f479c1af8beb0e46b7d7f3fde10b931c7817a9afd87bd565c8b14cde2c569096589da1bc2bee7df25bb63beb20100580f3",
+        "box_key_hex": "0ac0fb8d051374d1102b9ed8a7f2fb39ee7a7471a1dadae0d4dd404c110181f8",
+        "seal_key_hex": "727f7a884e3bb8ba05f0dc564857e215eea93d54c06c33988b421630eff1d4f0",
+        "box_hex": "9196b490ac3a61e7b02584f0fbc10fe5f8cefe2e0ef876741730b163a17f957f",
+        "nonce_hex": "c179a197a514aeba84acc6cd",
+        "plain_hex": "0069570a7f13302e115a0c112233443b1520763dac5cbc56aff30e70f479c1af8beb0e46b7d7f3fde10b931c7817a9afd87bd565c8b14cde2c569096589da1bc2bee7df25bb63beb20100580f30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "secret_hex": "18a12166fce683cc40b2fe52ec7152a2a9827fcead26f0d8bf74232028e74543",
+        "aux_hex": "359b8b3759b2dc50d61244e201f5d196508e9c81e6569e5771a2690e994ecef0",
+        "event": {
+          "id": "bcea8d22516bc616951a049ecebaa9d1d92c66fd44371e2ab9cac5adff33ad74",
+          "pubkey": "3f1bf5c611a79e74c9a64e6b0e6f957ada86511bd36e75df21a1a274cb0f0d92",
+          "created_at": 1767311999,
+          "kind": 4117,
+          "tags": [
+            [
+              "t",
+              "9196b490ac3a61e7b02584f0fbc10fe5f8cefe2e0ef876741730b163a17f957f"
+            ],
+            [
+              "expiration",
+              "1767398399"
+            ]
+          ],
+          "content": "wXmhl6UUrrqErMbNnq3oHzu5q2Ne8s0ATn1flc+lQr6Bc6lq/Zq4xifl73/zWEg674ZDTiNokDCF2fGq7omxr9DYdz8xny36Ljv6Bg4qKOqMknYkfH4EzzUGsyPeUjjpbuvTeZzzKboONWkx0vOUeLecANy+ULdCh+MhlI6PJMT5X5lOWZAYshfIveIghWLqqwc5I8HDVTWCwU3i5c9W95ZzDH9kpHM5EsA+cilh6FGhvD8IF4CRrmLeiF0U5vO+sT0DnEouoGNJo362RsAJ0ogJec03rnlgOgrx/byVRfiad1G0OlpkFVY=",
+          "sig": "6f6e93edbb102de00c7963b7a2d7ad5046b6b38df96e54958df2896d99c8a55b4597e8d8330e32c6aa2290865f0f73ea6a26381ad5219a3e9685706259961fb3"
+        }
+      }
+    ]
   },
   "phone": {
     "phone_ids": [

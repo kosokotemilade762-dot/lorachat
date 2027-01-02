@@ -1,25 +1,28 @@
 # LoRaChat
 
 An off-grid messenger. A phone app talks over Bluetooth to a small LoRa board, and the
-boards relay messages to each other in a mesh: no mobile network, no WiFi and no internet
-needed.
+boards relay messages to each other in a mesh. When somebody has internet, messages use that
+too, and one phone with signal helps the whole group.
 
 - **Boards:** ESP32-C3 + RAK3172 ("LoRa Node v2.0", the default build) or ESP32-C3 + E220-900T22D
   (board v1). The two radios can't hear each other: use the same kind on every board.
 - **App:** Flutter, Android first; iOS by sideloading.
 
-## Offline by design
+## Networks and privacy
 
-- No server, no account, no analytics, no ads and no crash reporting. Your name, keys and
+- No account, no server of ours, no analytics, no ads and no crash reporting. Your name, keys and
   messages stay on your phone (encrypted database). Boards relay encrypted frames and never see
   message text.
-- It works in airplane mode, as long as Bluetooth is on.
-- **The one exception is the map.** On the Map tab, the download button saves map tiles from
-  OpenFreeMap so the map works offline later. It only goes online when you tap it. Browsing
-  the map shows saved tiles only.
-- CI enforces this (`tools/check_offline.sh`):
+- Radio and Bluetooth work without any internet, in airplane mode too, as long as Bluetooth is on.
+- **Internet is on by default** (Settings → "Use the internet"), after a notice at the first start.
+  Direct and group messages also go to a few public [Nostr](https://nostr.com) relays. They are
+  locked before they leave the phone. A relay can't read them or tell who they are for, but it sees
+  your IP address and when you send. A group can be set to "Radio only". The public SOS, photos,
+  live locations and disappearing chats never use the internet.
+- **The map** saves tiles from OpenFreeMap when you tap download. Browsing it shows saved tiles only.
+- CI checks (`tools/check_offline.sh`):
   - no tracking or cloud packages;
-  - network code only in the map download;
+  - network code only in the map download and in one file for the relays;
   - no extra network permissions on Android;
   - no WiFi in the firmware.
 - The QR scanner reads codes on the phone with a pure-Dart decoder and the standard camera

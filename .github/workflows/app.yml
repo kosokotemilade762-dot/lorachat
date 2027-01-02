@@ -70,7 +70,7 @@ jobs:
           done
           exit 1
 
-      - name: Offline only, incl. permissions plugins add (fix 9)
+      - name: Network rules, incl. permissions plugins add
         run: |
           m=$(find "$PWD/build" -path '*merged_manifest*' -path '*release*' -name AndroidManifest.xml | head -1)
           if [ -z "$m" ]; then

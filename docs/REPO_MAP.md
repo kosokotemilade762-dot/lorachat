@@ -40,6 +40,6 @@ app/                       Flutter app
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
 .github/workflows/         firmware.yml, app.yml, ios.yml, screenshots.yml, test.yml, factory.yml
 tools/                     merge_bin.sh, make_android_keystore.sh, gen_vectors.py, fetch_sr_model.sh,
-                           check_offline.sh (CI: no servers/trackers, network only for map download),
+                           check_offline.sh (CI: no trackers, network only for map download and relays),
                            factory/ (checks that run on every pull request)
 ```

@@ -1149,6 +1149,92 @@ def photo_vectors(k_ab: bytes):
             "offer_msg_id": offer, "photo_key_hex": key.hex(), "pieces": pieces, "gets": gets}
 
 
+# BIP-340 (Schnorr, secp256k1), only to make vectors: slow and not constant time.
+BIP_P = 2**256 - 2**32 - 977
+BIP_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+BIP_G = (0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+         0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8)
+
+
+def bip_add(a, b):
+    if a is None or b is None:
+        return a or b
+    if a[0] == b[0] and a[1] != b[1]:
+        return None
+    if a == b:
+        m = 3 * a[0] * a[0] * pow(2 * a[1], -1, BIP_P)
+    else:
+        m = (b[1] - a[1]) * pow(b[0] - a[0], -1, BIP_P)
+    x = (m * m - a[0] - b[0]) % BIP_P
+    return x, (m * (a[0] - x) - a[1]) % BIP_P
+
+
+def bip_mul(k: int):
+    out, q = None, BIP_G
+    while k:
+        if k & 1:
+            out = bip_add(out, q)
+        q = bip_add(q, q)
+        k >>= 1
+    return out
+
+
+def bip_hash(tag: str, data: bytes) -> bytes:
+    t = hashlib.sha256(tag.encode()).digest()
+    return hashlib.sha256(t + t + data).digest()
+
+
+def bip_sign(secret: bytes, msg: bytes, aux: bytes):
+    """(public key, signature)."""
+    d = int.from_bytes(secret, "big")
+    x, y = bip_mul(d)
+    d = d if y % 2 == 0 else BIP_N - d
+    pub = x.to_bytes(32, "big")
+    t = (d ^ int.from_bytes(bip_hash("BIP0340/aux", aux), "big")).to_bytes(32, "big")
+    k = int.from_bytes(bip_hash("BIP0340/nonce", t + pub + msg), "big") % BIP_N
+    rx, ry = bip_mul(k)
+    k = k if ry % 2 == 0 else BIP_N - k
+    r = rx.to_bytes(32, "big")
+    e = int.from_bytes(bip_hash("BIP0340/challenge", r + pub + msg), "big") % BIP_N
+    return pub, r + ((k + e * d) % BIP_N).to_bytes(32, "big")
+
+
+NET_KIND = 4117
+
+
+def net_vectors(crew: bytes, k_ab: bytes, uid_b: int, room_frame: bytes, dm_frame: bytes):
+    """Notes for internet relays (PROTOCOL.md section 8)."""
+    import base64
+    import hmac
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    out = []
+    for name, key, to, from_board, at, keep, inner_frame in [
+            ("group message from a board", crew, 0, True, 1767312000, 21600, room_frame),
+            ("direct message to bob", k_ab, uid_b, False, 1767311999, 86400, dm_frame)]:
+        box_key, seal_key = [HKDF(algorithm=hashes.SHA256(), length=32, salt=b"lorachat-net-v1", info=i).derive(key)
+                             for i in (b"box", b"seal")]
+        day = at // 86400
+        box = hmac.new(box_key, to.to_bytes(4, "big") + day.to_bytes(4, "big"), hashlib.sha256).digest()
+        plain = (bytes([1 if from_board else 0]) + at.to_bytes(4, "big") + inner_frame).ljust(205, b"\0")
+        nonce = det_bytes("net-nonce " + name, 12)
+        content = base64.b64encode(nonce + aead_seal(seal_key, nonce, plain, box)).decode()
+        secret, aux = det_bytes("net-secret " + name, 32), det_bytes("net-aux " + name, 32)
+        pub = bip_mul(int.from_bytes(secret, "big"))[0].to_bytes(32, "big")
+        tags = [["t", box.hex()], ["expiration", str(at + keep)]]
+        text = json.dumps([0, pub.hex(), at, NET_KIND, tags, content], separators=(",", ":"))
+        id_ = hashlib.sha256(text.encode()).digest()
+        _, sig = bip_sign(secret, id_, aux)
+        out.append({"name": name, "key_hex": key.hex(), "to": to, "from_board": from_board, "at": at, "day": day,
+                    "keep_s": keep, "frame_hex": inner_frame.hex(), "box_key_hex": box_key.hex(),
+                    "seal_key_hex": seal_key.hex(), "box_hex": box.hex(), "nonce_hex": nonce.hex(),
+                    "plain_hex": plain.hex(), "secret_hex": secret.hex(), "aux_hex": aux.hex(),
+                    "event": {"id": id_.hex(), "pubkey": pub.hex(), "created_at": at, "kind": NET_KIND,
+                              "tags": tags, "content": content, "sig": sig.hex()}})
+    return out
+
+
 def crypto_vectors():
     rooms = []
     for raw_name, password in [("#mesh", ""), ("Crew", "backstage"),
@@ -1212,6 +1298,7 @@ def crypto_vectors():
                     "alice_to_bob_hex": group_code(crew, uid_a, uid_b, n_a + n_b).hex(),
                     "bob_to_alice_hex": group_code(crew, uid_b, uid_a, n_b + n_a).hex()},
         "photo": photo_vectors(k_ab),
+        "net": net_vectors(crew, k_ab, uid_b, room_frame, dm_frame),
     }
 
 
