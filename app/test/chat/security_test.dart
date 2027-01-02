@@ -642,6 +642,32 @@ void main() {
       expect(saved, unorderedEquals([evil.signKey, signKeys[me]]));
     });
 
+    attack('a copy from the second a disputed SOS ended stays quiet', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final second = Person(h, ada.id, evil.signKey, signer: evil.id);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, second.announce(fake, board: evilBoard));
+      // Made in the same second.
+      Frame made({required bool on}) => second.room(
+        fake,
+        second.sos(active: on),
+        src: evilBoard,
+        sign: true,
+      );
+      final start = made(on: true), end = made(on: false);
+      hear(fake, h, start);
+      hear(fake, h, end);
+      hear(fake, h, evil.room(fake, ada.sos(), src: evilBoard));
+      h.store.acknowledgeSos(h.store.activeSos.single.message.msgId);
+      hear(fake, h, reframed(start));
+      expect(h.store.unacknowledgedSos, isEmpty);
+      expect(h.store.activeSos.single.location.proof, SosProof.none);
+    });
+
     attack('an unsigned copy does not keep a disputed SOS on', (
       fake,
       h,

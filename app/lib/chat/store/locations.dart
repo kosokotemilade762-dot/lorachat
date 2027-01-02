@@ -101,6 +101,10 @@ mixin _StoredLocations on _ChatStoreCore {
     _sentMarks.remove(old.firstWhere(stranger, orElse: () => old.first));
   }
 
+  /// The second in which something ended, by mark: a copy of its start from
+  /// that same second is no news, whatever else is running by now.
+  final Map<String, (int, int?)> _endedIn = {};
+
   /// An incoming location or SOS (PROTOCOL.md §3.6.2). Pins add a bubble.
   /// Live updates and SOS repeats update the sender's running bubble in place;
   /// one that starts something new adds a bubble. An end/cancel without a
@@ -135,6 +139,7 @@ mixin _StoredLocations on _ChatStoreCore {
         ? '${base64Encode(loc.signedBy ?? const []).replaceAll('=', '')}~'
         : '';
     final key = '$conversationId|${m.senderUserId}|${loc.kind.name}$by';
+    final second = (m.sentAt?.millisecondsSinceEpoch ?? 0) ~/ 1000;
     // An end from before this one began was for the one before it.
     final began = running?.sentAt;
     final endsThis =
@@ -148,10 +153,15 @@ mixin _StoredLocations on _ChatStoreCore {
       signed: signed,
       // A private SOS with another id is a new one, not a copy.
       over:
+          _endedIn[key] == (second, loc.sosId) ||
           running == null ||
           running.location!.ended && running.location!.sosId == loc.sosId,
     )) {
       return;
+    }
+    if (loc.ended) {
+      _endedIn[key] = (second, loc.sosId);
+      if (_endedIn.length > 256) _endedIn.remove(_endedIn.keys.first);
     }
     if (loc.kind == LocationKind.sos &&
         running != null &&
