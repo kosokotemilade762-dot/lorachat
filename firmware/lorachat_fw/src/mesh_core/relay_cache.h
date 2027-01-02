@@ -22,6 +22,7 @@ class RelayCache {
   // A receipt only waits for its frame to have settled.
   static constexpr uint32_t kAckQuietMs = 10UL * 1000UL;
   static constexpr uint8_t kMaxSends = 2;
+  static constexpr uint32_t kHoldBackMs = 15UL * 1000UL;
   // Once its board is heard, an entry may go out for this long.
   static constexpr uint32_t kHeardForMs = 2UL * 60UL * 1000UL;
 
@@ -35,6 +36,9 @@ class RelayCache {
 
   // The next frame to send, or nullptr. Counts as sent, unless you only `look`.
   const uint8_t* next(uint32_t nowMs, uint8_t& n, bool look = false);
+
+  // `src` may not have more relayed now: its entries wait, others can go.
+  void holdBack(uint16_t src, uint32_t nowMs);
 
   size_t size() const { return len_; }
   uint32_t kept() const { return kept_; }

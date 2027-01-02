@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/demo/demo_world.dart';
@@ -161,6 +162,30 @@ void main() {
       expect(chat(kofi), hasLength(1));
       expect(sink.shown, isEmpty);
       n.dispose();
+    });
+  });
+
+  test('some of them read before the notification: it counts the rest', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = people(fake);
+      final counts = <int>[];
+      final sub = kofi.store.events.listen((e) {
+        if (e.kind == ChatEventKind.missed) counts.add(e.count);
+      });
+      for (var i = 0; i < 5; i++) {
+        say(fake, ada, 'm$i');
+      }
+      ada.radio.air.meet('Ada', 'Kofi');
+      for (var i = 0; i < 6000 && chat(kofi).length < 2; i++) {
+        fake.elapse(const Duration(milliseconds: 10));
+      }
+      final read = chat(kofi).length;
+      expect(read, lessThan(5));
+      kofi.store.markRead(testGroup);
+      fake.elapse(const Duration(minutes: 1));
+      expect(chat(kofi), hasLength(5));
+      expect(counts, [5 - read]);
+      sub.cancel();
     });
   });
 

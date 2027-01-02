@@ -164,15 +164,22 @@ class PhotoExchange {
     );
   }
 
+  /// Until the next link, or a tap.
+  void _giveUp(int user, _Side s) {
+    s.stall?.cancel();
+    final id = s.want?.info.offerMsgId;
+    s.want = null;
+    if (id == null) return;
+    onPaused(user, id);
+    // Another one may do better; not the same again and again.
+    if (next(user)?.info.offerMsgId != id) poke(user);
+  }
+
   void _armStall(int user, _Side s) {
     s.stall?.cancel();
     s.stall = Timer(stallAfter, () {
       if (++s.stalls >= maxStalls) {
-        final id = s.want?.info.offerMsgId;
-        s.want = null;
-        if (id != null) onPaused(user, id);
-        // Another one may do better; not the same again and again.
-        if (next(user)?.info.offerMsgId != id) poke(user);
+        _giveUp(user, s);
         return;
       }
       _inOrder(user, s, () => _ask(user, s));
@@ -217,7 +224,7 @@ class PhotoExchange {
         at == null ? null : now().difference(at),
       );
     } catch (_) {
-      if (identical(s.want, w)) s.want = null; // at the next chance
+      if (identical(s.want, w)) _giveUp(user, s);
       rethrow;
     }
     if (!_open(user, s)) return;

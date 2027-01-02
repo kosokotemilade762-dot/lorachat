@@ -125,7 +125,7 @@ const uint8_t* RelayCache::next(uint32_t nowMs, uint8_t& n, bool look) {
   expire(nowMs);
   for (size_t i = 0; i < len_; i++) {
     Entry& e = slots_[i];
-    if (!e.heard) continue;
+    if (!e.heard || !atOrAfter(nowMs, e.quietMs)) continue;
     if (nowMs - e.heardMs >= kHeardForMs) {
       e.heard = false;
       continue;
@@ -141,6 +141,12 @@ const uint8_t* RelayCache::next(uint32_t nowMs, uint8_t& n, bool look) {
     return e.bytes;
   }
   return nullptr;
+}
+
+void RelayCache::holdBack(uint16_t src, uint32_t nowMs) {
+  for (size_t i = 0; i < len_; i++) {
+    if (slots_[i].src == src && slots_[i].heard) slots_[i].quietMs = nowMs + kHoldBackMs;
+  }
 }
 
 }  // namespace mesh

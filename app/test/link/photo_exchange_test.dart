@@ -196,7 +196,7 @@ void main() {
     p.diskFull = true;
     p.link();
     fake.elapse(const Duration(seconds: 5));
-    expect(p.done, isFalse);
+    expect([p.done, p.paused], [false, 1]); // so it can be tapped
     p.diskFull = false;
     p.kofi.poke(_ada);
     fake.elapse(const Duration(seconds: 5));

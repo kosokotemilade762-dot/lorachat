@@ -94,7 +94,8 @@ mixin _History on _ChatServiceCore {
         final (_, count, _) = _missedCount.remove(conv.id)!;
         if (conv.unread == 0) return; // read meanwhile
         if (!identical(store.conversation(conv.id), conv)) return;
-        store.notifyMissed(conv.id, count);
+        // Some may have been read before the rest came.
+        store.notifyMissed(conv.id, min(count, conv.unread));
       }),
     );
   }
