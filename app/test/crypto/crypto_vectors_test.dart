@@ -243,6 +243,25 @@ void main() {
     );
   });
 
+  test('group codes for missed messages (PROTOCOL.md §5.15)', () async {
+    final h = c.obj('history');
+    final key = await MeshCrypto.roomKey('#crew', 'backstage');
+    final alice = ids['alice']!.at<int>('user_id');
+    final bob = ids['bob']!.at<int>('user_id');
+    for (final (from, to, want) in [
+      (alice, bob, 'alice_to_bob_hex'),
+      (bob, alice, 'bob_to_alice_hex'),
+    ]) {
+      final code = await MeshCrypto.groupCode(
+        key,
+        sender: from,
+        receiver: to,
+        nonce: unhex(h.at('nonce_hex')),
+      );
+      expect(code.toRadixString(16).padLeft(8, '0'), h[want]);
+    }
+  });
+
   group('images (PROTOCOL.md §3.8)', () {
     final img = c.obj('image');
     final dmKey = unhex(c.obj('dm').at('dm_key_hex'));

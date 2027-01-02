@@ -358,6 +358,18 @@ def version_hash(pid, at, by) -> int:
     return (h & 0xFFFFFF) ^ (h >> 24)
 
 
+def msg_code(msg_id: int) -> bytes:
+    return (msg_id & 0xFFFFFF).to_bytes(3, "big")
+
+
+def hist_req_body(oldest_s: int, msg_ids) -> bytes:
+    return oldest_s.to_bytes(2, "big") + b"".join(map(msg_code, msg_ids))
+
+
+def hist_msg_body(from_user: int, msg_id: int, sent_at: int, text: str) -> bytes:
+    return from_user.to_bytes(4, "big") + msg_id.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + text.encode()
+
+
 def ext_vectors(a: int, b: int):
     """Valid EXTENDED bodies (PROTOCOL.md §3.6.3)."""
     def v(name, sender, sent_at, raw, **fields):
@@ -427,6 +439,15 @@ def ext_vectors(a: int, b: int):
         v("places request, longest", b, 22,
           inner_ext(b, 22, 14, b"".join(version_hash(i, 1767000000 + i, a).to_bytes(3, "big") for i in range(1, 46))),
           ext="places_req", versions=[[i, 1767000000 + i, a] for i in range(1, 46)]),
+        v("history request, nothing yet", a, 23, inner_ext(a, 23, 15, hist_req_body(0, [])),
+          ext="hist_req", oldest_s=0, msg_ids=[]),
+        v("history request, longest", b, 24, inner_ext(b, 24, 15, hist_req_body(21600, range(0xCAFE0000, 0xCAFE0014))),
+          ext="hist_req", oldest_s=21600, msg_ids=list(range(0xCAFE0000, 0xCAFE0014))),
+        v("history message", a, 1767003600,
+          inner_ext(a, 1767003600, 16, hist_msg_body(b, 0x01020304, 1767000000, "gate C at 9 🎤")),
+          ext="hist_msg", from_user=b, msg_id=0x01020304, orig_sent_at=1767000000, body="gate C at 9 🎤"),
+        v("history message, longest", b, 25, inner_ext(b, 25, 16, hist_msg_body(a, 0xFFFFFFFF, 7, "y" * 127 + "…")),
+          ext="hist_msg", from_user=a, msg_id=0xFFFFFFFF, orig_sent_at=7, body="y" * 127 + "…"),
     ]
 
 
@@ -437,7 +458,7 @@ def ext_invalid():
     who = bytes(4) + bytes(4) + bytes([0, 0, 0, 9])  # place_id, by, at
     return [
         {"name": "ext without sub", "frame_type": "INNER", "hex": (bytes(8) + bytes([KIND_EXT])).hex()},
-        v("sub 0", 0, b"\x00"), v("sub 15", 15, b"\x00"), v("find 3 bytes", 12, bytes(3)),
+        v("sub 0", 0, b"\x00"), v("sub 17", 17, b"\x00"), v("find 3 bytes", 12, bytes(3)),
         v("rich style 0", 1, b"\x00hi"), v("rich timer 6", 1, b"\x16hi"), v("rich no text", 1, b"\x10"),
         v("rich text 141 bytes", 1, b"\x10" + b"x" * 141), v("rich bad utf8", 1, b"\x10\xc3"),
         v("rich reply short ref", 2, b"\x10\x00\x00\x01"), v("rich reply no text", 2, b"\x10" + bytes(4)),
@@ -467,6 +488,10 @@ def ext_invalid():
         v("place bad utf8", 13, who + pos + bytes([1, 1]) + bytes(4) + b"\xc3"),
         v("place lat out of range", 13, who + i32(900000001) + i32(0) + bytes([1, 1]) + bytes(4)),
         v("places request 4 bytes", 14, bytes(4)), v("places request 46 versions", 14, bytes(138)),
+        v("history request 1 byte", 15, bytes(1)), v("history request 4 bytes", 15, bytes(4)),
+        v("history request 21 codes", 15, bytes(65)), v("history request over 6 h", 15, (21601).to_bytes(2, "big")),
+        v("history message no text", 16, bytes(12)), v("history message 131 bytes", 16, bytes(12) + b"x" * 131),
+        v("history message bad utf8", 16, bytes(12) + b"\xc3"),
     ]
 
 
@@ -1084,6 +1109,12 @@ def signature_vectors(x_priv: bytes, x_pub: bytes, uid: int, crew: bytes):
     }
 
 
+def group_code(room_key_: bytes, sender: int, receiver: int, nonce: bytes) -> bytes:
+    import hmac
+    return hmac.new(room_key_, b"hist" + sender.to_bytes(4, "big") + receiver.to_bytes(4, "big") + nonce,
+                    hashlib.sha256).digest()[:4]
+
+
 def crypto_vectors():
     rooms = []
     for raw_name, password in [("#mesh", ""), ("Crew", "backstage"),
@@ -1142,6 +1173,9 @@ def crypto_vectors():
         "image": image_vectors(k_ab, uid_a, uid_b),
         "signatures": signature_vectors(alice_priv, alice_pub, uid_a, crew),
         "loc_list": loc_list_vectors(crew),
+        "history": {"nonce_hex": det_bytes("hist-nonce", 8).hex(),
+                    "alice_to_bob_hex": group_code(crew, uid_a, uid_b, det_bytes("hist-nonce", 8)).hex(),
+                    "bob_to_alice_hex": group_code(crew, uid_b, uid_a, det_bytes("hist-nonce", 8)).hex()},
     }
 
 
@@ -1163,6 +1197,15 @@ def phone_vectors():
         "hello": {"user_id": 0xCAFEBABE, "hex": "0101cafebabe"},
         "frame": {"frame_hex": full.hex(), "hex": message.hex()},
         "bye": {"hex": "03"},
+        "hist_rooms": [{"nonce_hex": nonce.hex(), "codes": codes,
+                        "hex": (b"\x04" + nonce + b"".join(c.to_bytes(4, "big") for c in codes)).hex()}
+                       for nonce in [det_bytes("hist-nonce", 8)] for codes in ([], [0xDEADBEEF, 1], list(range(20)))],
+        "hist_have": [{"room": 0xDEADBEEF, "oldest_s": o, "msg_ids": ids,
+                       "hex": (b"\x05\xde\xad\xbe\xef" + hist_req_body(o, ids)).hex()}
+                      for o, ids in [(0, []), (60, [0xCAFEF00D]), (21600, list(range(60)))]],
+        "hist_item": [{"from_board": board, "age_s": age, "frame_hex": f.hex(),
+                       "hex": (bytes([6, 1 if board else 0]) + age.to_bytes(2, "big") + f).hex()}
+                      for board, age, f in [(True, 0, full), (False, 21600, full)]],
         "invalid": [
             {"name": "empty", "hex": ""},
             {"name": "unknown kind", "hex": "7f00"},
@@ -1171,6 +1214,17 @@ def phone_vectors():
             {"name": "FRAME shorter than a frame", "hex": "02" + "00" * 12},
             {"name": "FRAME longer than a frame", "hex": "02" + "00" * 201},
             {"name": "BYE with a body", "hex": "0300"},
+            {"name": "HIST_ROOMS short nonce", "hex": "04" + "00" * 7},
+            {"name": "HIST_ROOMS half a code", "hex": "04" + "00" * 10},
+            {"name": "HIST_ROOMS 21 codes", "hex": "04" + "00" * 92},
+            {"name": "HIST_HAVE no age", "hex": "05" + "00" * 4},
+            {"name": "HIST_HAVE half a code", "hex": "05" + "00" * 8},
+            {"name": "HIST_HAVE 61 codes", "hex": "05" + "00" * 189},
+            {"name": "HIST_HAVE over 6 h", "hex": "05" + "00" * 4 + "5461"},
+            {"name": "HIST_ITEM bits 2", "hex": "06020000" + full.hex()},
+            {"name": "HIST_ITEM over 6 h", "hex": "06005461" + full.hex()},
+            {"name": "HIST_ITEM shorter than a frame", "hex": "06000000" + "00" * 12},
+            {"name": "HIST_ITEM longer than a frame", "hex": "06000000" + "00" * 201},
         ],
         "chunks": [{"max_chunk": n, "chunks_hex": [c.hex() for c in phone_chunks(message, n)]}
                    for n in (20, 182, 244)],

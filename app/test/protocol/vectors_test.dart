@@ -451,6 +451,16 @@ void main() {
                     in (f['versions'] as List).cast<List<Object?>>())
                   placeVersionHash(id: id, at: at, by: by),
               ]),
+              'hist_req' => HistReqBody(
+                f.at<List<dynamic>>('msg_ids').cast<int>().map(messageCode).toList(),
+                oldestS: f.at('oldest_s'),
+              ),
+              'hist_msg' => HistMsgBody(
+                fromUser: f.at('from_user'),
+                msgId: f.at('msg_id'),
+                sentAt: f.at('orig_sent_at'),
+                text: f.at('body'),
+              ),
               final x => fail('unknown ext $x'),
             };
             expect(p.ext!.toString(), want.toString());
@@ -620,6 +630,33 @@ void main() {
       final chunks = PhoneSplitter().split(whole, c.at('max_chunk'));
       expect(chunks.map(hex), c['chunks_hex']);
       expect(chunks.map(PhoneJoiner().add).toList().last, whole);
+    }
+  });
+
+  test('missed messages between phones (§7.8)', () {
+    final v = loadVectors().obj('phone');
+    for (final r in v.objs('hist_rooms')) {
+      final m = PhoneMessage.decode(unhex(r.at('hex')))! as HistRooms;
+      expect([hex(m.nonce), m.codes], [r['nonce_hex'], r['codes']]);
+      expect(hex(m.encode()), r['hex']);
+    }
+    for (final h in v.objs('hist_have')) {
+      final m = PhoneMessage.decode(unhex(h.at('hex')))! as HistHave;
+      final ids = h.at<List<dynamic>>('msg_ids').cast<int>();
+      expect([m.room, m.oldestS], [h['room'], h['oldest_s']]);
+      expect(m.ids, ids.map(messageCode));
+      expect(hex(m.encode()), h['hex']);
+    }
+    for (final i in v.objs('hist_item')) {
+      final m = PhoneMessage.decode(unhex(i.at('hex')))! as HistItem;
+      expect(
+        [m.fromBoard, m.ageS, hex(m.frame)],
+        [i['from_board'], i['age_s'], i['frame_hex']],
+      );
+      expect(hex(m.encode()), i['hex']);
+      // The longest message there is still fits through a link.
+      final pieces = PhoneSplitter().split(m.encode(), 20);
+      expect(pieces.map(PhoneJoiner().add).toList().last, m.encode());
     }
   });
 

@@ -323,6 +323,8 @@ update**. Boards see nothing new.
 | 12 | `FIND_REQ` | `to_user` (4) | rooms, DMs |
 | 13 | `PLACE` | §3.6.5 | private rooms |
 | 14 | `PLACES_REQ` | §3.6.5 | private rooms |
+| 15 | `HIST_REQ` | §3.6.6 | private rooms |
+| 16 | `HIST_MSG` | §3.6.6 | private rooms |
 
 Every length is exact unless a text ends the body; anything else is invalid.
 
@@ -513,6 +515,31 @@ unknown; an offset is −2048; a position is out of range; a `user_id` is there 
 A receiver only uses an entry to move a live share that it already has in that room, from that person,
 with an older position. A list never starts or ends a share and never touches an SOS. Positions from
 DMs never go in a list.
+
+#### 3.6.6 Getting missed messages over LoRa (DECISIONS #127)
+
+Only on a tap. For phones linked over Bluetooth, §7.8 does it by itself.
+
+A **message code** is the lowest 3 bytes of a `msg_id`.
+
+`HIST_REQ` (sub 15), "what did I miss?":
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `oldest_s`: 0 if the list is all the sender has of the last 6 hours; otherwise the age in seconds of the oldest message listed, up to 21,600 |
+| 2 | 0–60 | the message codes of the newest messages the sender has, at most 20 |
+
+`HIST_MSG` (sub 16), one message of somebody, passed on:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `from_user`: who wrote it |
+| 4 | 4 | `msg_id` of the original |
+| 8 | 4 | `sent_at` of the original |
+| 12 | 1–130 | text, UTF-8; a longer one is cut and ends with "…" |
+
+Invalid: another length, `oldest_s` over 21,600, or an empty text. A `HIST_MSG` is at most 152 bytes of plaintext, so it fits the
+envelope (§3.10). It is only as true as the member who passes it on: the app says who that was, and never passes such a copy on.
 
 ### 3.7 Associated data (AD) for encryption
 
@@ -994,6 +1021,14 @@ Defined in §3.8: `img_key` (HKDF-SHA256 from `dm_key` and the offer's `key_salt
 encryption (ChaCha20-Poly1305, counter nonce, 4-byte AD) and the `IMG_REQ` MAC
 (HMAC-SHA256, truncated to 8 bytes). Vectors: `vectors.json` → `crypto.image`.
 
+### 5.15 Group codes (DECISIONS #127)
+
+- **Group code** (§7.8) = the first 4 bytes of **HMAC-SHA256**(`room_key`, `"hist"` ‖ sender's `user_id` ‖ receiver's
+  `user_id` ‖ `nonce`), the ids as 4 bytes, big-endian. Only a member can make or recognize it, and it is new on every
+  link, so a stranger can't tell which groups somebody is in, or that two phones share one.
+
+Vectors: `vectors.json` → `crypto.history`.
+
 ---
 
 ## 6. Radio, airtime and scheduling (DECISIONS #67)
@@ -1177,6 +1212,11 @@ can share a phone ID: `to_user` and the tag check decide, as they do for two peo
 | `0x01` | `HELLO` | `version` (1) = 1, `user_id` (4) |
 | `0x02` | `FRAME` | one frame as in §2 (13–200 bytes, CRC included) |
 | `0x03` | `BYE` | empty: "please close this link" |
+| `0x04` | `HIST_ROOMS` | §7.8 |
+| `0x05` | `HIST_HAVE` | §7.8 |
+| `0x06` | `HIST_ITEM` | §7.8 |
+
+Kinds `0x04`–`0x06` stay on one link: never passed on, never to a board.
 
 - The connecting phone sends `HELLO` first; the other one answers with its own. Until both are in,
   `FRAME` is ignored. A link with no `HELLO` after **10 s** is closed.
@@ -1195,7 +1235,7 @@ can share a phone ID: `to_user` and the tag check decide, as they do for two peo
 A link may carry as little as 20 bytes at a time, so each message is cut into pieces of at most
 MTU − 3 bytes. Each starts with one byte: bit 7 = first piece, bit 6 = last piece, bits 5–0 = a
 counter that goes up by 1 per piece on that link and direction, from 0, and wraps after 63. A
-receiver drops a message with a missing piece, or longer than 201 bytes, and waits for the next
+receiver drops a message with a missing piece, or longer than 204 bytes (201 before DECISIONS #127), and waits for the next
 first piece.
 
 ### 7.5 Two networks at once (DECISIONS #105, #106)
@@ -1267,3 +1307,16 @@ after 24 h. N counts the phones that took it; one with the switch off drops it.
 
 A poll whose sealed text would be over **152 bytes** doesn't fit the envelope: a phone without a board
 refuses it.
+
+### 7.8 Missed group messages (DECISIONS #127)
+
+Two linked phones give each other the group messages of the last 6 hours that the other one missed. They pass on the
+sealed frames as they were first heard, so sender, `msg_id` and encryption stay the original's.
+
+| kind | Name | Body |
+|---|---|---|
+| `0x04` | `HIST_ROOMS` | `nonce` (8, random), then a group code (4, §5.15) for each private group, at most 20 |
+| `0x05` | `HIST_HAVE` | the group code (4) as the other phone sent it, `oldest_s` (2, as in §3.6.6), then message codes (3 each, §3.6.6), at most 60 |
+| `0x06` | `HIST_ITEM` | `bits` (1: bit 0 = first heard from a board, the rest 0), `age_s` (2, up to 21,600), one `ROOM_MSG` frame (13–200 bytes) |
+
+A body of another length, or a number out of range, makes the message invalid.
