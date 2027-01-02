@@ -10,13 +10,35 @@ mixin _StoredLocations on _ChatStoreCore {
     int senderUserId,
     LocationKind kind, {
     bool disputed = false,
+    List<int>? signedBy,
   }) {
     final other = disputed ? SosProof.confirmed : SosProof.disputed;
     final c = _conversations[conversationId];
     if (c == null) return null;
+    if (disputed) {
+      // An unsigned one that came later must not keep it from being ended.
+      for (final m in c.messages.reversed) {
+        final l = m.location;
+        if (m.senderUserId == senderUserId &&
+            l?.kind == kind &&
+            l!.proof == SosProof.disputed &&
+            listEquals(l.signedBy, signedBy) &&
+            !l.ended) {
+          return m;
+        }
+      }
+    }
     for (final m in c.messages.reversed) {
       if (m.senderUserId != senderUserId || m.location?.kind != kind) continue;
-      if (kind != LocationKind.sos || m.location!.proof != other) return m;
+      if (kind != LocationKind.sos) return m;
+      final l = m.location!;
+      // Nor do two that other keys signed.
+      if (disputed &&
+          l.proof == SosProof.disputed &&
+          !listEquals(l.signedBy, signedBy)) {
+        continue;
+      }
+      if (l.proof != other) return m;
     }
     return null;
   }
@@ -79,6 +101,10 @@ mixin _StoredLocations on _ChatStoreCore {
     _sentMarks.remove(old.firstWhere(stranger, orElse: () => old.first));
   }
 
+  /// The second in which something ended, by mark: a copy of its start from
+  /// that same second is no news, whatever else is running by now.
+  final Map<String, (int, int?)> _endedIn = {};
+
   /// An incoming location or SOS (PROTOCOL.md §3.6.2). Pins add a bubble.
   /// Live updates and SOS repeats update the sender's running bubble in place;
   /// one that starts something new adds a bubble. An end/cancel without a
@@ -97,6 +123,7 @@ mixin _StoredLocations on _ChatStoreCore {
       m.senderUserId,
       loc.kind,
       disputed: disputed,
+      signedBy: loc.signedBy,
     );
     if (loc.kind == LocationKind.sos &&
         running != null &&
@@ -109,9 +136,10 @@ mixin _StoredLocations on _ChatStoreCore {
     final by = sure
         ? '+'
         : disputed
-        ? '~'
+        ? '${base64Encode(loc.signedBy ?? const []).replaceAll('=', '')}~'
         : '';
     final key = '$conversationId|${m.senderUserId}|${loc.kind.name}$by';
+    final second = (m.sentAt?.millisecondsSinceEpoch ?? 0) ~/ 1000;
     // An end from before this one began was for the one before it.
     final began = running?.sentAt;
     final endsThis =
@@ -125,10 +153,15 @@ mixin _StoredLocations on _ChatStoreCore {
       signed: signed,
       // A private SOS with another id is a new one, not a copy.
       over:
+          _endedIn[key] == (second, loc.sosId) ||
           running == null ||
           running.location!.ended && running.location!.sosId == loc.sosId,
     )) {
       return;
+    }
+    if (loc.ended) {
+      _endedIn[key] = (second, loc.sosId);
+      if (_endedIn.length > 256) _endedIn.remove(_endedIn.keys.first);
     }
     if (loc.kind == LocationKind.sos &&
         running != null &&
@@ -188,6 +221,7 @@ mixin _StoredLocations on _ChatStoreCore {
               : r.untilStopped
           ..updatedAt = late ? r.updatedAt : loc.updatedAt
           ..proof = loc.proof
+          ..signedBy = loc.signedBy
           ..safeClaimed = false
           ..note = loc.kind == LocationKind.sos ? loc.note : r.note
           ..sosId = loc.sosId ?? r.sosId
