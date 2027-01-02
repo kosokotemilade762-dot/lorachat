@@ -116,7 +116,7 @@ mixin _Locations on _ChatServiceCore {
         !always &&
         last != null &&
         now.difference(last.$2) < ChatService.farAnyway;
-    if (lately && !route!.phones) {
+    if (lately && !route.phones) {
       if (peer == null && _listsOthers(conversationId)) {
         _planList(conversationId); // in there, with the people we help
         return (bubbleId, null);
@@ -125,13 +125,13 @@ mixin _Locations on _ChatServiceCore {
       if (!moved || route.toGuest) return (bubbleId, null);
     }
     // In Bluetooth mode somebody else's board has to do the work.
-    final nearbyOnly = lately && route!.phones;
+    final nearbyOnly = lately && route.phones;
     if (!nearbyOnly) _wentFar[bubbleId] = (fix.point, now);
     await _queueUpdate(
       bubbleId,
       conv!,
       peer,
-      route!,
+      route,
       inner,
       repeat: true,
       nearbyOnly: nearbyOnly,
@@ -163,7 +163,7 @@ mixin _Locations on _ChatServiceCore {
       bubbleId,
       conv!,
       peer,
-      route!,
+      route,
       _locationInner(now, fix, LocationMode.liveEnd, 0),
       repeat: true,
     );
