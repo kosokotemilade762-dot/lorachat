@@ -215,7 +215,7 @@ void main() {
     me = await who(9);
     adaId = await who(20);
     evilId = await who(21);
-    for (final i in [adaId, evilId]) {
+    for (final i in [me, adaId, evilId]) {
       signKeys[i] = await i.signKey();
     }
     await MeshCrypto.roomKey('#crew', 'backstage');
@@ -238,16 +238,18 @@ void main() {
     });
   });
 
-  /// The same payload in a frame of the attacker's own: a new msg_id gets it
-  /// past the filters for copies.
-  Frame reframed(Frame f, {int? src}) => Frame(
-    type: f.type,
-    ttl: 3,
-    src: src ?? f.src,
-    dst: f.dst,
-    msgId: Person._msg++,
-    payload: f.payload,
-  );
+  /// A recording sent again. An ANNOUNCE isn't sealed, so a new msg_id gets it
+  /// past the filters for copies. The rest only opens as it was sent.
+  Frame reframed(Frame f, {int? src}) => f.type != FrameType.announce
+      ? f
+      : Frame(
+          type: f.type,
+          ttl: 3,
+          src: src ?? f.src,
+          dst: f.dst,
+          msgId: Person._msg++,
+          payload: f.payload,
+        );
 
   void hear(FakeAsync fake, Harness h, Frame f) {
     h.link.hearFrame(f);
@@ -596,6 +598,104 @@ void main() {
       expect(on(), [SosProof.confirmed]);
       hear(fake, h, ada.room(fake, ada.sos(active: false), sign: true));
       expect(on(), isEmpty);
+    });
+
+    attack('scanning a code never confirms what a third key signed', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final liar = Person(h, ada.id, evil.signKey, signer: evil.id);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, liar.announce(fake, board: evilBoard));
+      hear(fake, h, liar.room(fake, liar.sos(), src: evilBoard, sign: true));
+      expect(h.store.activeSos.single.location.proof, SosProof.disputed);
+      // The scan shows a key that signed neither.
+      final code = VerifyCode.encode(
+        ada.id.publicKey,
+        signKey: signKeys[me]!,
+        profileCode: Uint8List(8),
+      );
+      h.store.addRivalKey(ada.id.userId, signKeys[me]!);
+      h.service.verifyScanned(code, replaceSignKey: true);
+      expect(h.store.activeSos.single.location.proof, SosProof.disputed);
+    });
+
+    attack('a third key cannot end a disputed SOS', (fake, h, ada, evil) {
+      final second = Person(h, ada.id, evil.signKey, signer: evil.id);
+      final third = Person(h, ada.id, signKeys[me]!, signer: me);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, second.announce(fake, board: evilBoard));
+      hear(fake, h, second.room(fake, second.sos(), src: evilBoard, sign: true));
+      hear(fake, h, third.announce(fake, board: evilBoard));
+      hear(
+        fake,
+        h,
+        third.room(fake, third.sos(active: false), src: evilBoard, sign: true),
+      );
+      expect(h.store.activeSos.single.location.proof, SosProof.disputed);
+      // Nor take it over: its own is another one.
+      hear(fake, h, third.room(fake, third.sos(), src: evilBoard, sign: true));
+      expect(h.store.activeSos, hasLength(2));
+      final saved = h.store.activeSos.map(
+        (p) => SharedLocation.fromJson(p.location.toJson())!.signedBy,
+      );
+      expect(saved, unorderedEquals([evil.signKey, signKeys[me]]));
+    });
+
+    attack('a copy from the second a disputed SOS ended stays quiet', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final second = Person(h, ada.id, evil.signKey, signer: evil.id);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, second.announce(fake, board: evilBoard));
+      // Made in the same second.
+      Frame made({required bool on}) => second.room(
+        fake,
+        second.sos(active: on),
+        src: evilBoard,
+        sign: true,
+      );
+      final start = made(on: true), end = made(on: false);
+      hear(fake, h, start);
+      hear(fake, h, end);
+      hear(fake, h, evil.room(fake, ada.sos(), src: evilBoard));
+      h.store.acknowledgeSos(h.store.activeSos.single.message.msgId);
+      hear(fake, h, reframed(start));
+      expect(h.store.unacknowledgedSos, isEmpty);
+      expect(h.store.activeSos.single.location.proof, SosProof.none);
+    });
+
+    attack('an unsigned copy does not keep a disputed SOS on', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final second = Person(h, ada.id, evil.signKey, signer: evil.id);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, second.announce(fake, board: evilBoard));
+      hear(fake, h, second.room(fake, second.sos(), src: evilBoard, sign: true));
+      hear(fake, h, evil.room(fake, ada.sos(), src: evilBoard));
+      expect(h.store.activeSos, hasLength(2));
+      hear(
+        fake,
+        h,
+        second.room(
+          fake,
+          second.sos(active: false),
+          src: evilBoard,
+          sign: true,
+        ),
+      );
+      expect(
+        h.store.activeSos.map((p) => p.location.proof),
+        [SosProof.none],
+      );
     });
 
     attack('before we know their key, "I\'m safe" waits for proof', (

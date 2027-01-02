@@ -521,9 +521,8 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   /// [key] is really theirs: you scanned it. What another one signed no longer
   /// counts as theirs.
   void settleSignKey(Peer p, Uint8List key) {
-    final rival = _rivalKeys.remove(p.userId);
+    _rivalKeys.remove(p.userId);
     if (!listEquals(p.signKey, key)) {
-      final wasRival = listEquals(rival, key);
       for (final c in _conversations.values) {
         for (final m in c.messages) {
           final l = m.location;
@@ -531,7 +530,8 @@ abstract class _ChatStoreCore extends ChangeNotifier {
           if (l.kind != LocationKind.sos || l.ended) continue;
           if (l.proof == SosProof.confirmed) {
             l.proof = SosProof.none;
-          } else if (l.proof == SosProof.disputed && wasRival) {
+          } else if (l.proof == SosProof.disputed &&
+              listEquals(l.signedBy, key)) {
             l.proof = SosProof.confirmed;
           } else {
             continue;
