@@ -104,6 +104,9 @@ void main() {
   test('back after a break: asks only for what came since', () {
     fakeAsync((fake) {
       final net = FakeRelays();
+      // Nobody else to take its place.
+      net.all['wss://nostr.mom']!.down = true;
+      net.all['wss://offchain.pub']!.down = true;
       final a = phone(fake, net, 'a')
         ..pool.start()
         ..pool.listen('x', [boxHex], DateTime(2026, 12, 31));
@@ -115,7 +118,6 @@ void main() {
       relay.down = true;
       fake.elapse(const Duration(seconds: 1));
       relay.down = false;
-      net.all['wss://nostr.mom']!.down = true;
       fake.elapse(const Duration(minutes: 3));
       expect(since(relay) - first, greaterThan(24 * 3600 + 2 * 3600));
       a.pool.dispose();

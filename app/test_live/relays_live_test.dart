@@ -20,7 +20,7 @@ void main() {
 
   // As many mailboxes as a busy phone has: relays limit those too.
   final strangers = [for (var i = 0; i < 40; i++) (1000 + i, bytes(32))];
-  final room = bytes(32);
+  late Uint8List room;
 
   Future<({InternetLink link, List<Frame> got})> phone(
     Identity me,
@@ -71,6 +71,7 @@ void main() {
     RelayPool.defaultRelays,
   ]) {
     test(relays.length == 1 ? relays.single : 'all together', () async {
+      room = bytes(32); // what the last test left isn't for this one
       final ada = await IdentityStore(MemorySecretStore()).loadOrCreate();
       final sam = await IdentityStore(MemorySecretStore()).loadOrCreate();
       final a = await phone(ada, sam, relays);
