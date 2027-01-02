@@ -49,11 +49,15 @@ class IncomingImage {
     required this.offerMsgId,
     required this.offer,
     required this.imageKey,
+    required this.near,
   }) : assembly = ImageAssembly(
          size: offer.size,
          hash8: offer.hash8,
          chunk0: offer.chunk0,
        );
+
+  /// It came phone to phone, so the rest does too.
+  final bool near;
 
   final int peerUserId;
   int peerNodeId;
@@ -99,7 +103,11 @@ class OutgoingImage {
     required this.imgId,
     required this.sealed,
     required this.lastActivity,
+    required this.near,
   });
+
+  /// Offered phone to phone: only answered there.
+  final bool near;
 
   final int peerUserId;
   int peerNodeId;
@@ -144,6 +152,12 @@ class ImageTransfers {
 
   /// Hands one BLE message to the board.
   final Future<void> Function(BleSend) send;
+
+  /// The same to phones nearby, for pictures offered there.
+  Future<void> Function(BleSend)? sendNear;
+
+  Future<void> _out(BleSend m, {required bool near}) async =>
+      near ? await sendNear?.call(m) : await send(m);
   final int Function() myUserId;
   final DateTime Function() now;
   final Random _rng;
@@ -215,6 +229,7 @@ class ImageTransfers {
     required int offerMsgId,
     required int sentAt,
     int mime = imageMimeWebp,
+    bool near = false,
   }) async {
     final keySalt = Uint8List.fromList(
       List.generate(imageKeySaltLength, (_) => _rng.nextInt(256)),
@@ -250,6 +265,7 @@ class ImageTransfers {
       imgId: imgId,
       sealed: sealed,
       lastActivity: now(),
+      near: near,
     );
     _armSweep();
     return ImageOfferInner(
@@ -267,7 +283,7 @@ class ImageTransfers {
   }
 
   /// An IMG_REQ frame arrived (already checked to be type 8).
-  Future<void> onRequest(Frame f) async {
+  Future<void> onRequest(Frame f, {bool near = false}) async {
     final ImgReqPayload req;
     try {
       req = ImgReqPayload.decode(f.payload);
@@ -276,7 +292,7 @@ class ImageTransfers {
     }
     if (req.toUser != myUserId()) return;
     for (final o in _outgoing.values.toList()) {
-      if (o.imgId != req.imgId) continue;
+      if (o.imgId != req.imgId || o.near != near) continue;
       if (req.bitmap.length != imageBitmapLength(o.chunks)) continue;
       final mac = await cipher.imageReqMac(
         'dm:${o.peerUserId}',
@@ -313,7 +329,9 @@ class ImageTransfers {
     _pauseUntil = null;
     while (_inFlight.length < maxInFlight && _queue.isNotEmpty) {
       // The board already holds image frames: let it drain first.
-      if ((status?.imgQueued ?? 0) >= maxInFlight && _inFlight.isNotEmpty) {
+      if (!_queue.first.image.near &&
+          (status?.imgQueued ?? 0) >= maxInFlight &&
+          _inFlight.isNotEmpty) {
         return;
       }
       final q = _queue.removeAt(0);
@@ -328,7 +346,7 @@ class ImageTransfers {
         idx: q.idx,
         ciphertext: q.image.sealed[q.idx]!,
       ).encode();
-      send(
+      _out(
         BleSend(
           type: FrameType.imgChunk,
           dst: q.image.peerNodeId,
@@ -336,6 +354,7 @@ class ImageTransfers {
           msgId: msgId,
           payload: payload,
         ),
+        near: q.image.near,
       );
     }
   }
@@ -400,6 +419,7 @@ class ImageTransfers {
     required int peerNodeId,
     required int offerMsgId,
     required ImageOfferInner offer,
+    bool near = false,
   }) async {
     final existing = incoming(peerUserId, offerMsgId);
     if (existing != null) {
@@ -417,6 +437,7 @@ class ImageTransfers {
       offerMsgId: offerMsgId,
       offer: offer,
       imageKey: imageKey,
+      near: near,
     );
     _incoming[img.key] = img;
     // A tiny image arrives whole inside the offer.
@@ -438,7 +459,7 @@ class ImageTransfers {
   }
 
   /// An IMG_CHUNK frame arrived (already checked to be type 7).
-  Future<void> onChunk(Frame f) async {
+  Future<void> onChunk(Frame f, {bool near = false}) async {
     final ImgChunkPayload p;
     try {
       p = ImgChunkPayload.decode(f.payload);
@@ -446,7 +467,9 @@ class ImageTransfers {
       return;
     }
     for (final img in _incoming.values.toList()) {
-      if (img.isDone || img.offer.imgId != p.imgId) continue;
+      if (img.isDone || img.offer.imgId != p.imgId || img.near != near) {
+        continue;
+      }
       if (p.idx >= img.chunks || img.assembly.has(p.idx)) continue;
       final data = await MeshCrypto.openImageChunk(
         img.imageKey,
@@ -519,7 +542,8 @@ class ImageTransfers {
       bitmap,
     );
     if (mac == null) return;
-    await send(
+    await _out(
+      near: img.near,
       BleSend(
         type: FrameType.imgReq,
         dst: img.peerNodeId,
@@ -554,7 +578,9 @@ class ImageTransfers {
     required int peerNodeId,
     required int offerMsgId,
     required ImageOfferInner offer,
+    bool near = false,
   }) => onOffer(
+    near: near,
     peerUserId: peerUserId,
     peerNodeId: peerNodeId,
     offerMsgId: offerMsgId,

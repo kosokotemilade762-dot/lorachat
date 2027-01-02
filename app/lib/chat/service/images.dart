@@ -2,7 +2,22 @@ part of '../chat_service.dart';
 
 /// Thumbnails in direct chats and profile pictures (PROTOCOL.md §3.8).
 mixin _Images on _ChatServiceCore {
-  static const noPicturesYet = "Pictures don't work in Bluetooth mode yet";
+  /// The way for a picture to [p]: straight to their phone if it is linked, so
+  /// it costs no airtime; else over boards; else through other phones. A
+  /// bridge doesn't carry pictures.
+  _Route? _imageRoute(Peer p) {
+    final near = _route(phones: true);
+    if (near != null && near.link.near.contains(p.userId)) return near;
+    if (!link.isPhones && p.nodeId != noBoardId && !_isGuest(p.userId)) {
+      final board = _route(phones: false);
+      if (board != null) return board;
+    }
+    return near != null && near.link.reachesByPhones(p.userId) ? near : null;
+  }
+
+  String _noImageRoute(Peer p) => _route(phones: link.isPhones) == null
+      ? link.notReadyText
+      : 'Get closer to ${p.displayName} to send a picture';
 
   /// Sends a thumbnail in a DM (PROTOCOL.md §3.8): the offer goes now, like a
   /// DM; the rest is sent when the other phone asks for it. Returns null on
@@ -12,17 +27,22 @@ mixin _Images on _ChatServiceCore {
     if (thumb.size < 1 || thumb.size > maxImageBytes) {
       return 'Thumbnail is too big';
     }
-    if (link.isPhones) return noPicturesYet;
-    final (conv, peer, route, error) = _ready(conversationId);
-    if (error != null) return error;
-    if (route!.phoneIds) return noPicturesYet;
-    if (peer == null) return 'Thumbnails can only be sent in direct messages';
+    final conv = store.conversation(conversationId);
+    if (conv == null) return 'Conversation not found';
+    if (conv.kind == ConversationKind.room) {
+      return 'Thumbnails can only be sent in direct messages';
+    }
+    final peer = store.peer(conv.peerUserId!);
+    if (peer == null) return 'Unknown contact';
+    final route = _imageRoute(peer);
+    if (route == null) return _noImageRoute(peer);
     final msgId = _rng.nextInt(0xFFFFFFFF) + 1;
     final now = link.now();
     final offer = await images.newOffer(
       thumb: thumb,
       peerUserId: peer.userId,
-      peerNodeId: peer.nodeId,
+      peerNodeId: _addressOf(peer, route),
+      near: route.phones,
       offerMsgId: msgId,
       sentAt: now.millisecondsSinceEpoch ~/ 1000,
     );
@@ -45,7 +65,7 @@ mixin _Images on _ChatServiceCore {
           chunks: offer.chunks,
           bytes: thumb.bytes,
         ),
-        timer: conv!.timer,
+        timer: conv.timer,
         readAt: now,
       ),
     );
@@ -64,11 +84,16 @@ mixin _Images on _ChatServiceCore {
       return 'Thumbnail not found';
     }
     if (img.state == ImageState.complete) return null;
-    if (link.isPhones) return noPicturesYet;
-    if (link.state != LinkState.connected) return 'Connect a board to load';
     final peer = store.peer(conv.peerUserId ?? -1);
     if (peer == null) return 'Unknown contact';
-    if (images.incoming(peer.userId, msgId) == null) {
+    final known = images.incoming(peer.userId, msgId);
+    final route = known == null ? _imageRoute(peer) : _route(phones: known.near);
+    if (route == null) {
+      return known?.near ?? link.isPhones
+          ? 'Get closer to ${peer.displayName} to load it'
+          : 'Connect a board to load';
+    }
+    if (known == null) {
       // After a restart: the offer comes back from the database.
       final ImageOfferInner offer;
       try {
@@ -78,7 +103,8 @@ mixin _Images on _ChatServiceCore {
       }
       await images.restoreIncoming(
         peerUserId: peer.userId,
-        peerNodeId: peer.nodeId,
+        peerNodeId: _addressOf(peer, route),
+        near: route.phones,
         offerMsgId: msgId,
         offer: offer,
       );
@@ -119,33 +145,37 @@ mixin _Images on _ChatServiceCore {
 
   /// For ProfileService: your profile picture, outside the chat.
   Future<String?> sendProfilePicture(Peer peer, Thumbnail thumb) async {
-    if (link.isPhones) return noPicturesYet;
-    final (conv, p, route, error) = _ready(store.ensureDirect(peer).id);
-    if (error != null) return error;
-    if (route!.phoneIds) return noPicturesYet;
+    final route = _imageRoute(peer);
+    if (route == null) return _noImageRoute(peer);
+    final conv = store.ensureDirect(peer);
     final msgId = randomId();
     final offer = await images.newOffer(
       thumb: thumb,
       peerUserId: peer.userId,
-      peerNodeId: peer.nodeId,
+      peerNodeId: _addressOf(peer, route),
+      near: route.phones,
       offerMsgId: msgId,
       sentAt: _nowS(),
       mime: imageMimeProfile,
     );
     if (offer == null) return 'No key for this contact yet';
-    await _queue(msgId, conv!, p, route, offer.encode(), imageOffer: true);
+    await _queue(msgId, conv, peer, route, offer.encode(), imageOffer: true);
     return null;
   }
 
   /// IMG_OFFER: decrypted like a DM, ACKed like a DM (PROTOCOL.md §3.8.2).
   @override
-  Future<void> _onImgOffer(Frame f, int? rssi, DateTime at) async {
-    const viaPhones = false; // pictures only come over LoRa
+  Future<void> _onImgOffer(
+    Frame f,
+    int? rssi,
+    DateTime at, {
+    required bool viaPhones,
+  }) async {
     final p = ImgOfferPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
     final copy = '${f.src}:${f.msgId}:${base64Encode(p.nonce)}';
     if (_sameCopy(copy)) return;
-    for (final peer in _maybeFrom(f, viaPhones: false)) {
+    for (final peer in _maybeFrom(f, viaPhones: viaPhones)) {
       final plain = await cipher.open(
         'dm:${peer.userId}',
         p.ciphertext,
@@ -168,6 +198,7 @@ mixin _Images on _ChatServiceCore {
         await images.onOffer(
           peerUserId: peer.userId,
           peerNodeId: f.src,
+          near: viaPhones,
           offerMsgId: f.msgId,
           offer: offer,
         );
@@ -180,6 +211,7 @@ mixin _Images on _ChatServiceCore {
         final img = await images.onOffer(
           peerUserId: peer.userId,
           peerNodeId: f.src,
+          near: viaPhones,
           offerMsgId: f.msgId,
           offer: offer,
         );

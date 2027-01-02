@@ -336,7 +336,7 @@ void main() {
       });
     });
 
-    test('TTL 0 and pictures stay here', () {
+    test('TTL 0 stays here; pictures go on like the rest', () {
       fakeAsync((fake) {
         final (_, [x, y], _) = hub(fake, 2);
         x
@@ -345,7 +345,7 @@ void main() {
           ..frame(msgId: 3, type: FrameType.imgChunk)
           ..frame(msgId: 4, type: FrameType.imgReq);
         fake.elapse(soon);
-        expect(y.got, isEmpty);
+        expect(y.got.map((f) => f.msgId).toSet(), {2, 3, 4});
       });
     });
 

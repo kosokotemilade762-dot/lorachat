@@ -353,7 +353,7 @@ void main() {
     });
   });
 
-  test('Bluetooth off and on again; pictures are refused with a reason', () {
+  test('Bluetooth off and on again; pictures work there too', () {
     fakeAsync((fake) {
       final [ada, kofi] = linked(fake);
       ada.board.statusCtrl.add(BleRadioStatus.off);
@@ -364,15 +364,13 @@ void main() {
       fake.elapse(settle);
       expect(ada.phones.nearby, 1);
 
-      String? error;
-      ada.chat
-          .sendImage(
-            ada.dm(kofi),
-            Thumbnail(bytes: Uint8List(10), width: 1, height: 1),
-          )
-          .then((e) => error = e);
-      fake.flushMicrotasks();
-      expect(error, contains('Bluetooth mode'));
+      ada.chat.sendImage(
+        ada.dm(kofi),
+        Thumbnail(bytes: Uint8List(10), width: 1, height: 1),
+      );
+      fake.elapse(const Duration(seconds: 5));
+      expect(ada.withApp(kofi).single.status, DeliveryStatus.delivered);
+      expect(kofi.withApp(ada).single.image, isNotNull);
     });
   });
 
@@ -434,6 +432,8 @@ void main() {
       ada.link.real.connect(myBoard);
       fake.elapse(const Duration(seconds: 2));
       ada.store.peer(kofi.userId)!.nodeId = 0x2E11;
+      ada.radio.air.part('Ada', 'Kofi'); // or it would go straight to him
+      fake.elapse(const Duration(seconds: 1));
       ada.chat.sendImage(
         ada.dm(kofi),
         Thumbnail(bytes: Uint8List(10), width: 1, height: 1),
@@ -445,6 +445,7 @@ void main() {
       kofi.phones.messages.listen((m) {
         if (m is BleRecv) types.add(Frame.decode(m.frame).type);
       });
+      ada.radio.air.meet('Ada', 'Kofi');
       ada.board.drop();
       ada.board.failConnect = true;
       fake.elapse(const Duration(milliseconds: 100));
@@ -595,6 +596,8 @@ void main() {
       ada.link.real.connect(myBoard);
       fake.elapse(const Duration(seconds: 2));
       ada.store.peer(kofi.userId)!.nodeId = 0x2E11;
+      ada.radio.air.part('Ada', 'Kofi'); // or it would go straight to him
+      fake.elapse(const Duration(seconds: 1));
       ada.chat.sendImage(
         ada.dm(kofi),
         Thumbnail(bytes: Uint8List(600), width: 1, height: 1),
@@ -605,6 +608,7 @@ void main() {
       bool kept() => ada.chat.images.outgoing(kofi.userId, msg.msgId) != null;
       expect(kept(), isTrue);
 
+      ada.radio.air.meet('Ada', 'Kofi');
       ada.board.drop();
       ada.board.failConnect = true;
       fake.elapse(const Duration(milliseconds: 100));

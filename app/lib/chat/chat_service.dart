@@ -352,6 +352,9 @@ abstract class _ChatServiceCore {
             random: _rng,
             ttl: ttl,
           )
+          ..sendNear = (m) async {
+            await link.on(phones: true)?.submit(m);
+          }
           ..onIncomingChanged = _onIncomingImage
           ..onOutgoingChanged = _onOutgoingImage;
     _sub = link.heard.listen(_onMessage);
@@ -733,8 +736,8 @@ abstract class _ChatServiceCore {
     Conversation conv,
     _Route route,
   ) async {
-    if (p.imageOffer && route.phoneIds) {
-      _fail(msgId); // pictures only go from board to board
+    if (p.imageOffer && route.toGuest) {
+      _fail(msgId); // a bridge doesn't carry pictures
       return false;
     }
     p.viaPhones = route.phones;
@@ -902,7 +905,10 @@ abstract class _ChatServiceCore {
       _transmit(msgId, p, conv, route);
       return;
     }
-    final route = _routeTo(store.peer(p.peerUserId!));
+    // A picture stays on the network it was offered on.
+    final route = p.imageOffer
+        ? _route(phones: p.phones)
+        : _routeTo(store.peer(p.peerUserId!));
     if (p.attempts >= ackWaits.length ||
         conv == null ||
         route == null ||
@@ -1129,7 +1135,7 @@ abstract class _ChatServiceCore {
       case final BleTxDone t:
         // The answer to a copy says nothing about the message itself.
         if (_pending[t.msgId]?.viaPhones == !viaPhones) break;
-        if (viaPhones || !images.onTxDone(t)) _onTxDone(t);
+        if (!images.onTxDone(t)) _onTxDone(t);
       case final BleStatus s:
         boardStatus.value = s;
         images.onStatus(s);
@@ -1226,6 +1232,7 @@ abstract class _ChatServiceCore {
     for (final e in _pending.entries.toList()) {
       final p = e.value;
       if (!p.isDm || p.peerUserId != userId || p.ackTimer == null) continue;
+      if (p.imageOffer && p.phones != route.phones) continue;
       if (justCopy && !p.viaPhones) {
         _copyToPhones(e.key, p, conv, peer);
         continue;
@@ -1454,7 +1461,12 @@ abstract class _ChatServiceCore {
   List<Peer> _maybeFrom(Frame f, {required bool viaPhones});
   void _scheduleRoomAck(Conversation conv, Frame f, {required bool viaPhones});
   Future<void> _onRoomAck(Frame f, {required bool viaPhones});
-  Future<void> _onImgOffer(Frame f, int? rssi, DateTime at);
+  Future<void> _onImgOffer(
+    Frame f,
+    int? rssi,
+    DateTime at, {
+    required bool viaPhones,
+  });
   bool _listsOthers(String room);
   void _planList(String room);
   bool _fromOtherBoard(

@@ -102,18 +102,16 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
         case FrameType.locList:
           if (!viaPhones) await _onLocList(f, at, bridged: bridged);
         case FrameType.imgOffer:
-          if (!isPeerReplay && !viaPhones) await _onImgOffer(f, rssi, at);
+          if (!isPeerReplay) {
+            await _onImgOffer(f, rssi, at, viaPhones: viaPhones);
+          }
         case FrameType.imgChunk:
-          if (!isPeerReplay &&
-              !viaPhones &&
-              f.dst == link.nodeInfo?.nodeId) {
-            await images.onChunk(f);
+          if (!isPeerReplay && _toUs(f, viaPhones: viaPhones)) {
+            await images.onChunk(f, near: viaPhones);
           }
         case FrameType.imgReq:
-          if (!isPeerReplay &&
-              !viaPhones &&
-              f.dst == link.nodeInfo?.nodeId) {
-            await images.onRequest(f);
+          if (!isPeerReplay && _toUs(f, viaPhones: viaPhones)) {
+            await images.onRequest(f, near: viaPhones);
           }
         default:
           break; // PING and unknown types: nothing to show
@@ -122,6 +120,12 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       return; // malformed payload: ignore
     }
   }
+
+  bool _toUs(Frame f, {required bool viaPhones}) =>
+      f.dst ==
+      (viaPhones
+          ? phoneIdOf(store.me.userId)
+          : link.on(phones: false)?.nodeInfo?.nodeId);
 
   Future<void> _onRoomMsg(
     Frame f,

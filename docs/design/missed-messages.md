@@ -391,7 +391,7 @@ class HistoryExchange {
 - [x] **S7: onward and limits.** Third phone, pace, junk. C4, C9.
 - [x] **S8a: over LoRa.** Asking and answering. D1 to D4, D6.
 - [x] **S8b: over LoRa, on the screen and in the simulator.** The line in the chat, D5.
-- [ ] **S9: photos, preview and speed.** Previews over Bluetooth, and a speed test on two real phones. E4, E6.
+- [x] **S9: photos, previews.** Previews over Bluetooth. E4, E6. The speed is measured with the first full photos (S10), not in a test of its own.
 - [ ] **S10: photos, full size.** E1 to E3, E5, E7, E8.
 - [ ] **S11: help page, docs, `PHASE_HISTORY.md`.**
 

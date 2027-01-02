@@ -19,16 +19,18 @@ built in one go, one stacked pull request per slice, CodeRabbit only when all co
 | S7: onward and limits | `missed-12-onward` | #50, on #49 | app tests green |
 | S8a: LoRa "Get the last 5", asking and answering | `missed-13-last-five` | #51, on #50 | app tests green |
 | S8b: its line in the chat, simulator | `missed-14-catch-up-line` | #52, on #51 | app tests green |
-| S9: photo previews over Bluetooth, speed test | not started | goes on top of S8b | next |
+| S9: picture previews over Bluetooth | `missed-15-previews` | #53, on #52 | app tests green |
+| S10: full photos | not started | goes on top of S9 | next |
 
 **Open question to the owner:** the "Votes and pins" simulator check (seed 1, limit 4 points) fails by one lost receipt. Over 8
 layouts the relay cache makes no difference. Proposal in #40: the average of 6 layouts, limit 2 points. Don't change the check
 without his yes. Every pull request on top of #40 shows the same red `mesh-core` check.
 
-**S9, what to do** (part E): `IMG_OFFER`, `IMG_CHUNK`, `IMG_REQ` also over phone links and passed on by phones (PROTOCOL.md §7.6 says no
-now; `PhoneMeshLink._relayLater`, `ChatService.sendImage` with `noPicturesYet`, `receiving.dart` drops them `viaPhones`). Then a speed test of a
-direct link that the owner can start on two phones (E4, E6). The codecs for S10 are there: `PhotoInfoBody`, `PhotoGet`, `PhotoPiece`.
-The simulator averages over layouts with `--compare --layouts N`. Next free decision number: 132.
+**S10, what to do** (part E): `media/photo_encoder.dart` (1024 px, WebP, about 100 KB, at most 300 KB, no camera data), `link/photo_exchange.dart`
+(pieces over one direct link, `PhoneMeshLink.sendWhenIdle`, after history), table `photos` (database version 12), `PHOTO_INFO` after the
+offer, progress in the bubble, "Waiting for Sam to be close". Show how long a photo took, so the owner can measure E1. E1 to E3, E5, E7, E8.
+Probably two pull requests: exchange and storage first, then the screens. `ChatService._imageRoute` picks the way for the preview.
+The simulator averages over layouts with `--compare --layouts N`. Next free decision number: 133.
 Tests: `history_sync_test.dart` has three phones, each with a board; `history_exchange_test.dart` plays the other phone by hand.
 `tools/gen_vectors.py` needs `argon2-cffi` and `cryptography` from pip.
 
