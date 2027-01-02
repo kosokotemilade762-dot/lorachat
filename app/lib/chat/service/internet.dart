@@ -52,19 +52,27 @@ mixin _Internet on _ChatServiceCore {
     return at != null && link.now().difference(at) < onlineFor;
   }
 
-  void _heardOnNet(int userId, NetNote n) {
+  void _heardOnNet(int userId, NetNote n, {int? at}) {
     final heard = _netHeard[n.box.isRoom ? n.box.keyId : ''] ??= {};
-    final at = DateTime.fromMillisecondsSinceEpoch(n.payload.at * 1000);
+    final then = DateTime.fromMillisecondsSinceEpoch(
+      (at ?? n.payload.at) * 1000,
+    );
     final now = link.now();
     final last = heard[userId];
-    if (last != null && !at.isAfter(last)) return;
-    heard[userId] = at.isAfter(now) ? now : at;
+    if (last != null && !then.isAfter(last)) return;
+    heard[userId] = then.isAfter(now) ? now : then;
     _keepFew(heard);
   }
 
   @override
-  void _metOnNet(int userId, NetNote note, {required bool isNew}) {
-    _heardOnNet(userId, note);
+  void _metOnNet(
+    int userId,
+    NetNote note, {
+    required int signedAt,
+    required bool isNew,
+  }) {
+    // By what they signed: anyone in the group can send their hello again.
+    _heardOnNet(userId, note, at: min(signedAt, note.payload.at));
     _hellos[userId] = note.frame;
     _keepFew(_hellos);
     if (isNew) unawaited(_announceOnNet()); // so that they know us too
@@ -101,7 +109,18 @@ mixin _Internet on _ChatServiceCore {
 
   List<NetBox> _boxes() {
     if (link.isDemo) return const [];
-    final people = store.peers.where((p) => !p.blocked).toList()
+    // Not every stranger the radio hears: who you know, or share a group with.
+    final people =
+        store.peers
+            .where(
+              (p) =>
+                  !p.blocked &&
+                  (store.isContact(p) ||
+                      placeGroups.any(
+                        (g) => _isMember(g, p.userId) || _isIn(g.id, p.userId),
+                      )),
+            )
+            .toList()
       ..sort((a, b) {
         final (x, y) = (store.isContact(a) ? 0 : 1, store.isContact(b) ? 0 : 1);
         return x != y ? x - y : b.lastSeen.compareTo(a.lastSeen);
@@ -118,12 +137,12 @@ mixin _Internet on _ChatServiceCore {
   }
 
   @override
-  _Route? _netRoute(Conversation conv) {
+  _Route? _netRoute(Conversation conv, {bool timed = false}) {
     final n = _net;
     return n != null &&
             n.online &&
             !link.boardGone &&
-            conv.timer == DisappearTimer.off &&
+            (timed || conv.timer == DisappearTimer.off) &&
             mayUseInternet(conv)
         ? _Route(n, phoneIdOf(store.me.userId), net: true)
         : null;

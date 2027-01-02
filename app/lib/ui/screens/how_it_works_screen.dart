@@ -39,6 +39,9 @@ class HowItWorksScreen extends StatelessWidget {
             'a day at most. "Delivered" means their phone has it.',
         'The public relays in between can\'t read your messages or see who '
             'they are for. They do see your IP address and when you send.',
+        'If you have a board too, your phone passes messages of your groups '
+            'to friends nearby without signal, and theirs back. "Through Ada" '
+            'in a chat means Ada\'s phone does that for you.',
         'Never on the internet: the SOS to everyone, photos, live locations '
             'and chats with disappearing messages. Turn it off in Settings, or '
             'for one group in Chat options: Radio only.',

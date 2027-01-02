@@ -101,6 +101,45 @@ void main() {
     });
   });
 
+  test('back after a break: asks only for what came since', () {
+    fakeAsync((fake) {
+      final net = FakeRelays();
+      // Nobody else to take its place.
+      net.all['wss://nostr.mom']!.down = true;
+      net.all['wss://offchain.pub']!.down = true;
+      final a = phone(fake, net, 'a')
+        ..pool.start()
+        ..pool.listen('x', [boxHex], DateTime(2026, 12, 31));
+      fake.elapse(const Duration(hours: 3));
+      int since(FakeRelay r) =>
+          (r.sockets.single.said.last[2]! as Map)['since'] as int;
+      final relay = net.all['wss://nos.lol']!;
+      final first = since(relay);
+      relay.down = true;
+      fake.elapse(const Duration(seconds: 1));
+      relay.down = false;
+      fake.elapse(const Duration(minutes: 3));
+      expect(since(relay) - first, greaterThan(24 * 3600 + 2 * 3600));
+      a.pool.dispose();
+    });
+  });
+
+  test('woken up with a dead connection: replaced within seconds', () {
+    fakeAsync((fake) {
+      final net = FakeRelays();
+      final a = phone(fake, net, 'a')..pool.start();
+      fake.elapse(const Duration(minutes: 2));
+      final dead = net.all['wss://nos.lol']!.sockets.single..deaf = true;
+      a.pool.hurry();
+      fake.elapse(const Duration(seconds: 9));
+      expect(a.pool.connected, 3);
+      expect(net.all['wss://nos.lol']!.sockets, isNot(contains(dead)));
+      a.pool.dispose();
+      fake.elapse(const Duration(seconds: 6));
+      expect(fake.pendingTimers, isEmpty);
+    });
+  });
+
   test('refused everywhere, and no internet: says no', () {
     fakeAsync((fake) {
       final net = FakeRelays();

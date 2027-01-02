@@ -27,6 +27,8 @@ app/                       Flutter app
                            per subject). Import chat_store.dart, chat_service.dart, models.dart, not the parts
   lib/geo/                 GeoPoint / GeoFix, distance + bearing math
   lib/location/            LocationService (GPS, live share, SOS), PositionSource, HeadingSource
+  lib/net/                 InternetLink (mailboxes on public relays), RelayPool, RelaySocket (the only connection),
+                           NostrEvent. What goes there and what crosses to LoRa: lib/chat/service/internet.dart
   lib/map/                 TileStore (offline map tiles), TilePlan (which tiles to save)
   lib/crypto/              MeshCrypto (PROTOCOL.md §5), Identity, KeyRing, PayloadCipher (seam) and MeshCipher, VerifyCode
   lib/storage/             SecretStore (keys), ChatRepository (SQLCipher SQLite / memory), DatabaseKey
@@ -38,7 +40,8 @@ app/                       Flutter app
   lib/home_widgets/        snapshot for the Android widgets (HomeWidgets.kt)
   lib/ui/                  screens + widgets (Map, Find, SOS screens are Phase 6c) (must follow docs/UI_GUIDELINES.md)
 .devcontainer/             Codespace setup (Flutter, arduino-cli, CMake)
-.github/workflows/         firmware.yml, app.yml, ios.yml, screenshots.yml, test.yml, factory.yml
+.github/workflows/         firmware.yml, app.yml, ios.yml, screenshots.yml, test.yml, factory.yml,
+                           relays.yml (by hand: do the real internet relays still work?)
 tools/                     merge_bin.sh, make_android_keystore.sh, gen_vectors.py, fetch_sr_model.sh,
                            check_offline.sh (CI: no trackers, network only for map download and relays),
                            factory/ (checks that run on every pull request)

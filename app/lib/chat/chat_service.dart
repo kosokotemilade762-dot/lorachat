@@ -1442,12 +1442,17 @@ abstract class _ChatServiceCore {
 
   Future<bool> announceNow({bool signed});
   Future<AnnounceProof> _announceProof({int? node});
-  _Route? _netRoute(Conversation conv);
+  _Route? _netRoute(Conversation conv, {bool timed});
   Future<bool> _toNet(int msgId, _Pending p, Conversation conv, Peer? peer);
   Future<void> _heldToNet(int msgId, Conversation conv, Uint8List inner);
   bool _leaveOnNet(int msgId, _Pending p);
   Future<void> _announceOnNet();
-  void _metOnNet(int userId, NetNote note, {required bool isNew});
+  void _metOnNet(
+    int userId,
+    NetNote note, {
+    required int signedAt,
+    required bool isNew,
+  });
   void _ackOnNet(Peer peer, Frame dmFrame, Uint8List payload, NetNote note);
   void _disposeNet();
   void _heardOnBoard(int userId, DateTime at, {Frame? hello});

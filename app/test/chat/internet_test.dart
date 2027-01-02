@@ -8,7 +8,10 @@ import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/demo/demo_world.dart';
+import 'package:lorachat/net/internet_link.dart';
+import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
+import 'package:lorachat/protocol/phone_message.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 import '../link/phone_mesh_link_test.dart' show App, FakeAir;
@@ -274,6 +277,52 @@ void main() {
       fake.elapse(const Duration(seconds: 5));
       expect(sam.withApp(ada).single.text, 'hi');
       expect(ada.withApp(sam).single.status, DeliveryStatus.delivered);
+    });
+  });
+
+  test('a hello sent again by somebody else does not make Sam online', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam, mia], net: _) = scene(fake, people: 3);
+      late Frame hello;
+      mia.internet!.notes.listen((n) {
+        if (n.frame.type == FrameType.announce &&
+            n.frame.src == phoneIdOf(sam.userId)) {
+          hello = n.frame;
+        }
+      });
+      fake.elapse(const Duration(minutes: 6));
+      expect(ada.chat.isOnline(sam.userId), isTrue);
+      sam.internet!.stop();
+      fake.elapse(const Duration(minutes: 10));
+      expect(ada.chat.isOnline(sam.userId), isFalse);
+      // Another msg_id, or it is known already.
+      mia.internet!.put(
+        NetBox.room(testGroup, mia.store.conversation(testGroup)!.roomTag!),
+        Frame(
+          type: hello.type,
+          ttl: 0,
+          src: hello.src,
+          dst: hello.dst,
+          msgId: 4242,
+          payload: hello.payload,
+        ),
+      );
+      fake.elapse(const Duration(seconds: 5));
+      expect(ada.chat.isOnline(sam.userId), isFalse);
+    });
+  });
+
+  test('without a board a timer can be turned on, and off again', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], net: _) = scene(fake);
+      ada.chat.setTimer(testGroup, DisappearTimer.hour);
+      fake.elapse(const Duration(seconds: 5));
+      final there = sam.store.conversation(testGroup)!;
+      expect(there.timer, DisappearTimer.hour);
+      expect(ada.chat.worksOnline(ada.store.conversation(testGroup)!), isFalse);
+      ada.chat.setTimer(testGroup, DisappearTimer.off);
+      fake.elapse(const Duration(seconds: 5));
+      expect(there.timer, DisappearTimer.off);
     });
   });
 

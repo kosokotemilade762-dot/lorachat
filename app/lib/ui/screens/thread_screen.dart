@@ -276,6 +276,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// Back, who you're talking to, invite and options.
   Widget _topBar(BuildContext context, Conversation conv, Peer? peer) {
     final text = Theme.of(context).textTheme;
+    // Whose phone brings messages to somebody without a board here.
+    final through = peer == null
+        ? null
+        : context.read<ChatService>().through(peer.userId);
     final isRoom = conv.kind == ConversationKind.room;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
@@ -319,7 +323,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           ),
                           Text(
                             conv.timer == DisappearTimer.off
-                                ? conversationSubtitle(conv)
+                                ? through == null
+                                      ? conversationSubtitle(conv)
+                                      : 'Encrypted · through $through'
                                 : 'Messages disappear after ${conv.timer.label}',
                             overflow: TextOverflow.ellipsis,
                             style: text.labelMedium?.copyWith(

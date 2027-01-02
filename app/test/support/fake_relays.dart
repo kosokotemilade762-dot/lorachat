@@ -87,6 +87,9 @@ class FakeSocket implements RelaySocket {
   final _out = StreamController<String>();
   final Map<String, Map<String, Object?>> filters = {};
 
+  /// Gone without saying so.
+  bool deaf = false;
+
   /// What the phone asked, newest last.
   final List<List<Object?>> said = [];
 
@@ -98,6 +101,7 @@ class FakeSocket implements RelaySocket {
   });
 
   static bool _fits(Map<String, Object?> f, Map<String, Object?> e) {
+    if (f['since'] == null) return false;
     final boxes = f['#t']! as List;
     return (f['kinds']! as List).contains(e['kind']) &&
         (e['created_at']! as int) >= (f['since']! as int) &&
@@ -112,6 +116,7 @@ class FakeSocket implements RelaySocket {
   @override
   void send(String text) {
     if (_out.isClosed) throw StateError('closed');
+    if (deaf) return;
     final m = jsonDecode(text) as List;
     said.add(m);
     switch (m) {

@@ -1,0 +1,31 @@
+name: Relays
+
+# Do the real internet relays still work (DECISIONS #136)? By hand, and when this
+# test changes. Not on every push: other people's servers.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["app/test_live/**", ".github/workflows/relays.yml"]
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.47.9"
+
+jobs:
+  relays:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test_live

@@ -17,13 +17,17 @@ mixin _PollsAndPins on _ChatServiceCore {
     bool sayIfRefused = false,
     void Function()? onLost,
   }) async {
-    final (conv, peer, route, error) = _ready(conversationId, sos: sos);
-    if (error != null) return error;
+    final (conv, peer, ready, error) = _ready(conversationId, sos: sos);
+    // The timer's own change may go online, or it could never be turned off.
+    final route =
+        ready ??
+        (ext is TimerBody && conv != null ? _netRoute(conv, timed: true) : null);
+    if (route == null) return error;
     final refused = await _queue(
       msgId ?? randomId(),
       conv!,
       peer,
-      route!,
+      route,
       InnerPlaintext.extended(
         sender: store.me.userId,
         sentAt: sentAt ?? _nowS(),

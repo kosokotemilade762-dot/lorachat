@@ -10,7 +10,7 @@
     <!-- Bluetooth mode: lets other LoRaChat phones find this one (DECISIONS #104). -->
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
-    <!-- Phase 6c: map tiles download over the internet (when there is any). -->
+    <!-- Messages over internet relays (DECISIONS #135), and the map download (Phase 6c). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- QR scanning (DECISIONS #82): camera only. The camera plugin also asks for the
          microphone and old-style storage; a QR scanner needs neither. -->
