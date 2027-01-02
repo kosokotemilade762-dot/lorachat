@@ -73,7 +73,7 @@ Future<void> toggleMute(BuildContext context, Conversation c) async {
                 horizontal: AppSizes.pagePadding,
               ),
               child: Text(
-                'Mute ${c.title}. An SOS still gets through.',
+                'Mute ${c.name}. An SOS still gets through.',
                 style: text.titleMedium,
               ),
             ),
@@ -141,11 +141,11 @@ class _ChatOptions extends StatelessWidget {
     final messenger = ScaffoldMessenger.maybeOf(page);
     final yes = await askYesNo(
       context,
-      title: isRoom ? 'Clear ${c.title}?' : 'Delete your chat with ${c.title}?',
+      title: isRoom ? 'Clear ${c.name}?' : 'Delete your chat with ${c.name}?',
       body: isRoom
           ? 'The messages go away on this phone only. Others still '
                 'have them. You stay in the room.'
-          : 'It goes away on this phone only. ${c.title} still '
+          : 'It goes away on this phone only. ${c.name} still '
                 'has it.',
       yes: isRoom ? 'Clear' : 'Delete',
       danger: true,
@@ -180,7 +180,7 @@ class _ChatOptions extends StatelessWidget {
     }
     final yes = await askYesNo(
       context,
-      title: 'Leave ${c.title}?',
+      title: 'Leave ${c.name}?',
       body:
           "This deletes the room's messages from this phone and "
           'forgets its key. You can join again with the password.',
@@ -193,7 +193,7 @@ class _ChatOptions extends StatelessWidget {
       await service.leaveRoom(c.id);
     } catch (_) {
       if (context.mounted) nav.pop(false);
-      say("Couldn't leave ${c.title}. Try again.");
+      say("Couldn't leave ${c.name}. Try again.");
       return;
     }
     if (context.mounted) {
@@ -263,7 +263,7 @@ class _ChatOptions extends StatelessWidget {
                 AppSizes.pagePadding,
                 AppSizes.gap,
               ),
-              child: Text(c.title, style: text.titleLarge),
+              child: Text(c.name, style: text.titleLarge),
             ),
             item(
               c.pinned ? AppIcons.unpin : AppIcons.pin,

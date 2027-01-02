@@ -26,12 +26,14 @@ void main() {
   late DemoWorld world;
   late Identity me;
   late Uint8List publicKey;
+  late int openTag;
 
   setUp(() async {
     world = await DemoWorld.create(random: Random(1), ackLossRate: 0);
     me = await IdentityStore(MemorySecretStore())
         .loadOrCreate(random: Random(9));
     publicKey = await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    openTag = MeshCrypto.roomTag(await MeshCrypto.roomKey('#old', ''));
   });
 
   test('A1: nothing but an SOS can be sent to everyone', () {
@@ -130,6 +132,41 @@ void main() {
       h.link.disconnect();
       h.service.dispose();
     });
+  });
+
+  test('new groups need a password; one from before keeps working', () {
+    fakeAsync((fake) {
+      final h = Harness(fake, world, me);
+      final answers = <(String?, String?)>[];
+      void join(String name, String password) {
+        h.service.joinRoom(name, password).then(answers.add);
+        fake.flushMicrotasks();
+      }
+
+      join('crew', '');
+      expect(answers.last.$2, contains('password'));
+      expect(h.store.conversation('room:#crew'), isNull);
+      join('crew', 'backstage');
+      join('crew', ''); // would open it to everyone
+      expect(answers.last.$2, contains('password'));
+      expect(h.store.conversation('room:#crew')!.protectedRoom, isTrue);
+
+      h.store.ensureRoom('room:#old', '#old', openTag, joined: true);
+      join('old', '');
+      expect(answers.last, ('room:#old', null));
+      h.service.dispose();
+    });
+  });
+
+  test('its name on the screens is Public SOS', () {
+    final hidden = Conversation.room(
+      id: _public,
+      title: MeshCrypto.meshRoomName,
+      roomTag: 1,
+    );
+    expect([hidden.isPublicSos, hidden.name], [true, 'Public SOS']);
+    final crew = Conversation.room(id: 'room:#crew', title: '#crew', roomTag: 2);
+    expect([crew.isPublicSos, crew.name], [false, '#crew']);
   });
 
   test('A5: the update deletes old public texts, and keeps every SOS', () async {

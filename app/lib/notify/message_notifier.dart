@@ -87,8 +87,6 @@ class MessageNotifier with WidgetsBindingObserver {
     _syncMeetUps();
   }
 
-  bool meshEnabled = false;
-
   /// Notifications say who wrote, not what. An SOS always shows in full.
   bool get hideText => _hideText;
   bool _hideText = false;
@@ -170,11 +168,11 @@ class MessageNotifier with WidgetsBindingObserver {
     if (alert != null) sink.show(alert);
   }
 
-  /// Rules: notifications on; #mesh only if its own switch is on; never for
+  /// Rules: notifications on; never for #mesh (an SOS has its own alarm), nor for
   /// the conversation you're looking at.
   bool shouldNotify(String conversationId) {
     if (!enabled) return false;
-    if (conversationId == ChatService.meshRoomId && !meshEnabled) return false;
+    if (conversationId == ChatService.meshRoomId) return false;
     if (isMuted(conversationId)) return false;
     if (_foreground && store.openConversationId == conversationId) {
       return false;
@@ -361,8 +359,8 @@ class MessageNotifier with WidgetsBindingObserver {
 
   /// Someone's SOS you haven't acknowledged rings until you tap "I see it" or
   /// they cancel (DECISIONS #88). With the app open the full-screen alert
-  /// does that, so the notification is only used in the background. Shown
-  /// even when #mesh notifications are off; only the main switch turns it off.
+  /// does that, so the notification is only used in the background. Only the
+  /// main switch turns it off.
   void _syncSos() {
     final want = <int, PersonLocation>{};
     if (enabled && !_foreground) {
@@ -399,7 +397,7 @@ class MessageNotifier with WidgetsBindingObserver {
     });
   }
 
-  /// An urgent message in a DM or a private room (not #mesh) starts a
+  /// An urgent message in a DM or a group (not #mesh) starts a
   /// repeating alert, unless notifications are off, it's already on screen,
   /// or its sender started one in the last 10 minutes.
   bool _startUrgent(ChatEvent e) {

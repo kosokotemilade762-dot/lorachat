@@ -26,8 +26,13 @@ mixin _Rooms on _ChatServiceCore {
     if (name == null) {
       return (null, 'Use 1–24 letters, numbers, - or _ (like #crew)');
     }
-    if (name == MeshCrypto.meshRoomName && password.isNotEmpty) {
-      return (null, '#mesh is the public room and has no password');
+    if (name == MeshCrypto.meshRoomName) {
+      return (null, '#mesh is only for SOS calls');
+    }
+    // Without one, anyone nearby could read it. Rooms from before stay.
+    if (password.isEmpty &&
+        (store.conversation(ChatService.roomId(name))?.protectedRoom ?? true)) {
+      return (null, 'Set a password, or anyone nearby could read it');
     }
     final key = await MeshCrypto.roomKey(name, password);
     return (await _joinWithKey(name, key, password.isNotEmpty), null);
@@ -53,7 +58,9 @@ mixin _Rooms on _ChatServiceCore {
   /// The same for a name and password typed in.
   Future<Conversation?> replacedByTyped(String input, String password) async {
     final name = MeshCrypto.normalizeRoomName(input);
-    if (name == null || name == MeshCrypto.meshRoomName) return null;
+    if (name == null || name == MeshCrypto.meshRoomName || password.isEmpty) {
+      return null; // refused anyway, or a room you have without a password
+    }
     return replacedBy(name, await MeshCrypto.roomKey(name, password));
   }
 

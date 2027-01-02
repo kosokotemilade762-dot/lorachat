@@ -16,6 +16,7 @@ import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
+import '../support/group.dart';
 import 'chat_service_test.dart' show Harness;
 import 'replies_reactions_test.dart' show FakeSink, openLastSend;
 
@@ -169,17 +170,16 @@ void main() {
           service: h.service,
           sink: sink,
         )..start();
-        n
-          ..hideText = true
-          ..meshEnabled = true;
+        n.hideText = true;
         fake.flushMicrotasks();
         h.connect(fake);
+        joinGroup(fake, h.service);
         sink.shown.clear();
         final ada = h.peerNamed('Ada');
         final dm = h.service.openDirect(h.store.peer(ada.userId)!);
         h.store.addMessage(dm, incoming(1, ada.userId, 'Ada'));
         h.store.addMessage(
-          ChatService.meshRoomId,
+          testGroup,
           incoming(2, ada.userId, 'Ada'),
         );
         fake.flushMicrotasks();
@@ -192,7 +192,7 @@ void main() {
       });
     });
 
-    test('urgent in #mesh is an ordinary message (no repeating alert)', () {
+    test('nothing in #mesh alerts, urgent or not', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         final sink = FakeSink();
@@ -201,7 +201,6 @@ void main() {
           service: h.service,
           sink: sink,
         )..start();
-        n.meshEnabled = true;
         fake.flushMicrotasks();
         final ada = h.peerNamed('Ada');
         h.store.addMessage(
@@ -209,9 +208,8 @@ void main() {
           incoming(3, ada.userId, 'Ada'),
         );
         fake.flushMicrotasks();
-        expect(sink.shown.single.urgent, isFalse);
         fake.elapse(const Duration(minutes: 2));
-        expect(sink.shown, hasLength(1));
+        expect(sink.shown, isEmpty);
         n.dispose();
       });
     });
