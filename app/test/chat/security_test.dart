@@ -721,15 +721,11 @@ void main() {
         h.link.hearFrame(
           evil.room(
             fake,
-            InnerPlaintext.location(
+            // Only an SOS still counts in #mesh.
+            InnerPlaintext.sos(
               sender: 0x1000 + i,
               sentAt: evil.now,
-              location: LocationBody(
-                latE7: here.latE7,
-                lonE7: here.lonE7,
-                mode: LocationMode.live,
-                minutesLeft: 60,
-              ),
+              sos: SosBody(latE7: here.latE7, lonE7: here.lonE7, active: true),
             ),
             src: evilBoard,
           ),
@@ -743,7 +739,12 @@ void main() {
       );
       hear(fake, h, reframed(recorded));
       hear(fake, h, reframed(old));
-      expect(h.store.activeSos, isEmpty);
+      expect(
+        h.store.activeSos.where(
+          (p) => p.message.senderUserId == ada.id.userId,
+        ),
+        isEmpty,
+      );
       final l = h.store.liveShare(crew, ada.id.userId, h.link.now())!;
       expect(Geo.distanceM(here, l.point!), closeTo(500, 1));
     });
