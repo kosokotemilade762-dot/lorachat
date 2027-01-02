@@ -70,7 +70,7 @@ mixin _PollsAndPins on _ChatServiceCore {
       msgId: id,
     );
     if (error != null) return error;
-    if (store.setTimer(conversationId, t, at, now: at)) {
+    if (store.setTimer(conversationId, t, at, now: _nowS())) {
       _timerNotice(conversationId, t, store.me.userId, 'You', id, link.now());
     }
     return null;
@@ -118,7 +118,7 @@ mixin _PollsAndPins on _ChatServiceCore {
     store.setPin(
       conversationId,
       MessagePin(msgId: msgId, at: at, on: on, by: store.me.userId),
-      now: at,
+      now: _nowS(),
     );
     return null;
   }
@@ -198,7 +198,7 @@ mixin _PollsAndPins on _ChatServiceCore {
       store.me.userId,
       choice,
       at,
-      now: at,
+      now: _nowS(),
     );
     return null;
   }
