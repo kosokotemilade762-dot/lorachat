@@ -43,6 +43,8 @@ class ScriptedPhones implements PhoneTransport {
     }
   }
 
+  void drop(String id) => _events.add(PhoneClosed(id));
+
   bool toldToGo(String id) => got[id]!.any((m) => m is PhoneBye);
 
   @override
@@ -205,6 +207,38 @@ void main() {
     expect(introduced(), 20);
     fake.elapse(const Duration(minutes: 1));
     expect(introduced(), 20);
+
+    // Bob is new right after that, and gone before his welcome: he gets it
+    // when he is back.
+    marked(0x4000, 3000);
+    fake.elapse(const Duration(seconds: 1));
+    expect(introduced(), 30);
+    radio.open('bob', user: user(2));
+    fake.elapse(const Duration(seconds: 1));
+    void fromBob(int msgId) => radio.say(
+      'bob',
+      PhoneFrame(
+        Frame(
+          type: FrameType.roomMsg,
+          flags: FrameFlags.needsLora,
+          ttl: 7,
+          src: phoneIdOf(user(2)),
+          dst: broadcastId,
+          msgId: msgId,
+          payload: Uint8List(40),
+        ).encode(),
+      ),
+    );
+    fromBob(3001);
+    fake.elapse(const Duration(seconds: 1));
+    radio.drop('bob');
+    fake.elapse(MeshBridge.welcomeGap);
+    final before = introduced();
+    radio.open('bob', user: user(2));
+    fake.elapse(const Duration(seconds: 1));
+    fromBob(3002);
+    fake.elapse(MeshBridge.welcomeGap);
+    expect(introduced(), before + 10);
     bridge.dispose();
   });
 }
