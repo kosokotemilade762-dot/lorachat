@@ -188,7 +188,7 @@ Future<AppServices> createServices({
     store: store,
     cipher: MeshCipher(
       keys,
-      peerPublicKey: (uid) => store.peer(uid)?.publicKey,
+      peerPublicKey: store.publicKeyOf,
     ),
     keys: keys,
     ackWaits: ackWaits,

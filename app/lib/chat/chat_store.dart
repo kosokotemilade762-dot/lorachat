@@ -241,7 +241,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
       if (c.id == 'room:${MeshCrypto.meshRoomName}') _keepOnlySos(c);
       for (final m in c.messages) {
         if (m.outgoing &&
-            m.carriedBy > 0 &&
+            (m.carriedBy > 0 || m.onNet) &&
             (m.status == DeliveryStatus.queued ||
                 m.status == DeliveryStatus.handed)) {
           // Sent once more, but others were carrying it anyway.
@@ -252,9 +252,11 @@ abstract class _ChatStoreCore extends ChangeNotifier {
             (m.status == DeliveryStatus.queued ||
                 // Handed to the board, but nobody waits for its answer now.
                 m.status == DeliveryStatus.handed ||
-                // Unless other phones carry it on (PROTOCOL.md §7.7).
+                // Unless other phones carry it on (PROTOCOL.md §7.7), or it
+                // waits on the internet (§8).
                 (m.status == DeliveryStatus.transmitted &&
                     m.carriedBy == 0 &&
+                    !m.onNet &&
                     c.kind == ConversationKind.direct));
         if (stuck) {
           m.status = DeliveryStatus.failed;
@@ -588,6 +590,11 @@ abstract class _ChatStoreCore extends ChangeNotifier {
 
   /// True while a scanned key is waiting for its owner's ANNOUNCE.
   bool isPreVerified(int userId) => _preVerified.containsKey(userId);
+  Iterable<int> get preVerified => _preVerified.keys;
+
+  /// Somebody's key, also if all we have is their code.
+  Uint8List? publicKeyOf(int userId) =>
+      _peers[userId]?.publicKey ?? _preVerified[userId];
 
   void _savePreVerified() {
     final v = _preVerified.entries
@@ -807,6 +814,16 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     if (found == null || found.$2.carriedBy == count) return;
     final (c, m) = found;
     m.carriedBy = count;
+    _persist(() => repo.upsertMessage(c.id, m));
+    notifyListeners();
+  }
+
+  /// A relay on the internet took it.
+  void setOnNet(int msgId) {
+    final found = findOutgoing(msgId);
+    if (found == null || found.$2.onNet) return;
+    final (c, m) = found;
+    m.onNet = true;
     _persist(() => repo.upsertMessage(c.id, m));
     notifyListeners();
   }

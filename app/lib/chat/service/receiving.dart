@@ -11,6 +11,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     required int ageS,
     required bool isPeerReplay,
     required bool viaPhones,
+    NetNote? net,
   }) async {
     final Frame f;
     final bool bridged;
@@ -38,16 +39,20 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       if (identical(checking, _proving)) _proving = null;
     }
     final stored = !isPeerReplay && ageS > 0;
-    if (!isPeerReplay && !stored) _heardSomebody();
+    // What comes over the internet says nothing about who is near.
+    final onAir = net == null;
+    if (!isPeerReplay && !stored && onAir) _heardSomebody();
     final at = link.now().subtract(Duration(seconds: ageS));
     if (!isPeerReplay &&
         !stored &&
+        onAir &&
         !bridged &&
         _isDirect(f, viaPhones: viaPhones)) {
       _directHeard[(viaPhones, f.src)] = at;
     }
     if (!isPeerReplay &&
         !stored &&
+        onAir &&
         !bridged &&
         !viaPhones &&
         (f.type == FrameType.announce || f.type == FrameType.roomMsg)) {
@@ -80,6 +85,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
             live: !isPeerReplay,
             viaPhones: viaPhones,
             bridged: bridged,
+            net: net,
           );
         case FrameType.roomMsg:
           await _onRoomMsg(
@@ -87,12 +93,21 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
             rssi,
             at,
             // Neither gets a ROOM_ACK: too late, or it couldn't get back.
-            confirm: !stored && !bridged,
+            confirm: !stored && !bridged && onAir,
             viaPhones: viaPhones,
             bridged: bridged,
+            net: net,
+            missedFrom: stored && net != null ? ChatMessage.fromNet : null,
           );
         case FrameType.dm:
-          await _onDm(f, rssi, at, viaPhones: viaPhones, bridged: bridged);
+          await _onDm(
+            f,
+            rssi,
+            at,
+            viaPhones: viaPhones,
+            bridged: bridged,
+            net: net,
+          );
         case FrameType.dmAck:
           await _onDmAck(f);
         case FrameType.roomAck:
@@ -134,6 +149,8 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     required bool confirm,
     required bool viaPhones,
     required bool bridged,
+    NetNote? net,
+    String? missedFrom,
   }) async {
     final p = RoomMsgPayload.decode(f.payload);
     for (final conv in store.allConversations.toList()) {
@@ -166,6 +183,8 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
         return;
       }
       if (inner.sos != null || inner.ext is GroupSosBody) {
+        // A running one is repeated: this one is over, or they lost the net.
+        if (net != null && link.now().difference(at) > _oldSos) return;
         await _onSos(conv, f, inner, rssi, at);
         return;
       }
@@ -184,7 +203,21 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
       }
       _keepRecent(conv, f, inner, at, fromBoard: !viaPhones);
       if (inner.ext != null) {
-        _onExt(conv, f, inner, rssi, at, otherBoard: otherBoard);
+        final before = conv.messages.length;
+        _onExt(
+          conv,
+          f,
+          inner,
+          rssi,
+          at,
+          otherBoard: otherBoard,
+          missedFrom: missedFrom,
+        );
+        if (missedFrom != null &&
+            inner.ext is PollBody &&
+            conv.messages.length > before) {
+          _countMissed(conv);
+        }
         return;
       }
       if (inner.location != null) {
@@ -219,9 +252,18 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
         // deleted stays deleted.
         final already = _haveRoom(conv, inner.sender, f.msgId);
         if (!already) {
-          _addIncoming(conv, f, inner, rssi, at, otherBoard: otherBoard);
+          _addIncoming(
+            conv,
+            f,
+            inner,
+            rssi,
+            at,
+            otherBoard: otherBoard,
+            missedFrom: missedFrom,
+          );
+          if (missedFrom != null) _countMissed(conv);
         } else {
-          _replaceCopy(conv, f, inner, rssi, at, otherBoard, null);
+          _replaceCopy(conv, f, inner, rssi, at, otherBoard, missedFrom);
         }
         if (confirm) _scheduleRoomAck(conv, f, viaPhones: viaPhones);
       }
@@ -235,6 +277,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     DateTime at, {
     required bool viaPhones,
     required bool bridged,
+    NetNote? net,
   }) async {
     final p = DmPayload.decode(f.payload);
     if (p.toUser != store.me.userId) return;
@@ -268,6 +311,7 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
           f,
           viaPhones: viaPhones,
           bridged: bridged,
+          net: net,
         ); // hidden here; they can't tell
         return;
       }
@@ -298,7 +342,13 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
         final already = _haveDm(conv, peer.userId, f.msgId);
         if (!already) _addIncoming(conv, f, inner, rssi, at);
       }
-      await _sendAck(peer, f, viaPhones: viaPhones, bridged: bridged);
+      await _sendAck(
+        peer,
+        f,
+        viaPhones: viaPhones,
+        bridged: bridged,
+        net: net,
+      );
       return;
     }
   }
@@ -347,6 +397,9 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     if (viaPhones) return f.src != phoneIdOf(sender);
     return p.nodeId != noBoardId && p.nodeId != f.src;
   }
+
+  /// A private SOS from the internet counts this long.
+  static const _oldSos = Duration(hours: 1);
 
   /// A signed SOS we can't check yet, by sender: their ANNOUNCE may still
   /// come. With what we made of it so far.
@@ -434,17 +487,19 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     Frame dmFrame, {
     required bool viaPhones,
     required bool bridged,
+    NetNote? net,
   }) async {
     final mac = await cipher.ackMac('dm:${peer.userId}', dmFrame.msgId);
     // Back the way it came: the sender may not be on the other network.
     final out = bridged ? link.toGuests : link.on(phones: viaPhones);
-    if (mac == null || out == null) return;
+    if (mac == null || out == null && net == null) return;
     final payload = DmAckPayload(
       toUser: peer.userId,
       ackedMsgId: dmFrame.msgId,
       mac: mac,
     ).encode();
-    await out.send(
+    if (net != null) return _ackOnNet(peer, dmFrame, payload, net);
+    await out!.send(
       BleSend(
         type: FrameType.dmAck,
         dst: dmFrame.src,
@@ -463,7 +518,8 @@ mixin _Receiving on _ChatServiceCore, _LocationLists {
     final late = p == null ? store.findOutgoing(a.ackedMsgId) : null;
     final waiting =
         late?.$2.status == DeliveryStatus.failed ||
-        (late?.$2.carriedBy ?? 0) > 0;
+        (late?.$2.carriedBy ?? 0) > 0 ||
+        (late?.$2.onNet ?? false);
     if (p != null ? !p.isDm : !waiting) return;
     final from = p?.peerUserId ?? late?.$1.peerUserId;
     final expected = await cipher.ackMac('dm:$from', a.ackedMsgId);

@@ -19,20 +19,24 @@ import 'relay_socket.dart';
 /// A mailbox on the internet: a group's, or the one two people share.
 @immutable
 class NetBox {
-  const NetBox.room(this.keyId) : peer = null;
-  const NetBox.dm(int this.peer) : keyId = 'dm:$peer';
+  const NetBox.room(this.keyId, [this.tag = 0]) : peer = null;
+  const NetBox.dm(int this.peer) : keyId = 'dm:$peer', tag = 0;
 
   /// As the cipher knows it: `room:#name` or `dm:userId`.
   final String keyId;
   final int? peer;
 
+  /// The room's tag: another password makes it another room.
+  final int tag;
+
   bool get isRoom => peer == null;
   int get keepS => isRoom ? netKeepRoomS : netKeepDmS;
 
   @override
-  bool operator ==(Object other) => other is NetBox && other.keyId == keyId;
+  bool operator ==(Object other) =>
+      other is NetBox && other.keyId == keyId && other.tag == tag;
   @override
-  int get hashCode => keyId.hashCode;
+  int get hashCode => Object.hash(keyId, tag);
 }
 
 /// A frame that came over the internet.
@@ -117,9 +121,10 @@ class InternetLink extends NodeLink {
   static const refreshEvery = Duration(minutes: 5);
   static const _day = 86400;
 
-  /// Written with nobody online to take it: sent if that changes this soon.
-  static const waitFor = Duration(minutes: 10);
-  static const _maxWaiting = 50;
+  /// Older than this it was kept for us. Relays hand those out newest first,
+  /// so they wait until no more come, and go on in order.
+  static const liveFor = Duration(seconds: 60);
+  static const quiet = Duration(milliseconds: 1500);
 
   final _notes = StreamController<NetNote>.broadcast(sync: true);
   Stream<NetNote> get notes => _notes.stream;
@@ -138,7 +143,10 @@ class InternetLink extends NodeLink {
 
   /// Notes are opened one after the other, in the order they came.
   Future<void> _opening = Future.value();
-  final List<({DateTime at, Completer<void> go})> _waiting = [];
+  final List<NetNote> _kept = [];
+  Timer? _keptTimer;
+  List<NetBox> _lastBoxes = const [];
+  int _lastDays = 0;
 
   void start() {
     if (_enabled) return;
@@ -160,10 +168,9 @@ class InternetLink extends NodeLink {
     _soon?.cancel();
     _open = {};
     _asked.clear();
-    for (final w in _waiting) {
-      w.go.complete();
-    }
-    _waiting.clear();
+    _keptTimer?.cancel();
+    _kept.clear();
+    _lastBoxes = const [];
     _pool.stop();
     notifyListeners();
   }
@@ -182,13 +189,6 @@ class InternetLink extends NodeLink {
     if (up != _wasOnline) {
       _wasOnline = up;
       setState(up ? LinkState.connected : LinkState.lost);
-      if (up) {
-        final since = now().subtract(waitFor);
-        for (final w in _waiting.toList()) {
-          if (!w.at.isBefore(since)) w.go.complete();
-        }
-        _waiting.removeWhere((w) => w.go.isCompleted);
-      }
       onOnline?.call(up);
     }
     notifyListeners();
@@ -211,7 +211,13 @@ class InternetLink extends NodeLink {
       if (t % _day >= _day - 3600) today + 1,
     ];
     final next = <String, ({NetBox box, Uint8List name, Uint8List seal})>{};
-    for (final box in boxes()) {
+    final all = boxes();
+    if (listEquals(all, _lastBoxes) && days.last * 4 + days.length == _lastDays) {
+      return;
+    }
+    _lastBoxes = all;
+    _lastDays = days.last * 4 + days.length;
+    for (final box in all) {
       final keys = await cipher.netKeys(box.keyId);
       if (keys == null) continue;
       for (final day in days) {
@@ -246,14 +252,13 @@ class InternetLink extends NodeLink {
   static String _hex(List<int> b) =>
       b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
 
-  /// Puts [f] in [box]. Completes with whether a relay has it. Without
-  /// internet it waits for a while.
+  /// Puts [f] in [box]. Completes with whether a relay has it.
   Future<bool> put(
     NetBox box,
     Frame f, {
     bool fromBoard = false,
   }) async {
-    if (!_enabled) return false;
+    if (!online) return false;
     final at = _nowS();
     final keys = await cipher.netKeys(box.keyId);
     if (keys == null) return false;
@@ -277,19 +282,7 @@ class InternetLink extends NodeLink {
       secret: _bytes(32),
       aux: _bytes(32),
     ));
-    for (var tries = 0; tries < 3; tries++) {
-      if (!_enabled) return false;
-      if (!online) {
-        final w = (at: now(), go: Completer<void>());
-        _waiting.add(w);
-        if (_waiting.length > _maxWaiting) _waiting.removeAt(0).go.complete();
-        await w.go.future.timeout(waitFor, onTimeout: () {});
-        _waiting.remove(w);
-        if (!_enabled || !online) return false;
-      }
-      if (await _pool.publish(event)) return true;
-    }
-    return false;
+    return _pool.publish(event);
   }
 
   Uint8List _bytes(int n) =>
@@ -325,7 +318,16 @@ class InternetLink extends NodeLink {
     }
     final age = _nowS() - p.at;
     if (age > key.box.keepS || age < -netAheadS) return;
-    _notes.add(NetNote(key.box, p));
+    final note = NetNote(key.box, p);
+    if (age <= liveFor.inSeconds) return _notes.add(note);
+    _kept.add(note);
+    _keptTimer?.cancel();
+    _keptTimer = Timer(quiet, () {
+      final all = _kept.toList()
+        ..sort((a, b) => a.payload.at.compareTo(b.payload.at));
+      _kept.clear();
+      all.forEach(_notes.add);
+    });
   }
 
   @override

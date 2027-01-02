@@ -2,8 +2,31 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:lorachat/net/internet_link.dart';
+import 'package:lorachat/net/nostr_event.dart';
 import 'package:lorachat/net/relay_pool.dart';
 import 'package:lorachat/net/relay_socket.dart';
+
+/// A note without a real signature: making one takes a while, and nobody
+/// checks it here.
+Future<NostrEvent> fakeSign(EventParts p) async {
+  String hex(List<int> b) =>
+      b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  final id = hex(p.secret);
+  final json = {
+    'id': id,
+    'pubkey': hex(p.aux),
+    'created_at': p.at,
+    'kind': netKind,
+    'tags': [
+      ['t', hex(p.box)],
+      ['expiration', '${p.at + p.keepS}'],
+    ],
+    'content': p.content,
+    'sig': '',
+  };
+  return NostrEvent(id: id, box: hex(p.box), content: p.content, json: json);
+}
 
 class FakeRelays {
   final Map<String, FakeRelay> all = {

@@ -37,6 +37,7 @@ class ChatMessage {
     this.missedFrom,
     this.copied = false,
     this.carriedBy = 0,
+    this.onNet = false,
   }) : reactions = reactions ?? {};
   final int msgId;
   final String text;
@@ -114,6 +115,12 @@ class ChatMessage {
   /// (PROTOCOL.md §7.7).
   int carriedBy;
 
+  /// A relay on the internet has it (PROTOCOL.md §8). Not that they got it.
+  bool onNet;
+
+  /// [missedFrom] of one that waited on the internet.
+  static const fromNet = 'the internet';
+
   /// A hidden message nobody tapped yet on this phone.
   bool get concealed =>
       effect == MessageEffect.hidden && !effectSeen && !outgoing;
@@ -136,6 +143,7 @@ class ChatMessage {
     'mf': ?missedFrom,
     if (copied) 'mc': true,
     if (carriedBy > 0) 'cb': carriedBy,
+    if (onNet) 'nt': true,
     if (image?.near ?? false) 'in': true,
   });
 
@@ -151,6 +159,7 @@ class ChatMessage {
     String? missedFrom,
     bool copied,
     int carriedBy,
+    bool onNet,
     bool imageNear,
   })
   decodeExtra(String? s) {
@@ -167,6 +176,7 @@ class ChatMessage {
       missedFrom: j['mf'] as String?,
       copied: j['mc'] == true,
       carriedBy: j['cb'] as int? ?? 0,
+      onNet: j['nt'] == true,
       imageNear: j['in'] == true,
     );
   }
@@ -210,5 +220,6 @@ class ChatMessage {
     missedFrom: missedFrom,
     copied: copied,
     carriedBy: carriedBy,
+    onNet: onNet,
   );
 }
