@@ -163,7 +163,8 @@ class PhoneMeshLink extends NodeLink {
   /// Gets every new frame that isn't for this phone's user.
   void Function(Frame f, {required bool direct})? onPassing;
 
-  /// One of somebody else's went on to a phone that didn't have it.
+  /// One of somebody else's reached another phone through this one. Once for
+  /// each phone.
   void Function(Frame f)? onPassedOn;
 
   /// People heard on LoRa through a bridge: user id -> when.
@@ -638,8 +639,17 @@ class PhoneMeshLink extends NodeLink {
     _remember(key);
     final frame = PhoneFrame(f.encode());
     for (final p in _targets(f)) {
-      unawaited(_write(p, frame));
+      unawaited(_passOn(p, frame, f));
     }
+  }
+
+  Future<void> _passOn(
+    _Phone p,
+    PhoneFrame frame,
+    Frame f, {
+    bool Function()? skip,
+  }) async {
+    if (await _write(p, frame, skip: skip)) onPassedOn?.call(f);
   }
 
   /// Hands [f] to one linked phone: it may know the way from there. False if it
@@ -702,11 +712,9 @@ class PhoneMeshLink extends NodeLink {
         payload: f.payload,
       ).encode(),
     );
-    final to = _targets(f);
-    if (to.any((p) => !has.contains(p))) onPassedOn?.call(f);
-    for (final p in to) {
+    for (final p in _targets(f)) {
       // Asked when it is really sent: it may have to wait for other writes.
-      unawaited(_write(p, frame, skip: () => has.contains(p)));
+      unawaited(_passOn(p, frame, f, skip: () => has.contains(p)));
     }
   }
 

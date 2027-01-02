@@ -406,10 +406,7 @@ class MeshBridge {
       _people[f.src] = (out, now().subtract(Duration(seconds: ageS)));
       if (_people.length > _maxPeople) _people.remove(_people.keys.first);
     }
-    if (m is BleRecv && _enabled && guests > 0) {
-      phones.pass(out);
-      if (phones.nearby > 0) helped.count(out);
-    }
+    if (m is BleRecv && _enabled && guests > 0) phones.pass(out);
   }
 
   /// Who says "I'm here" in [f], if that's what it is.
@@ -484,7 +481,6 @@ class MeshBridge {
       ..onPassedOn = null
       ..removeListener(_onPhones);
     toGuests.dispose();
-    helped.dispose();
   }
 }
 

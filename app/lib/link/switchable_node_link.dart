@@ -4,6 +4,7 @@ import 'dart:math';
 import '../demo/fake_node_link.dart';
 import '../protocol/ble_message.dart';
 import 'ble_node_link.dart';
+import 'helped.dart';
 import 'mesh_bridge.dart';
 import 'node_link.dart';
 import 'phone_mesh_link.dart';
@@ -322,5 +323,11 @@ BleNodeLink? bleLinkOf(NodeLink link) => switch (link) {
 PhoneMeshLink? phoneLinkOf(NodeLink link) => switch (link) {
   final PhoneMeshLink p => p,
   final SwitchableNodeLink s when s.usingPhones => s.phones,
+  _ => null,
+};
+
+/// What this phone did for others today. Null in demo mode.
+Helped? helpedOf(NodeLink link) => switch (link) {
+  final SwitchableNodeLink s when !s.usingDemo => s.bridge?.helped,
   _ => null,
 };
