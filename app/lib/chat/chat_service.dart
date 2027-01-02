@@ -12,9 +12,11 @@ import '../geo/geo.dart';
 import 'package:flutter/foundation.dart';
 
 import '../link/history_exchange.dart';
+import '../link/mesh_bridge.dart';
 import '../link/node_link.dart';
 import '../link/phone_mesh_link.dart';
 import '../link/photo_exchange.dart';
+import '../link/switchable_node_link.dart';
 import '../media/image_shrink.dart';
 import '../media/image_transfer.dart';
 import '../protocol/ble_message.dart';
@@ -1447,6 +1449,20 @@ abstract class _ChatServiceCore {
   void _metOnNet(int userId, NetNote note, {required bool isNew});
   void _ackOnNet(Peer peer, Frame dmFrame, Uint8List payload, NetNote note);
   void _disposeNet();
+  void _heardOnBoard(int userId, DateTime at, {Frame? hello});
+  void _groupFromNet(
+    Conversation group,
+    Frame f,
+    InnerPlaintext inner,
+    int ageS, {
+    required bool fromBoard,
+  });
+  void _groupFromAir(
+    Conversation group,
+    Frame f,
+    InnerPlaintext inner, {
+    required bool fromBoard,
+  });
   void _scheduleAnnounce();
   Future<String?> sendImage(
     String conversationId,

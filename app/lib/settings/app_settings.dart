@@ -128,6 +128,16 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const helpFriendsKey = 'help_friends';
+
+  /// Groups of yours reach friends by radio and internet through this phone.
+  bool get helpFriends => service.helpFriends;
+  set helpFriends(bool v) {
+    service.helpFriends = v;
+    repo.setSetting(helpFriendsKey, '$v');
+    notifyListeners();
+  }
+
   bool _privateScreen = false;
 
   /// No screenshots, and blank in the app switcher (Android).
@@ -208,6 +218,7 @@ class AppSettings extends ChangeNotifier {
       'false' => false,
       _ => null,
     };
+    service.helpFriends = saved[helpFriendsKey] != 'false';
     _applyInternet();
   }
 

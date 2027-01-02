@@ -253,6 +253,22 @@ class SettingsScreen extends StatelessWidget {
           AppHaptics.selection();
         },
       ),
+      SwitchListTile(
+        secondary: Icon(AppIcons.people, size: AppSizes.icon),
+        title: Text('Help friends without signal', style: text.bodyLarge),
+        subtitle: Text(
+          'With a board and internet, your phone passes messages of your '
+          'groups between the two. It uses some battery and data.',
+          style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+        ),
+        value: settings.helpFriends,
+        onChanged: settings.internet
+            ? (v) {
+                settings.helpFriends = v;
+                AppHaptics.selection();
+              }
+            : null,
+      ),
     ];
   }
 

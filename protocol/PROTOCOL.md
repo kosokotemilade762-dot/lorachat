@@ -1453,14 +1453,15 @@ Only ANNOUNCE, ROOM_MSG, DM and DM_ACK frames, never images. A reader ignores a 
 A phone with internet and a working board is a bridge for the private groups it is in, unless "Help friends without signal" is off.
 
 **To LoRa**, in an envelope (§3.10) as in §7.7, with the same limits, from a group's mailbox:
-- only if somebody of that group was heard over LoRa in the last **30 min** who isn't online, and for a DM or DM_ACK only if that is who it is for;
-- not if its sender was heard over LoRa on a board of their own in the last 30 min;
+- only if somebody who was heard in that group was heard over LoRa in the last **40 min** and isn't online, and for a DM or DM_ACK only if that is who it is for;
+- not if its sender was heard over LoRa on a board of their own in the last 40 min, nor if bit 0 is set;
 - not if `at` is over **2 min** ago;
-- of group messages only texts, replies, urgent texts, pins, places and a private SOS. An SOS doesn't wait and has no limit;
+- of group messages only texts, replies, urgent texts, shared positions (pins), places, a changed timer and a private SOS. An SOS doesn't wait and has no limit;
 - the sender's ANNOUNCE goes first, at most once per 30 min for each person: it makes them a guest (§7.7), so that answers find the way.
 
 **From LoRa or Bluetooth** to the group's mailbox, after 0.3–3 s: a group message this phone could open, and that isn't there yet; and DMs and
-DM_ACKs in an envelope for somebody online in one of its groups. A frame from a board has bit 0 set.
+DM_ACKs in an envelope for somebody online in one of its groups. Not from somebody who is online themselves. A frame from a board has bit 0
+set. The signed ANNOUNCE of a member on LoRa goes up with the first thing heard from them in the group, at most once per 30 min.
 
 Frames that crossed are remembered as in §7.7: none goes back.
 
