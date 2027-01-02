@@ -3,11 +3,13 @@
 import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/link/phone_transport.dart';
+import 'package:lorachat/notify/message_notifier.dart';
 import 'package:lorachat/protocol/ble_message.dart';
 import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/phone_message.dart';
@@ -16,10 +18,12 @@ import 'package:lorachat/storage/secret_store.dart';
 import '../link/phone_mesh_link_test.dart' show App, FakeAir;
 import '../support/group.dart';
 import '../support/lora_air.dart';
+import 'replies_reactions_test.dart' show FakeSink;
 
 const _names = ['Ada', 'Kofi', 'Mia'];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late DemoWorld world;
   late List<Identity> ids;
 
@@ -90,6 +94,46 @@ void main() {
       meet(fake, ada, 'Ada', 'Kofi');
       expect(chat(kofi), hasLength(30));
       expect(chat(ada), hasLength(30));
+    });
+  });
+
+  test('missed ones go in their place, marked, with one quiet notification', () {
+    fakeAsync((fake) {
+      final [ada, kofi, _] = people(fake);
+      final sink = FakeSink();
+      final n = MessageNotifier(
+        store: kofi.store,
+        service: kofi.chat,
+        sink: sink,
+        now: kofi.link.now,
+      )..start();
+      fake.flushMicrotasks();
+      n.didChangeAppLifecycleState(AppLifecycleState.paused);
+      say(fake, ada, 'first');
+      say(fake, kofi, 'mine');
+      ada.chat.sendText(testGroup, 'come now', urgent: true);
+      fake.elapse(const Duration(seconds: 50));
+      say(fake, kofi, 'mine too');
+      expect(sink.shown, isEmpty);
+      meet(fake, ada, 'Ada', 'Kofi');
+      final all = chat(kofi);
+      expect(all.map((m) => m.text), ['first', 'mine', 'come now', 'mine too']);
+      expect(all.map((m) => m.missedFrom), ['Ada', null, 'Ada', null]);
+      expect(all[2].urgent, isTrue);
+      expect(kofi.store.conversation(testGroup)!.unread, 2);
+
+      // C8: no alarm for the urgent one, now or later.
+      fake.elapse(const Duration(minutes: 5));
+      final alert = sink.shown.single;
+      expect([alert.title, alert.body], ['#crew', '2 missed messages']);
+      expect([alert.loud, alert.urgent], [false, false]);
+
+      // Live ones alert as always.
+      ada.chat.sendText(testGroup, 'live');
+      fake.elapse(const Duration(seconds: 10));
+      expect(sink.shown.last.body, contains('live'));
+      expect(chat(kofi).last.missedFrom, isNull);
+      n.dispose();
     });
   });
 

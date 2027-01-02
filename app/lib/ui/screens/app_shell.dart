@@ -173,6 +173,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _celebrate();
       case ChatEventKind.sosSeen:
       case ChatEventKind.expired:
+      case ChatEventKind.missed: // quiet: it is old news
         break;
     }
   }

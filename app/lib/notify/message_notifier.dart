@@ -163,6 +163,7 @@ class MessageNotifier with WidgetsBindingObserver {
       ChatEventKind.incoming => _incomingAlert(e),
       ChatEventKind.reaction => _reactionAlert(e),
       ChatEventKind.meetUp => _meetUpAlert(e),
+      ChatEventKind.missed => _missedAlert(e),
       _ => null,
     };
     if (alert != null) sink.show(alert);
@@ -206,6 +207,20 @@ class MessageNotifier with WidgetsBindingObserver {
           ? '${m.senderName}: $prefix${m.preview}'
           : '$prefix${m.preview}',
       loud: !_foreground,
+    );
+  }
+
+  /// "12 missed messages", without a sound. Urgent ones don't ring either:
+  /// they were sent a while ago.
+  MessageAlert? _missedAlert(ChatEvent e) {
+    final c = store.conversation(e.conversationId);
+    if (c == null || !shouldNotify(c.id)) return null;
+    return MessageAlert(
+      id: notificationId(c.id),
+      conversationId: c.id,
+      title: c.title,
+      body: e.count == 1 ? '1 missed message' : '${e.count} missed messages',
+      loud: false,
     );
   }
 
