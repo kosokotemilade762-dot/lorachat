@@ -112,12 +112,18 @@ class AppSettings extends ChangeNotifier {
 
   /// On for everyone, but not before they have been told (DECISIONS #135):
   /// a relay sees the phone's address.
-  bool get tellAboutInternet => canUseInternet && _useInternet == null;
+  bool get tellAboutInternet =>
+      canUseInternet && _useInternet == null && !service.link.isDemo;
+
+  /// The demo people aren't on the internet.
+  void _applyInternet() => (_useInternet ?? false) && !service.link.isDemo
+      ? _internet?.start()
+      : _internet?.stop();
 
   bool get internet => _useInternet ?? true;
   set internet(bool v) {
     _useInternet = v;
-    v ? _internet?.start() : _internet?.stop();
+    _applyInternet();
     repo.setSetting(internetKey, '$v');
     notifyListeners();
   }
@@ -154,6 +160,7 @@ class AppSettings extends ChangeNotifier {
     final blocked = blocksBoardSwitch?.call();
     if (blocked != null) return blocked;
     await link.setUseDemo(v);
+    _applyInternet();
     await repo.setSetting(demoModeKey, '$v');
     notifyListeners();
     return null;
@@ -201,7 +208,7 @@ class AppSettings extends ChangeNotifier {
       'false' => false,
       _ => null,
     };
-    if (_useInternet ?? false) _internet?.start();
+    _applyInternet();
   }
 
   bool get notifications => notifier.enabled;

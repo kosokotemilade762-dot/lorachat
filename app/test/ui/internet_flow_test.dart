@@ -101,6 +101,7 @@ void main() {
     expect(m.status, DeliveryStatus.transmitted);
     expect(find.textContaining('on the internet'), findsOneWidget);
 
+    await OfferApp.wait(tester, 10); // confetti for the first message
     final context = tester.element(find.byType(Composer));
     unawaited(showChatOptions(context, OfferApp.crew));
     await settle(tester);
