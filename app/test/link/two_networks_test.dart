@@ -5,10 +5,8 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
-import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/link/node_link.dart';
 import 'package:lorachat/link/phone_offer.dart';
@@ -17,11 +15,10 @@ import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 import '../chat/location_test.dart' show fixAt, here;
+import '../support/group.dart';
 import 'phone_mesh_link_test.dart' show App, FakeAir;
 
 const _board = DiscoveredBoard(id: 'b', name: 'LoRaChat-1A2B', rssi: -50);
-const _mesh = ChatService.meshRoomId;
-
 void main() {
   late DemoWorld world;
   late List<Identity> ids;
@@ -33,7 +30,7 @@ void main() {
         await IdentityStore(MemorySecretStore())
             .loadOrCreate(random: Random(20 + i)),
     ];
-    await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    await groupKey();
   });
 
   const settle = Duration(seconds: 30);
@@ -43,9 +40,13 @@ void main() {
     final air = FakeAir();
     final ada = App(fake, air, 'Ada', ids[0], world);
     final kofi = App(fake, air, 'Kofi', ids[1], world);
+    for (final a in [ada, kofi]) {
+      joinGroup(fake, a.chat);
+    }
     kofi.link.real.connect(_board);
     ada.link.setUsePhones(true);
     fake.elapse(settle);
+    kofi.board.writes.clear(); // the group's first question about places
     return (ada, kofi);
   }
 
@@ -63,11 +64,11 @@ void main() {
       expect(kofi.link.state, LinkState.connected);
 
       ada.chat.sendText(ada.dm(kofi), 'my board died');
-      ada.chat.sendText(_mesh, 'anyone?');
+      ada.chat.sendText(testGroup, 'anyone?');
       fake.elapse(const Duration(seconds: 6));
       expect(ada.withApp(kofi).single.status, DeliveryStatus.delivered);
       expect(kofi.withApp(ada).single.text, 'my board died');
-      expect(texts(kofi, _mesh), ['anyone?']);
+      expect(texts(kofi, testGroup), ['anyone?']);
       // Answered over Bluetooth, and nothing of Ada's went on to LoRa.
       for (final t in [FrameType.dm, FrameType.dmAck, FrameType.roomMsg]) {
         expect(lora(kofi, t), isEmpty);
@@ -75,14 +76,14 @@ void main() {
       expect(lora(kofi, FrameType.roomAck), isEmpty);
 
       kofi.chat.sendText(kofi.dm(ada), 'on my way');
-      kofi.chat.sendText(_mesh, 'here');
+      kofi.chat.sendText(testGroup, 'here');
       fake.elapse(const Duration(minutes: 3));
       expect(kofi.withApp(ada).last.status, DeliveryStatus.delivered);
       expect(ada.withApp(kofi).map((m) => m.text), [
         'my board died',
         'on my way',
       ]);
-      expect(texts(ada, _mesh), ['anyone?', 'here']);
+      expect(texts(ada, testGroup), ['anyone?', 'here']);
       // For everyone else, Kofi's message is on LoRa with all its repeats.
       expect(lora(kofi, FrameType.roomMsg), hasLength(3));
     });
@@ -94,6 +95,9 @@ void main() {
       final ada = App(fake, air, 'Ada', ids[0], world);
       final kofi = App(fake, air, 'Kofi', ids[1], world);
       for (final a in [ada, kofi]) {
+        joinGroup(fake, a.chat);
+      }
+      for (final a in [ada, kofi]) {
         a.link.real.connect(_board);
       }
       fake.elapse(settle);
@@ -102,7 +106,7 @@ void main() {
       kofi.store.peer(ada.userId)!.nodeId = 0x1A2B;
 
       ada.chat.sendText(ada.dm(kofi), 'hi');
-      ada.chat.sendText(_mesh, 'hi all');
+      ada.chat.sendText(testGroup, 'hi all');
       fake.elapse(const Duration(seconds: 1));
       final sent = [
         ...lora(ada, FrameType.dm),
@@ -126,7 +130,7 @@ void main() {
       }
       fake.elapse(const Duration(seconds: 10));
       expect(kofi.withApp(ada), hasLength(1));
-      expect(texts(kofi, _mesh), ['hi all']);
+      expect(texts(kofi, testGroup), ['hi all']);
       // Each copy is confirmed where it came from.
       expect(lora(kofi, FrameType.dmAck), hasLength(1));
       expect(ada.withApp(kofi).single.status, DeliveryStatus.delivered);
@@ -150,11 +154,11 @@ void main() {
     fakeAsync((fake) {
       final (_, kofi) = adaDeadKofiAlive(fake);
       kofi.board.stuckWrites = true;
-      kofi.chat.sendPin(_mesh, fixAt(here));
-      kofi.chat.sendText(_mesh, 'hi');
+      kofi.chat.sendPin(testGroup, fixAt(here));
+      kofi.chat.sendText(testGroup, 'hi');
       fake.elapse(const Duration(seconds: 20));
       expect(
-        kofi.store.conversation(_mesh)!.messages.map((m) => m.status),
+        kofi.store.conversation(testGroup)!.messages.map((m) => m.status),
         // The text is confirmed by the phone; a pin never is.
         [DeliveryStatus.transmitted, DeliveryStatus.delivered],
       );
@@ -181,6 +185,9 @@ void main() {
       final air = FakeAir();
       final ada = App(fake, air, 'Ada', ids[0], world);
       final kofi = App(fake, air, 'Kofi', ids[1], world);
+      for (final a in [ada, kofi]) {
+        joinGroup(fake, a.chat);
+      }
       final offer = PhoneOffer(ada.link);
       ada.link.real.connect(_board);
       kofi.link.setUsePhones(true);
@@ -204,7 +211,7 @@ void main() {
         fake.elapse(const Duration(seconds: 29));
         expect(offer.asking, isFalse);
         ada.chat.sendText(ada.dm(kofi), 'one');
-        ada.chat.sendText(_mesh, 'two');
+        ada.chat.sendText(testGroup, 'two');
         fake.elapse(const Duration(seconds: 2));
         expect(offer.asking, isTrue);
         fake.elapse(const Duration(minutes: 10)); // no answer
@@ -218,13 +225,13 @@ void main() {
         expect([offer.asking, offer.declined], [false, false]);
         expect(ada.withApp(kofi).single.status, DeliveryStatus.delivered);
         expect(kofi.withApp(ada).single.text, 'one');
-        expect(texts(kofi, _mesh), ['two']);
+        expect(texts(kofi, testGroup), ['two']);
 
         boardBack(fake, ada);
         expect(ada.link.usingPhones, isFalse);
         fake.elapse(const Duration(minutes: 3));
         expect(kofi.withApp(ada), hasLength(1));
-        expect(texts(kofi, _mesh), ['two']);
+        expect(texts(kofi, testGroup), ['two']);
         offer.dispose();
       });
     });
@@ -312,14 +319,19 @@ void main() {
           ..failConnect = true
           ..drop();
         fake.elapse(const Duration(seconds: 2));
-        kofi.chat.sendText(_mesh, 'for the old room');
+        kofi.chat.sendText(testGroup, 'for the old room');
         fake.elapse(const Duration(seconds: 1));
-        kofi.store.removeConversation(_mesh);
-        kofi.chat.ensureMeshRoom();
+        final held = kofi.store.conversation(testGroup)!.messages.single;
+        kofi.store.removeConversation(testGroup);
+        joinGroup(fake, kofi.chat);
         kofi.board.failConnect = false;
         fake.elapse(const Duration(minutes: 1));
         expect(kofi.link.state, LinkState.connected);
-        expect(lora(kofi, FrameType.roomMsg), isEmpty);
+        // The new room asks for its places, but the text stays here.
+        expect(
+          lora(kofi, FrameType.roomMsg).map((m) => m.msgId),
+          isNot(contains(held.msgId)),
+        );
       });
     });
 

@@ -10,7 +10,6 @@ import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
 import 'package:lorachat/crypto/key_ring.dart';
 import 'package:lorachat/crypto/mesh_cipher.dart';
-import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
 import 'package:lorachat/link/ble_node_link.dart';
@@ -30,6 +29,7 @@ import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/ui/format.dart';
 
 import '../chat/location_test.dart' show FakePositions;
+import '../support/group.dart';
 import 'ble_node_link_test.dart' show FakeTransport;
 
 /// Phones in range of each other. Writes land in order after a short delay;
@@ -212,7 +212,7 @@ void main() {
         await IdentityStore(MemorySecretStore())
             .loadOrCreate(random: Random(20 + i)),
     ];
-    await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    await groupKey();
   });
 
   const settle = Duration(seconds: 30);
@@ -261,6 +261,8 @@ void main() {
       final air = FakeAir();
       final a = App(fake, air, 'Ada', ids[0], world);
       final b = App(fake, air, 'Kofi', ids[1], world);
+      joinGroup(fake, a.chat);
+      joinGroup(fake, b.chat);
       a.link.setUsePhones(true);
       b.link.setUsePhones(true);
       fake.flushMicrotasks();
@@ -272,9 +274,9 @@ void main() {
       expect(air.links, hasLength(1));
       expect((a.phones.nearby, b.phones.nearby), (1, 1));
 
-      a.chat.sendText(ChatService.meshRoomId, 'anyone here?');
+      a.chat.sendText(testGroup, 'anyone here?');
       fake.elapse(const Duration(seconds: 5));
-      final room = b.store.conversation(ChatService.meshRoomId)!;
+      final room = b.store.conversation(testGroup)!;
       expect(room.messages.map((m) => m.text), ['anyone here?']);
     });
   });
@@ -553,8 +555,11 @@ void main() {
 
   test('a room message is not repeated on the other network', () {
     fakeAsync((fake) {
-      final [ada, _] = linked(fake);
-      ada.chat.sendText(ChatService.meshRoomId, 'only to phones nearby');
+      final [ada, kofi] = linked(fake);
+      for (final a in [ada, kofi]) {
+        joinGroup(fake, a.chat, quiet: true);
+      }
+      ada.chat.sendText(testGroup, 'only to phones nearby');
       fake.elapse(const Duration(milliseconds: 100));
       ada.link.real.connect(myBoard);
       fake.elapse(const Duration(minutes: 2));
@@ -566,15 +571,18 @@ void main() {
   test('a room receipt never crosses to the other network', () {
     fakeAsync((fake) {
       final [ada, kofi] = linked(fake);
+      for (final a in [ada, kofi]) {
+        joinGroup(fake, a.chat, quiet: true);
+      }
       ada.board.noInfo = true;
       ada.link.real.connect(myBoard);
       fake.elapse(const Duration(seconds: 2));
       ada.link.messages.listen((m) {
         if (m is BleRecv) ada.link.setUsePhones(false);
       });
-      kofi.chat.sendText(ChatService.meshRoomId, 'hi all');
+      kofi.chat.sendText(testGroup, 'hi all');
       fake.elapse(const Duration(seconds: 5));
-      final room = ada.store.conversation(ChatService.meshRoomId)!;
+      final room = ada.store.conversation(testGroup)!;
       expect(room.messages.single.text, 'hi all');
       expect(overLora(ada, FrameType.roomAck), isEmpty);
     });

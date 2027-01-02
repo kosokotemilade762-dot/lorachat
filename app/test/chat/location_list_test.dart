@@ -4,10 +4,8 @@ import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
-import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/location/location_service.dart';
@@ -17,10 +15,9 @@ import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 import '../link/phone_mesh_link_test.dart' show App, FakeAir;
+import '../support/group.dart';
 import '../support/lora_air.dart';
 import 'location_test.dart' show FakePositions, fixAt, here;
-
-const _mesh = ChatService.meshRoomId;
 
 /// About [metres] north of [here].
 GeoPoint north(double metres) =>
@@ -65,7 +62,7 @@ void main() {
         await IdentityStore(MemorySecretStore())
             .loadOrCreate(random: Random(80 + i)),
     ];
-    await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    await groupKey();
   });
 
   /// One and Four have no board and are near Two, who has one. Three has a
@@ -77,6 +74,9 @@ void main() {
       for (final (i, n) in ['One', 'Two', 'Three', 'Four'].indexed)
         App(fake, air, n, ids[i], world),
     ];
+    for (final a in [one, two, three, four]) {
+      joinGroup(fake, a.chat);
+    }
     for (final n in ['One', 'Two', 'Four']) {
       air.tooFar.add({'Three', n});
     }
@@ -101,8 +101,8 @@ void main() {
   test('two people walk: one list per 2 minutes moves both far away', () {
     fakeAsync((fake) {
       final ([one, two, three, four], lora) = scene(fake);
-      final a = Walker(fake, one)..share(_mesh);
-      final b = Walker(fake, four)..share(_mesh);
+      final a = Walker(fake, one)..share(testGroup);
+      final b = Walker(fake, four)..share(testGroup);
       fake.elapse(const Duration(seconds: 20));
       expect(seen(three, one)?.kind, LocationKind.live);
       lora.sent.clear();
@@ -132,7 +132,7 @@ void main() {
   test('standing still: hardly anything goes over LoRa, pins stay live', () {
     fakeAsync((fake) {
       final ([one, _, three, _], lora) = scene(fake);
-      final a = Walker(fake, one)..share(_mesh);
+      final a = Walker(fake, one)..share(testGroup);
       lora.sent.clear();
       fake.elapse(const Duration(minutes: 30));
       // One about every 5 minutes, so that the pins don't go stale.
@@ -164,13 +164,13 @@ void main() {
     fakeAsync((fake) {
       final ([one, _, three, _], _) = scene(fake);
       final now = three.link.now();
-      three.store.moveLive(_mesh, one.userId, north(9), now, via: 'Two');
+      three.store.moveLive(testGroup, one.userId, north(9), now, via: 'Two');
       expect(seen(three, one), isNull);
 
       one.chat.sendSos(active: true, fix: fixAt(here));
       fake.elapse(const Duration(seconds: 10));
       three.store.moveLive(
-        _mesh,
+        testGroup,
         one.userId,
         north(900),
         three.link.now(),
@@ -179,17 +179,17 @@ void main() {
       expect(seen(three, one)!.kind, LocationKind.sos);
       expect(Geo.distanceM(seen(three, one)!.point!, here), lessThan(1));
 
-      final a = Walker(fake, one)..share(_mesh);
+      final a = Walker(fake, one)..share(testGroup);
       a.loc.stopLive();
       fake.elapse(const Duration(seconds: 30));
       final share = three.store
-          .conversation(_mesh)!
+          .conversation(testGroup)!
           .messages
           .lastWhere((m) => m.location?.kind == LocationKind.live)
           .location!;
       expect(share.ended, isTrue);
       three.store.moveLive(
-        _mesh,
+        testGroup,
         one.userId,
         north(900),
         three.link.now(),
@@ -204,14 +204,14 @@ void main() {
   test('late positions never undo newer ones, and wake no share up', () {
     fakeAsync((fake) {
       final ([one, _, three, _], _) = scene(fake);
-      final w = Walker(fake, one)..share(_mesh);
+      final w = Walker(fake, one)..share(testGroup);
       fake.elapse(const Duration(seconds: 20));
       final now = three.link.now();
       final l = seen(three, one)!;
-      three.store.moveLive(_mesh, one.userId, north(500), now, via: 'Two');
+      three.store.moveLive(testGroup, one.userId, north(500), now, via: 'Two');
       // Their own, slower than the list.
       three.store.applyIncomingLocation(
-        _mesh,
+        testGroup,
         ChatMessage(
           msgId: 99,
           text: '',
@@ -233,7 +233,7 @@ void main() {
       // It ran out before this list came in.
       l.liveUntil = now.add(const Duration(minutes: 1));
       three.store.moveLive(
-        _mesh,
+        testGroup,
         one.userId,
         north(900),
         now.add(const Duration(seconds: 30)),
@@ -248,7 +248,7 @@ void main() {
   test('A9: Find gives a position every 20 s for 5 minutes, then stops', () {
     fakeAsync((fake) {
       final ([one, _, three, _], lora) = scene(fake);
-      final a = Walker(fake, one)..share(_mesh);
+      final a = Walker(fake, one)..share(testGroup);
       final looking = Walker(fake, three);
       fake.elapse(const Duration(seconds: 20));
       lora.sent.clear();
@@ -276,7 +276,7 @@ void main() {
   test('Find asked without a connection: it asks again when there is one', () {
     fakeAsync((fake) {
       final ([one, _, three, _], lora) = scene(fake);
-      final w = Walker(fake, one)..share(_mesh);
+      final w = Walker(fake, one)..share(testGroup);
       final finder = Walker(fake, three);
       fake.elapse(const Duration(seconds: 20));
       three.link.real.disconnect();
@@ -302,7 +302,7 @@ void main() {
       final a = Walker(fake, one);
       final looking = Walker(fake, three);
       looking.loc.find(one.userId);
-      three.chat.askToFind(_mesh, one.userId); // even if asked anyway
+      three.chat.askToFind(testGroup, one.userId); // even if asked anyway
       fake.elapse(const Duration(minutes: 1));
       expect(a.loc.beingFound, isFalse);
       expect(three.store.peopleLocations, isEmpty);

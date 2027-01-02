@@ -5,10 +5,8 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
-import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/link/node_link.dart';
 import 'package:lorachat/link/phone_mesh_link.dart';
@@ -22,10 +20,10 @@ import 'package:lorachat/protocol/phone_message.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
 import '../chat/location_test.dart' show FakePositions, fixAt, here;
+import '../support/group.dart';
 import 'phone_mesh_link_test.dart' show App, FakeAir, FakePhone;
 
 const _board = DiscoveredBoard(id: 'b', name: 'LoRaChat-1A2B', rssi: -50);
-const _mesh = ChatService.meshRoomId;
 const _far = 0x7777;
 const _settle = Duration(seconds: 30);
 
@@ -100,7 +98,7 @@ void main() {
         await IdentityStore(MemorySecretStore())
             .loadOrCreate(random: Random(40 + i)),
     ];
-    await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    await groupKey();
   });
 
   /// People in Bluetooth mode, each in range of only those in [links].
@@ -115,6 +113,7 @@ void main() {
       for (var i = 0; i < n; i++) App(fake, air, names[i], ids[i], world),
     ];
     for (final a in all) {
+      joinGroup(fake, a.chat);
       a.link.setUsePhones(true);
     }
     fake.elapse(_settle);
@@ -124,7 +123,7 @@ void main() {
   List<App> line(FakeAsync fake, int n) =>
       layout(fake, n, {for (var i = 0; i < n - 1; i++) (i, i + 1)});
 
-  List<String> texts(App a, [String chat = _mesh]) =>
+  List<String> texts(App a, [String chat = testGroup]) =>
       a.store.conversation(chat)?.messages.map((m) => m.text).toList() ??
       const [];
 
@@ -138,7 +137,7 @@ void main() {
         c.chat.sendText(c.dm(a), 'c$i');
         fake.elapse(const Duration(seconds: 2));
       }
-      a.chat.sendText(_mesh, 'hello all');
+      a.chat.sendText(testGroup, 'hello all');
       fake.elapse(const Duration(minutes: 2));
       for (final (me, other, mine, theirs) in [
         (a, c, 'a', 'c'),
@@ -165,9 +164,9 @@ void main() {
   test('signal strength is only shown for the phone itself', () {
     fakeAsync((fake) {
       final [a, _, c] = line(fake, 3);
-      a.chat.sendText(_mesh, 'hi');
+      a.chat.sendText(testGroup, 'hi');
       fake.elapse(const Duration(seconds: 5));
-      expect(c.store.conversation(_mesh)!.messages.single.rssi, isNull);
+      expect(c.store.conversation(testGroup)!.messages.single.rssi, isNull);
       expect(c.store.peer(a.userId)!.rssi, isNull);
     });
   });
@@ -187,7 +186,7 @@ void main() {
       // A-B, A-D, B-D, B-C: D and B both hear A; only B can reach C.
       final [a, b, c, d] = layout(fake, 4, {(0, 1), (0, 3), (1, 3), (1, 2)});
       for (var i = 0; i < 20; i++) {
-        a.chat.sendText(_mesh, 'm$i');
+        a.chat.sendText(testGroup, 'm$i');
         fake.elapse(const Duration(seconds: 1));
       }
       fake.elapse(const Duration(seconds: 5));
@@ -203,7 +202,7 @@ void main() {
       fake.elapse(_settle);
       expect(b.link.usingPhones, isFalse);
       final before = b.board.writes.whereType<BleSend>().length;
-      a.chat.sendText(_mesh, 'hi');
+      a.chat.sendText(testGroup, 'hi');
       a.chat.sendText(a.dm(c), 'you');
       fake.elapse(const Duration(seconds: 10));
       expect(texts(c), ['hi'], reason: 'B still helps with a working board');
@@ -218,7 +217,7 @@ void main() {
 
       b.link.bridge!.enabled = false;
       final off = b.board.writes.whereType<BleSend>().length;
-      a.chat.sendText(_mesh, 'again');
+      a.chat.sendText(testGroup, 'again');
       fake.elapse(const Duration(seconds: 10));
       expect(texts(c), ['hi', 'again']);
       expect(sent(off), isEmpty);
@@ -275,7 +274,7 @@ void main() {
   test('two ways to someone: losing one keeps them in reach', () {
     fakeAsync((fake) {
       final [a, b, c, _] = layout(fake, 4, {(0, 1), (0, 3), (1, 2), (2, 3)});
-      c.chat.sendText(_mesh, 'hi');
+      c.chat.sendText(testGroup, 'hi');
       fake.elapse(const Duration(seconds: 2));
       b.radio.walkAway();
       fake.elapse(const Duration(seconds: 1));

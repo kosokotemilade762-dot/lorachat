@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
-import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/link/node_link.dart';
@@ -21,6 +20,7 @@ import 'package:lorachat/theme/app_colors.dart';
 import 'package:lorachat/ui/widgets/location_marks.dart';
 
 import '../chat/location_test.dart' show FakePositions, fixAt, here;
+import '../support/group.dart';
 import 'phone_mesh_link_test.dart' show App, FakeAir;
 
 const _board = DiscoveredBoard(id: 'b', name: 'LoRaChat-1A2B', rssi: -50);
@@ -40,7 +40,7 @@ void main() {
         await IdentityStore(MemorySecretStore())
             .loadOrCreate(random: Random(20 + i)),
     ];
-    await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    await groupKey();
   });
 
   const settle = Duration(seconds: 30);
@@ -141,6 +141,9 @@ void main() {
   test('a normal share waits for the question to be answered', () {
     fakeAsync((fake) {
       final [ada, kofi] = people(fake, 2);
+      for (final a in [ada, kofi]) {
+        joinGroup(fake, a.chat);
+      }
       ada.link.real.connect(_board);
       kofi.link.setUsePhones(true);
       fake.elapse(settle);
@@ -148,7 +151,7 @@ void main() {
       loc.start();
       fake.flushMicrotasks();
       gps.emit(fixAt(here));
-      loc.startLive(_mesh);
+      loc.startLive(testGroup);
       fake.elapse(const Duration(seconds: 2));
       lose(ada);
       fake.elapse(const Duration(seconds: 1));
@@ -164,6 +167,9 @@ void main() {
     fakeAsync((fake) {
       final [ada, kofi] = people(fake, 2);
       for (final a in [ada, kofi]) {
+        joinGroup(fake, a.chat);
+      }
+      for (final a in [ada, kofi]) {
         a.link.real.connect(_board);
       }
       fake.elapse(settle);
@@ -175,7 +181,7 @@ void main() {
       loc.start();
       fake.flushMicrotasks();
       gps.emit(fixAt(here));
-      ada.chat.sendText(_mesh, 'a normal message waits');
+      ada.chat.sendText(testGroup, 'a normal message waits');
       loc.startSos(note: 'twisted ankle');
       fake.elapse(const Duration(seconds: 2));
       final alarm = kofi.store.unacknowledgedSos.single;
@@ -187,6 +193,7 @@ void main() {
         expect(a.link.usingPhones, isFalse);
       }
       expect(kofi.store.conversation(_mesh)!.messages, hasLength(1));
+      expect(kofi.store.conversation(testGroup)!.messages, isEmpty);
 
       // Tapped once, the alarm stays quiet while the position keeps moving.
       kofi.store.acknowledgeSos(alarm.message.msgId);

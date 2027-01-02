@@ -16,10 +16,11 @@ import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
+import '../support/group.dart';
 import 'chat_service_test.dart' show Harness;
 
-/// Builds a #mesh frame from [p] carrying [inner] (as if heard over the air).
-Future<Frame> meshFrame(Uint8List roomKey, DemoPeer p, Uint8List inner) async {
+/// Builds a room frame from [p] carrying [inner] (as if heard over the air).
+Future<Frame> groupFrame(Uint8List roomKey, DemoPeer p, Uint8List inner) async {
   final nonce = Uint8List.fromList(List.generate(12, (i) => i + 1));
   final shell = Frame(
     type: FrameType.roomMsg,
@@ -95,14 +96,14 @@ void main() {
 
   late DemoWorld world;
   late Identity identity;
-  late Uint8List meshKey;
+  late Uint8List crewKey;
 
   setUp(() async {
     // No random demo reactions: the tests drive them by hand.
     world = await DemoWorld.create(random: Random(1), ackLossRate: 0);
     identity = await IdentityStore(MemorySecretStore())
         .loadOrCreate(random: Random(9));
-    meshKey = await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+    crewKey = await groupKey();
   });
 
   test('a reply carries the quoted msg_id over the air', () {
@@ -140,14 +141,15 @@ void main() {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity);
       h.connect(fake);
+      joinGroup(fake, h.service);
       final ada = h.peerNamed('Ada');
-      meshFrame(
-        meshKey,
+      groupFrame(
+        crewKey,
         ada,
         InnerPlaintext(sender: ada.userId, sentAt: 1, text: 'hi all').encode(),
       ).then(h.link.hearFrame);
       fake.flushMicrotasks();
-      final conv = h.store.conversation(ChatService.meshRoomId)!;
+      final conv = h.store.conversation(testGroup)!;
       final target = conv.messages.single;
       final me = identity.userId;
 
@@ -155,7 +157,7 @@ void main() {
       fake.flushMicrotasks();
       expect(target.reactions, {me: 1});
       InnerPlaintext? sent;
-      openLastSend(h, FrameType.roomMsg, meshKey).then((i) => sent = i);
+      openLastSend(h, FrameType.roomMsg, crewKey).then((i) => sent = i);
       fake.flushMicrotasks();
       expect([sent!.reactsTo, sent!.reaction], [target.msgId, 1]);
 
@@ -166,7 +168,7 @@ void main() {
       h.service.react(conv.id, target.msgId, 4); // same again: removes
       fake.flushMicrotasks();
       expect(target.reactions, isEmpty);
-      openLastSend(h, FrameType.roomMsg, meshKey).then((i) => sent = i);
+      openLastSend(h, FrameType.roomMsg, crewKey).then((i) => sent = i);
       fake.flushMicrotasks();
       expect(sent!.reaction, 0);
       // Reactions never show up as chat bubbles.
@@ -178,12 +180,13 @@ void main() {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity);
       h.connect(fake);
-      h.service.sendText(ChatService.meshRoomId, 'who is at the front?');
+      joinGroup(fake, h.service);
+      h.service.sendText(testGroup, 'who is at the front?');
       fake.elapse(const Duration(seconds: 1));
-      final mine = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+      final mine = h.store.conversation(testGroup)!.messages.last;
       final kofi = h.peerNamed('Kofi');
-      meshFrame(
-        meshKey,
+      groupFrame(
+        crewKey,
         kofi,
         InnerPlaintext.reaction(
           sender: kofi.userId,
@@ -203,12 +206,13 @@ void main() {
     fakeAsync((fake) {
       final h = Harness(fake, world, identity);
       h.connect(fake);
-      h.service.sendText(ChatService.meshRoomId, 'water anyone?');
+      joinGroup(fake, h.service);
+      h.service.sendText(testGroup, 'water anyone?');
       fake.elapse(const Duration(seconds: 1));
-      final mine = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+      final mine = h.store.conversation(testGroup)!.messages.last;
       final mia = h.peerNamed('Mia');
-      meshFrame(
-        meshKey,
+      groupFrame(
+        crewKey,
         mia,
         InnerPlaintext(
           sender: mia.userId,
@@ -218,9 +222,9 @@ void main() {
         ).encode(),
       ).then(h.link.hearFrame);
       fake.flushMicrotasks();
-      final got = h.store.conversation(ChatService.meshRoomId)!.messages.last;
+      final got = h.store.conversation(testGroup)!.messages.last;
       expect([got.text, got.replyTo], ['gate C', mine.msgId]);
-      expect(h.store.findMessage(ChatService.meshRoomId, got.replyTo!), mine);
+      expect(h.store.findMessage(testGroup, got.replyTo!), mine);
     });
   });
 
