@@ -48,9 +48,9 @@ void main() {
       for (final (i, n) in names.take(2 + helpers).indexed)
         App(fake, air, n, ids[i], world, net: net),
     ];
-    for (final (i, a) in apps.indexed) {
-      for (final b in apps.skip(i + 1)) {
-        air.tooFar.add({names[i], names[apps.indexOf(b)]});
+    for (var i = 0; i < apps.length; i++) {
+      for (var j = i + 1; j < apps.length; j++) {
+        air.tooFar.add({names[i], names[j]});
       }
     }
     net.setOnline('You', false);

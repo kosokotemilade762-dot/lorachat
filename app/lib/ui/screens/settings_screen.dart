@@ -254,7 +254,7 @@ class SettingsScreen extends StatelessWidget {
         },
       ),
       SwitchListTile(
-        secondary: Icon(AppIcons.people, size: AppSizes.icon),
+        secondary: Icon(AppIcons.user, size: AppSizes.icon),
         title: Text('Help friends without signal', style: text.bodyLarge),
         subtitle: Text(
           'With a board and internet, your phone passes messages of your '
