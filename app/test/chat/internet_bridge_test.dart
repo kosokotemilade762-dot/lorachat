@@ -137,6 +137,48 @@ void main() {
     });
   });
 
+  test('N11: DMs go to the door only, and find another when it is gone', () {
+    fakeAsync((fake) {
+      final (:you, :sam, helpers: [ada, mia], :lora, :net) = scene(
+        fake,
+        helpers: 2,
+      );
+      mia.chat.helpFriends = false; // Ada is the only way in
+      you.chat.sendText(testGroup, 'hi');
+      fake.elapse(const Duration(seconds: 10));
+      sam.chat.sendText(testGroup, 'hi!');
+      fake.elapse(const Duration(seconds: 20));
+      expect(you.chat.through(sam.userId), 'Ada');
+
+      Iterable<Frame> mine() => lora.sent.where(
+        (f) => f.type == FrameType.bridged && f.src == 0x0101,
+      );
+      lora.sent.clear();
+      you.chat.sendText(you.dm(sam), 'through Ada');
+      fake.elapse(const Duration(seconds: 20));
+      expect(you.withApp(sam).last.status, DeliveryStatus.delivered);
+      expect(mine().map((f) => f.dst), [0x0303]);
+      expect(mine().single.ttl, 0, reason: 'her board is right here');
+
+      // Ada leaves; Mia helps from now on. Two tries, then to everyone.
+      net.setOnline('Ada', false);
+      lora.lost = (f, to) => f.src == 0x0303 || to == 0x0303;
+      mia.chat.helpFriends = true;
+      lora.sent.clear();
+      you.chat.sendText(you.dm(sam), 'is anyone there?');
+      fake.elapse(const Duration(minutes: 2));
+      expect(you.withApp(sam).last.status, DeliveryStatus.delivered);
+      expect(mine().take(3).map((f) => f.dst), [0x0303, 0x0303, broadcastId]);
+      expect(you.chat.through(sam.userId), 'Mia');
+      // Nobody left at all: it says so.
+      mia.chat.helpFriends = false;
+      you.chat.sendText(you.dm(sam), 'hello?');
+      fake.elapse(const Duration(minutes: 3));
+      expect(you.withApp(sam).last.status, DeliveryStatus.failed);
+      expect(ada.withApp(sam), isEmpty);
+    });
+  });
+
   test('N5: three people with signal: it crosses once', () {
     fakeAsync((fake) {
       final (:you, :sam, helpers: _, :lora, :net) = scene(fake, helpers: 3);

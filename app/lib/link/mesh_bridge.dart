@@ -31,7 +31,7 @@ class MeshBridge {
     phones
       ..onPassing = onPhoneFrame
       ..addListener(_onPhones);
-    toGuests = GuestLink(board, phoneIdOf(userId), now: now);
+    toGuests = GuestLink(board, phoneIdOf(userId), doors: doors, now: now);
   }
 
   final NodeLink board;
@@ -39,6 +39,9 @@ class MeshBridge {
   final int userId;
   final DateTime Function() now;
   final Random _rng;
+
+  /// Through whose board people without one were heard last.
+  late final doors = Doors(now: now);
 
   /// To people who are behind somebody else's bridge.
   late final GuestLink toGuests;
@@ -370,7 +373,7 @@ class MeshBridge {
     if (m is BleRecv && _enabled) {
       if (_announcer(f) case final who?) couriers.onHeard(who);
     }
-    final out = _forPhones(f);
+    final out = _forPhones(f, live: m is BleRecv);
     if (out == null) return;
     if (f.type == FrameType.announce) {
       _people.remove(f.src);
@@ -395,7 +398,7 @@ class MeshBridge {
   }
 
   /// [f] as phones get it, or null if it isn't for them.
-  Frame? _forPhones(Frame f) {
+  Frame? _forPhones(Frame f, {required bool live}) {
     if (f.type == FrameType.bridged) {
       final BridgedPayload p;
       try {
@@ -405,6 +408,7 @@ class MeshBridge {
       }
       if (p.fromBoard) return null; // that kind only travels between phones
       final inner = p.unwrap(f);
+      if (live) doors.heard(inner.src, board: f.src, ttlLeft: f.ttl);
       final key = _keyOf(inner);
       _waiting.remove(key)?.finish(sent: true); // another bridge was first
       if (inner.type == FrameType.dmAck) couriers.onAck(inner);
@@ -476,7 +480,7 @@ class _Waiting {
 /// This phone's own messages for people who have no board: sealed as between
 /// phones, sent by its board in an envelope (PROTOCOL.md §7.7).
 class GuestLink extends NodeLink {
-  GuestLink(this._board, int phoneId, {super.now})
+  GuestLink(this._board, int phoneId, {required this.doors, super.now})
     : _info = BleNodeInfo(
         nodeId: phoneId,
         protoVer: protocolVersion,
@@ -486,6 +490,7 @@ class GuestLink extends NodeLink {
         fwVersion: 'guest',
       );
   final NodeLink _board;
+  final Doors doors;
   final BleNodeInfo _info;
 
   @override
@@ -510,11 +515,15 @@ class GuestLink extends NodeLink {
       fromBoard: false,
     );
     if (p == null) return false;
+    // The way they came, and no further; or to everyone.
+    final door = message.dst == broadcastId
+        ? null
+        : doors.to(message.dst, msgId: message.msgId);
     return _board.submit(
       BleSend(
         type: FrameType.bridged,
-        dst: broadcastId,
-        ttl: message.ttl,
+        dst: door?.board ?? broadcastId,
+        ttl: door?.hops ?? message.ttl,
         msgId: message.msgId,
         payload: p.encode(),
       ),
@@ -533,4 +542,63 @@ class GuestLink extends NodeLink {
   Future<void> connect(DiscoveredBoard board) async {}
   @override
   Future<void> disconnect() async {}
+}
+
+/// The board of the bridge that somebody without a board was heard through:
+/// answers go there and not to everyone (PROTOCOL.md §8.5). People walk about,
+/// so a door is soon forgotten.
+class Doors {
+  Doors({required this.now});
+  final DateTime Function() now;
+
+  static const openFor = Duration(minutes: 30);
+
+  /// A message goes this often through the same door before it is given up.
+  static const tries = 2;
+  static const _max = 64;
+
+  final Map<int, _Door> _doors = {}; // by phone ID
+
+  void heard(int phone, {required int board, required int ttlLeft}) {
+    _doors.remove(phone); // the newest go last
+    _doors[phone] = _Door(
+      board,
+      max(0, MeshBridge.loraTtl - ttlLeft),
+      now(),
+    );
+    if (_doors.length > _max) _doors.remove(_doors.keys.first);
+  }
+
+  /// The board of whoever brings messages to [phone], or null.
+  int? boardOf(int phone) {
+    final d = _doors[phone];
+    if (d == null || now().difference(d.at) > openFor) return null;
+    return d.board;
+  }
+
+  /// Where a DM or receipt for [phone] goes, or null: to everyone.
+  ({int board, int hops})? to(int phone, {required int msgId}) {
+    final d = _doors[phone];
+    if (d == null || boardOf(phone) == null) return null;
+    if (d.lastId == msgId) {
+      if (++d.used > tries) {
+        _doors.remove(phone);
+        return null;
+      }
+    } else {
+      d
+        ..lastId = msgId
+        ..used = 1;
+    }
+    return (board: d.board, hops: d.hops);
+  }
+}
+
+class _Door {
+  _Door(this.board, this.hops, this.at);
+  final int board;
+  final int hops;
+  final DateTime at;
+  int? lastId;
+  int used = 0;
 }

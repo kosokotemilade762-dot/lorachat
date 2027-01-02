@@ -50,6 +50,8 @@ namespace {
 
 // Only phones know this type: to a board it's one it doesn't know (PROTOCOL.md §3.11).
 constexpr uint8_t kLocList = 11;
+// An envelope for somebody else (§3.10), here for people on the internet (§8.4).
+constexpr uint8_t kBridged = 10;
 
 struct Options {
   int nodes = 20;
@@ -90,6 +92,9 @@ struct Options {
   // twice, 20 s apart, never ACKed. Per node, mean (0 = none).
   double extraEverySec = 0;
   double askEverySec = 0;     // "Get the last 5": 3 people ask within a minute, this often
+  double homeEverySec = 0;    // a group message from the internet through one phone, mean
+  double homeDmEverySec = 0;  // a DM with its receipt between somebody here and somebody at home
+  bool door = false;          // those go to the bridge's board only, with just enough hops (§8.5)
   int layouts = 1;            // --compare: average of this many seeds
   double locEverySec = 0;    // one location list per board (PROTOCOL.md §3.11)
   int locPeople = 4;         // people in each list
@@ -760,6 +765,17 @@ struct SimPhone : PhoneLink {
     send(static_cast<uint8_t>(FrameType::RoomMsg), kBroadcastId, rng(), payload);
   }
 
+  /// An envelope with [inner] bytes in it. To [to], or to everyone.
+  void sendEnvelope(std::mt19937& rng, size_t inner, int to, int hops) {
+    std::vector<uint8_t> payload(5 + inner);
+    for (auto& b : payload) b = static_cast<uint8_t>(rng());
+    if (to < 0) {
+      send(kBridged, kBroadcastId, rng(), payload);
+    } else {
+      send(kBridged, world->ids[to], rng(), payload, hops);
+    }
+  }
+
   // Encrypted, so only the size matters here: tag, nonce, 16 + 8 per person, tag.
   void sendList(std::mt19937& rng) {
     std::vector<uint8_t> payload(2 + 12 + 16 + 8 * world->opt.locPeople + 16);
@@ -1023,6 +1039,9 @@ void usage() {
       "  --shrink-range                higher rates hear less far (range x0.8 per doubling)\n"
       "  --img-every S      (0 = off)  per node, average; each to a random node\n"
       "  --extra-every S    (0 = off)  votes/pins per node, average, each sent twice\n"
+      "  --home-every S     (0 = off)  a group message from the internet through one phone, mean\n"
+      "  --home-dm-every S  (0 = off)  a DM and its receipt with somebody on the internet, mean\n"
+      "  --door                        those DMs go straight to the bridge's board\n"
       "  --ask-every S      (0 = off)  3 phones tap \"Get the last 5\" within a minute, this often\n"
       "  --layouts N        (1)        --compare: average the effect over N seeds\n"
       "  --loc-every S      (0 = off)  one location list per board, on a fixed beat\n"
@@ -1066,6 +1085,8 @@ bool parse(int argc, char** argv, Options& o) {
       o.topology = argv[++i];
     } else if (a == "--shrink-range") {
       o.shrinkRange = true;
+    } else if (a == "--door") {
+      o.door = true;
     } else if (a == "--compare") {
       o.compare = true;
     } else if (a == "--rate" && i + 1 < argc) {
@@ -1098,6 +1119,8 @@ bool parse(int argc, char** argv, Options& o) {
       else if (a == "--img-every") o.imgEverySec = v;
       else if (a == "--extra-every") o.extraEverySec = v;
       else if (a == "--ask-every") o.askEverySec = v;
+      else if (a == "--home-every") o.homeEverySec = v;
+      else if (a == "--home-dm-every") o.homeDmEverySec = v;
       else if (a == "--layouts") o.layouts = std::max(1, static_cast<int>(v));
       else if (a == "--loc-every") o.locEverySec = v;
       else if (a == "--loc-people") o.locPeople = static_cast<int>(v);
@@ -1287,6 +1310,26 @@ Results runOnce(const Options& opt) {
   std::mt19937 catchRng(w.opt.seed * 86028121 + 1);
   size_t nextCatchUp = 0;
 
+  // Somebody's phone here has internet: node 0's (§8.4). Three people at home,
+  // whose ANNOUNCEs it repeats every 30 minutes.
+  std::mt19937 homeRng(w.opt.seed * 67867967 + 7);
+  auto homeGap = [&](double everySec) {
+    return everySec > 0 ? std::exponential_distribution<double>(1.0 / (everySec * 1000))(homeRng) : 1e18;
+  };
+  double nextHome = homeGap(w.opt.homeEverySec), nextHomeDm = homeGap(w.opt.homeDmEverySec);
+  double nextHello = w.opt.homeEverySec > 0 || w.opt.homeDmEverySec > 0 ? 60000 : 1e18;
+  std::vector<int> away0(n, -1);  // relays between node 0 and each
+  std::queue<int> todo;
+  away0[0] = 0;
+  for (todo.push(0); !todo.empty(); todo.pop()) {
+    for (int v : w.neighbours[todo.front()]) {
+      if (away0[v] >= 0) continue;
+      away0[v] = todo.front() == 0 ? 0 : away0[todo.front()] + 1;
+      todo.push(v);
+    }
+  }
+  std::vector<std::pair<double, int>> homeAcks;  // when, for whom
+
   // Lists go out on a fixed beat, each board from its own moment.
   std::mt19937 locRng(w.opt.seed * 15485863 + 3);
   std::uniform_real_distribution<double> locPhase(0, w.opt.locEverySec * 1000);
@@ -1319,6 +1362,30 @@ Results runOnce(const Options& opt) {
     for (; nextCatchUp < catchUps.size() && catchUps[nextCatchUp].first <= w.now; nextCatchUp++) {
       const auto& c = catchUps[nextCatchUp].second;
       if (!w.away(c.first)) w.phones[c.first]->sendCatchUp(catchRng, c.second);
+    }
+    if (w.now < stopSending) {
+      if (w.now >= nextHello) {
+        for (int k = 0; k < 3; k++) w.phones[0]->sendEnvelope(homeRng, 150, -1, 0);
+        nextHello += 1800000;
+      }
+      if (w.now >= nextHome) {
+        w.phones[0]->sendEnvelope(homeRng, 2 + 12 + 9 + 40 + 16, -1, 0);
+        nextHome += homeGap(w.opt.homeEverySec);
+      }
+      if (w.now >= nextHomeDm) {
+        const int who = 1 + static_cast<int>(homeRng() % (n - 1));
+        w.phones[who]->sendEnvelope(homeRng, 4 + 12 + 9 + 40 + 16, w.opt.door ? 0 : -1, away0[who]);
+        homeAcks.push_back({w.now + 2500.0, who});
+        nextHomeDm += homeGap(w.opt.homeDmEverySec);
+      }
+    }
+    for (auto a = homeAcks.begin(); a != homeAcks.end();) {
+      if (w.now < a->first) {
+        ++a;
+        continue;
+      }
+      w.phones[0]->sendEnvelope(homeRng, 16, w.opt.door ? a->second : -1, away0[a->second]);
+      a = homeAcks.erase(a);
     }
     for (int i = 0; i < n; i++) {
       if (w.now < stopSending) {
@@ -1558,7 +1625,8 @@ int main(int argc, char** argv) {
       Options with = opt;
       with.seed = opt.seed + i;
       Options without = with;
-      without.imgEverySec = without.extraEverySec = without.locEverySec = without.askEverySec = 0;
+      without.imgEverySec = without.extraEverySec = without.locEverySec = without.askEverySec =
+          without.homeEverySec = without.homeDmEverySec = 0;
       const Results a = runOnce(without), b = runOnce(with);
       if (!a.ok || !b.ok) {
         std::printf("Couldn't place %d nodes; widen --range.\n", opt.nodes);
@@ -1584,6 +1652,7 @@ int main(int argc, char** argv) {
     noImg.extraEverySec = 0;
     noImg.locEverySec = 0;
     noImg.askEverySec = 0;
+    noImg.homeEverySec = noImg.homeDmEverySec = 0;
     base = runOnce(noImg);
     if (!base.ok) {
       std::printf("Couldn't place %d nodes so that all are within %d hops; widen --range.\n",

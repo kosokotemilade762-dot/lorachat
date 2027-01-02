@@ -360,6 +360,15 @@ mixin _Internet on _ChatServiceCore {
     _ => null,
   };
 
+  /// Whose phone brings messages to [userId], who has no board here, by name.
+  /// Null: nobody's, or they are reached straight.
+  String? through(int userId) {
+    if (!_isGuest(userId) || isOnline(userId)) return null;
+    final board = _bridge?.doors.boardOf(phoneIdOf(userId));
+    if (board == null) return null;
+    return store.peers.where((p) => p.nodeId == board).firstOrNull?.displayName;
+  }
+
   final Map<int, DateTime> _onLora = {};
 
   /// Their newest ANNOUNCE, of people online.
