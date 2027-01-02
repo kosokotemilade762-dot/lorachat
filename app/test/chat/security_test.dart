@@ -238,16 +238,18 @@ void main() {
     });
   });
 
-  /// The same payload in a frame of the attacker's own: a new msg_id gets it
-  /// past the filters for copies.
-  Frame reframed(Frame f, {int? src}) => Frame(
-    type: f.type,
-    ttl: 3,
-    src: src ?? f.src,
-    dst: f.dst,
-    msgId: Person._msg++,
-    payload: f.payload,
-  );
+  /// A recording sent again. An ANNOUNCE isn't sealed, so a new msg_id gets it
+  /// past the filters for copies. The rest only opens as it was sent.
+  Frame reframed(Frame f, {int? src}) => f.type != FrameType.announce
+      ? f
+      : Frame(
+          type: f.type,
+          ttl: 3,
+          src: src ?? f.src,
+          dst: f.dst,
+          msgId: Person._msg++,
+          payload: f.payload,
+        );
 
   void hear(FakeAsync fake, Harness h, Frame f) {
     h.link.hearFrame(f);
