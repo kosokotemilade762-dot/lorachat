@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../geo/geo.dart';
@@ -69,6 +70,7 @@ class SharedLocation {
     this.safeOwed = false,
     this.proof = SosProof.none,
     this.safeClaimed = false,
+    this.signedBy,
     this.via,
     Set<int>? seenBy,
   }) : seenBy = seenBy ?? {};
@@ -78,6 +80,9 @@ class SharedLocation {
 
   /// Someone's SOS: is it really theirs?
   SosProof proof;
+
+  /// The key that signed a [SosProof.disputed] one.
+  List<int>? signedBy;
 
   /// An "I'm safe" arrived that we can't check, so the SOS stays on.
   bool safeClaimed;
@@ -197,6 +202,7 @@ class SharedLocation {
     safeOwed: safeOwed,
     proof: proof,
     safeClaimed: safeClaimed,
+    signedBy: signedBy,
     via: via,
     seenBy: Set.of(seenBy),
   );
@@ -217,6 +223,7 @@ class SharedLocation {
     if (sosId != null) 'si': sosId,
     if (safeOwed) 'so': true,
     if (proof != SosProof.none) 'pf': proof.name,
+    if (signedBy != null) 'sk': base64Encode(signedBy!),
     if (safeClaimed) 'sc': true,
     if (via != null) 'v': via,
     if (seenBy.isNotEmpty) 'sb': seenBy.toList(),
@@ -246,6 +253,10 @@ class SharedLocation {
       safeOwed: j['so'] == true,
       proof: SosProof.values.asNameMap()[j['pf']] ?? SosProof.none,
       safeClaimed: j['sc'] == true,
+      signedBy: switch (j['sk']) {
+        final String key => base64Decode(key),
+        _ => null,
+      },
       via: j['v'] as String?,
       seenBy: (j['sb'] as List?)?.cast<int>().toSet(),
     );

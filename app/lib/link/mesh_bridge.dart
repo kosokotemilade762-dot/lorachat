@@ -56,6 +56,10 @@ class MeshBridge {
 
   void _onPhones() {
     final near = phones.near;
+    for (final gone in _near.difference(near)) {
+      final id = phoneIdOf(gone);
+      if (_unwelcomed.contains(id)) _missedWelcome.add(id);
+    }
     final joined = near.difference(_near).isNotEmpty;
     _near = near;
     if (joined) couriers.check();
@@ -146,6 +150,8 @@ class MeshBridge {
     }
     _waiting.clear();
     _guests.clear();
+    _unwelcomed.clear();
+    _missedWelcome.clear();
     _welcomeTimer?.cancel();
   }
 
@@ -301,13 +307,17 @@ class MeshBridge {
   }
 
   Timer? _welcomeTimer;
+
+  /// New guests waiting for the next welcome, and those who left before it.
+  final Set<int> _unwelcomed = {}, _missedWelcome = {};
   DateTime? _welcomedAt;
 
   void _welcome(int phone) {
     final known = isGuest(phone);
     _guests.remove(phone); // the newest go last
     _guests[phone] = now();
-    if (known) return;
+    if (known && !_missedWelcome.remove(phone)) return;
+    _unwelcomed.add(phone);
     if (_guests.length > maxGuests) {
       // Those linked to us are really there; the others may be made up.
       final linked = phones.near.map(phoneIdOf).toSet();
@@ -318,6 +328,8 @@ class MeshBridge {
           orElse: () => others.first,
         ),
       );
+      _unwelcomed.removeWhere((p) => !_guests.containsKey(p));
+      _missedWelcome.removeWhere((p) => !_guests.containsKey(p));
     }
     if (_welcomeTimer?.isActive ?? false) return;
     final last = _welcomedAt;
@@ -332,6 +344,7 @@ class MeshBridge {
   /// Tells the phones nearby who is on LoRa.
   void _introduce() {
     _welcomedAt = now();
+    _unwelcomed.clear();
     final since = now().subtract(guestFor);
     _people.removeWhere((_, p) => p.$2.isBefore(since));
     for (final (f, _) in _people.values) {
