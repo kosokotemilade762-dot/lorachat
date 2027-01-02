@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../link/node_link.dart';
 import '../../location/location_service.dart';
@@ -91,13 +90,9 @@ class _ShareSheetState extends State<_ShareSheet> {
                   Text('Share your location', style: text.titleLarge),
                   const SizedBox(height: 4),
                   Text(
-                    conversationId == ChatService.meshRoomId
-                        ? '#mesh is public: everyone nearby will see it.'
-                        : 'Only people in $title can see it.',
+                    'Only people in $title can see it.',
                     style: text.bodyMedium?.copyWith(
-                      color: conversationId == ChatService.meshRoomId
-                          ? AppColors.warning
-                          : AppColors.textSecondary,
+                      color: AppColors.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 4),
