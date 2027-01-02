@@ -64,7 +64,7 @@ At home: relay → `InternetLink.notes` → `ChatService._onFrame` → shown onc
 | U3 | Relays may keep locked copies; chats with a timer stay off | yes (Timmy) |
 | U4 | Photos and live positions over the internet | not in this build (Timmy) |
 | U5 | When | now: "code till it's finished" (Timmy) |
-| U6 | How the app knows who is reachable over the internet | signed ANNOUNCE in the group's mailbox (agent) |
+| U6 | How the app knows who is reachable over the internet | signed ANNOUNCE in the group's mailbox every 5 min (agent) |
 | U7 | How LoRa phones learn it | the bridge passes that ANNOUNCE on, every 30 min at most: receivers need no new code (agent) |
 | U8 | How a bridge gets a DM it can't read | the sender also puts it in the mailbox of a group both are in, if the first try got no answer. Members then see who writes to whom, as on LoRa (agent) |
 | U9 | The door needs new firmware? | no: boards already deliver to one board and count hops (agent) |
@@ -72,13 +72,13 @@ At home: relay → `InternetLink.notes` → `ChatService._onFrame` → shown onc
 ## Slices
 
 - [x] I0: public relays tried from GitHub Actions
-- [ ] I1: rules, format, vectors
-- [ ] I2: notes and relays, no screen
-- [ ] I3: DMs and groups, both online; catching up
-- [ ] I4: notice, switches, status, "Radio only"
-- [ ] I5: the bridge, groups and DMs
-- [ ] I6: the door, and the simulator's limit
-- [ ] I7: help, phone test, reviews
+- [x] I1: rules, format, vectors
+- [x] I2: notes and relays, no screen
+- [x] I3: DMs and groups, both online; catching up
+- [x] I4: notice, switches, status, "Radio only"
+- [x] I5: the bridge, groups and DMs
+- [x] I6: the door, and the simulator's limit
+- [x] I7: help, phone test, reviews
 
 ## Limits
 
@@ -86,4 +86,6 @@ At home: relay → `InternetLink.notes` → `ChatService._onFrame` → shown onc
 - iPhone with the app closed: internet messages wait until it is opened. Push would need Apple's paid account and a server.
 - A bridge uses its owner's battery and data.
 - A friend with neither board nor signal gets internet DMs only once their phone has one of them. Group messages come over Bluetooth (§7.8).
+- Lost your signal? For up to 6.5 minutes the others think you are online, and group messages don't come over LoRa. "Get the last 5" helps.
+- Two groups of boards far apart aren't joined: only people without a board there, or with internet, are reached.
 - Strangers can't reach you: both need each other's code, or a group in common.

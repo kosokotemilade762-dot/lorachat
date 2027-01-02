@@ -53,6 +53,10 @@ with `docs/PHASE_SECURITY.md`, tests 20 to 25. Waiting for the owner's decision:
 after tests 1 to 6 of `docs/PHASE_BLUETOOTH.md`. Design: `docs/design/missed-messages.md`, DECISIONS #123 to #134. Everyone
 must update the app; the relay cache needs firmware 0.8.0.
 
+**Messages over the internet, and one phone with signal for the group:** built 2027-01-01. Next is the phone test,
+`docs/PHASE_INTERNET.md`. Design: `docs/design/internet-bridge.md`, DECISIONS #135 to #138. Everyone must update the app; no new
+firmware. This ended the "offline only" rule.
+
 ## History
 
 **Phase 4 — BLE bridge + real app link: built 2026-12-06, waiting for the owner's hardware

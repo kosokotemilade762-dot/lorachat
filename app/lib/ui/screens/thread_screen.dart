@@ -176,7 +176,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
     if (conv == null) return const SizedBox.shrink(); // just left this room
     final isRoom = conv.kind == ConversationKind.room;
     context.watch<InternetLink?>(); // comes and goes
-    final online = context.read<ChatService>().worksOnline(conv);
+    final service = context.read<ChatService>();
+    final online = service.worksOnline(conv);
+    // Whose phone brings messages to somebody without a board here.
+    final through = conv.peerUserId == null
+        ? null
+        : service.through(conv.peerUserId!);
     if (conv.unread > 0 && store.foreground && _visible) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_visible) store.markRead(conv.id);
@@ -319,7 +324,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           ),
                           Text(
                             conv.timer == DisappearTimer.off
-                                ? conversationSubtitle(conv)
+                                ? through == null
+                                      ? conversationSubtitle(conv)
+                                      : 'Encrypted · through $through'
                                 : 'Messages disappear after ${conv.timer.label}',
                             overflow: TextOverflow.ellipsis,
                             style: text.labelMedium?.copyWith(
