@@ -9,13 +9,14 @@ import '../crypto/mesh_crypto.dart';
 import '../crypto/user_id.dart';
 import '../geo/geo.dart';
 import '../protocol/payloads.dart'
-    show DisappearTimer, maxPlaces, maxRemovedPlaces;
+    show DisappearTimer, historyFor, maxPlaces, maxRemovedPlaces;
 import 'models.dart';
 
 part 'store/inbox.dart';
 part 'store/locations.dart';
 part 'store/places.dart';
 part 'store/polls_and_pins.dart';
+part 'store/recent.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
 enum ChatEventKind {
@@ -63,7 +64,12 @@ class ChatEvent {
 /// Chat state for the UI. Every change is written through to [repo]
 /// (SQLite on the phone, in-memory in the web preview and tests).
 class ChatStore extends _ChatStoreCore
-    with _InboxTools, _StoredLocations, _StoredPlaces, _PollsAndPins {
+    with
+        _InboxTools,
+        _StoredLocations,
+        _StoredPlaces,
+        _PollsAndPins,
+        _RecentFrames {
   ChatStore({required super.me, super.repo});
 
   static const maxPinnedChats = 9;
@@ -116,6 +122,26 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;
   Future<void> _writes = Future.value();
+
+  /// Room -> msg_id -> its sealed frame.
+  final Map<String, Map<int, KeptFrame>> _recent = {};
+
+  void _addRecent(KeptFrame k) {
+    final room = _recent[k.room] ??= {};
+    room[k.msgId] = k;
+    if (room.length <= KeptFrame.maxPerRoom) return;
+    room.remove(
+      room.values.reduce((a, b) => b.heardAt.isBefore(a.heardAt) ? b : a).msgId,
+    );
+  }
+
+  /// It was deleted here: remember it, but don't pass it on.
+  void _dontPassOn(String room, int msgId) {
+    final k = _recent[room]?[msgId];
+    if (k == null || !k.canPassOn) return;
+    final known = _recent[room]![msgId] = k.withoutFrame();
+    _persist(() => repo.saveRecent(known));
+  }
 
   LocalUser get me => _me;
 
@@ -219,6 +245,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     _folders = ChatFolder.decodeAll(data.settings[ChatFolder.settingKey]);
     _deleted.addAll(data.deleted);
     _blobs.addAll(data.blobs);
+    data.recent.forEach(_addRecent);
     _mainStyle = ChatStyle.parse(data.settings[ChatStyle.settingKey]);
     for (final v in (data.settings[ChatStore._kSosAcked] ?? '').split(',')) {
       final id = int.tryParse(v);
@@ -304,6 +331,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
 
   void removeConversation(String id) {
     if (_conversations.remove(id) == null) return;
+    _recent.remove(id);
     _persist(() => repo.deleteConversation(id));
     var inFolder = false;
     for (final f in _folders) {

@@ -297,6 +297,7 @@ A 100 KB photo is about 570 pieces. Speed is an estimate (5 to 15 KB/s, so 7 to 
 | `app/lib/chat/service/history.dart` | new | Keep, open, hand over |
 | `app/lib/chat/chat_service.dart`, `service/receiving.dart`, `service/rooms.dart` | change | Hook it in |
 | `app/lib/chat/chat_store.dart`, `models/message.dart` | change | Insert by time; "from Sam's phone" (in `extra`) |
+| `app/lib/chat/models/kept_frame.dart`, `app/lib/chat/store/recent.dart` | new | One kept message; the last 60 per group |
 | `app/lib/storage/chat_repository.dart`, `sqlite_chat_repository.dart` | change | Table `recent`, version 11 |
 | `app/lib/notify/message_notifier.dart`, `ui/widgets/message_bubble.dart`, `ui/screens/how_it_works_screen.dart` | change | One notification, label, help |
 | `README.md`, `docs/` | change/new | Decisions (one per part), status, feature map, `PLAN.md` (public room), `PHASE_HISTORY.md` |
@@ -374,7 +375,7 @@ class HistoryExchange {
 - [x] **S2: relay cache.** Firmware 0.8.0 and simulator. B1 to B4 in tests and simulator; three real boards still to do. B5 follows from no wire change, to be checked on boards.
 - [x] **S3a: formats for C and D.** Protocol text, vectors and codecs.
 - [x] **S3b: formats for E (photos).** The same.
-- [ ] **S4: keep.** Table `recent`, what goes in and out. C7, C10.
+- [x] **S4: keep.** Table `recent`, what goes in and out. C7, C10.
 - [ ] **S5: two phones.** The exchange, opening, no copies. C1, C2, C3, C5, C6, C11.
 - [ ] **S6: what you see.** Order, label, one notification, urgent. C8.
 - [ ] **S7: onward and limits.** Third phone, pace, junk. C4, C9.

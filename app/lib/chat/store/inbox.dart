@@ -231,6 +231,7 @@ mixin _InboxTools on _ChatStoreCore {
     for (final m in gone.toList()) {
       if (!c.messages.remove(m)) continue;
       _persist(() => repo.deleteMessage(c.id, m));
+      _dontPassOn(c.id, m.msgId);
       if (m.outgoing) continue;
       final key = _deletedKey(c.id, m.senderUserId, m.msgId);
       _deleted[key] = now;

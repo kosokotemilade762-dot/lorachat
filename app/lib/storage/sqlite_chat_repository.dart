@@ -21,7 +21,7 @@ class SqliteChatRepository implements ChatRepository {
   @override
   final bool plaintextOnDisk;
 
-  static const _version = 10;
+  static const _version = 11;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -222,7 +222,12 @@ class SqliteChatRepository implements ChatRepository {
     );
     await _createV8Tables(db);
     await _createV9Tables(db);
+    await _createV11Tables(db);
   }
+
+  static Future<void> _createV11Tables(Database db) => db.execute(
+    'CREATE TABLE IF NOT EXISTS recent(room TEXT NOT NULL, msg_id INTEGER NOT NULL, heard_ms INTEGER NOT NULL, from_board INTEGER NOT NULL, frame BLOB NOT NULL, PRIMARY KEY(room, msg_id))',
+  );
 
   static Future<void> _createV9Tables(Database db) => db.execute(
     'CREATE TABLE IF NOT EXISTS carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL, board_tries INTEGER NOT NULL, heard_tries INTEGER NOT NULL)',
@@ -292,6 +297,10 @@ class SqliteChatRepository implements ChatRepository {
       // lasts a day, so start over.
       await db.execute('DROP TABLE IF EXISTS carried');
       await _createV9Tables(db);
+    }
+    if (from < 11) {
+      // v11 (DECISIONS #129): sealed group messages of the last 6 hours.
+      await _createV11Tables(db);
     }
   }
 
@@ -378,7 +387,18 @@ class SqliteChatRepository implements ChatRepository {
           heardTries: r['heard_tries'] as int,
         ),
     ];
+    final recent = [
+      for (final r in await _db.query('recent', orderBy: 'heard_ms ASC'))
+        KeptFrame(
+          room: r['room'] as String,
+          msgId: r['msg_id'] as int,
+          heardAt: DateTime.fromMillisecondsSinceEpoch(r['heard_ms'] as int),
+          fromBoard: r['from_board'] == 1,
+          frame: Uint8List.fromList(r['frame'] as List<int>),
+        ),
+    ];
     return StoredData(
+      recent: recent,
       blobs: blobs,
       carried: carried,
       conversations: convs,
@@ -471,6 +491,22 @@ class SqliteChatRepository implements ChatRepository {
   );
 
   @override
+  Future<void> saveRecent(KeptFrame k) => _db.insert('recent', {
+    'room': k.room,
+    'msg_id': k.msgId,
+    'heard_ms': k.heardAt.millisecondsSinceEpoch,
+    'from_board': k.fromBoard ? 1 : 0,
+    'frame': k.frame,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> forgetRecentBefore(DateTime cutoff) => _db.delete(
+    'recent',
+    where: 'heard_ms < ?',
+    whereArgs: [cutoff.millisecondsSinceEpoch],
+  );
+
+  @override
   Future<void> upsertConversation(Conversation c) =>
       _db.insert('conversations', {
         'id': c.id,
@@ -487,6 +523,7 @@ class SqliteChatRepository implements ChatRepository {
   @override
   Future<void> deleteConversation(String id) async {
     await _db.delete('messages', where: 'conversation_id = ?', whereArgs: [id]);
+    await _db.delete('recent', where: 'room = ?', whereArgs: [id]);
     await _db.delete('conversations', where: 'id = ?', whereArgs: [id]);
   }
 

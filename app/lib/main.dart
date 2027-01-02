@@ -225,7 +225,9 @@ Future<AppServices> createServices({
   );
   // Old positions are deleted from the phone (DECISIONS #66).
   location.startHistoryCleanup();
-  store.forgetOldDeletions(nodeLink.now());
+  store
+    ..forgetOldDeletions(nodeLink.now())
+    ..forgetOldRecent(nodeLink.now());
   if (world != null) {
     // The demo people gather around your real position once GPS has one.
     var anchored = false;

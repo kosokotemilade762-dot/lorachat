@@ -11,6 +11,7 @@ class StoredData {
     Map<String, DateTime>? deleted,
     Map<String, Uint8List>? blobs,
     this.carried = const [],
+    this.recent = const [],
   }) : deleted = deleted ?? {},
        blobs = blobs ?? {};
   final List<Conversation> conversations; // with messages, oldest first
@@ -26,6 +27,9 @@ class StoredData {
 
   /// Other people's sealed DMs this phone carries, oldest first.
   final List<SavedCarried> carried;
+
+  /// Sealed group messages for members who missed them.
+  final List<KeptFrame> recent;
 }
 
 /// Chat history, peers and settings (not key material: see SecretStore).
@@ -54,6 +58,11 @@ abstract class ChatRepository {
   Future<void> saveCarried(String key, SavedCarried c);
   Future<void> removeCarried(String key);
   Future<void> forgetCarriedBefore(DateTime cutoff);
+
+  /// A sealed group message (PROTOCOL.md §7.8). [deleteConversation] deletes
+  /// a room's.
+  Future<void> saveRecent(KeptFrame k);
+  Future<void> forgetRecentBefore(DateTime cutoff);
   Future<void> close();
 }
 
@@ -69,6 +78,7 @@ class MemoryChatRepository implements ChatRepository {
   final Map<String, DateTime> _deleted = {};
   final Map<String, Uint8List> _blobs = {};
   final Map<String, SavedCarried> _carried = {};
+  final Map<(String, int), KeptFrame> _recent = {};
 
   static String _mk(ChatMessage m) => '${m.senderUserId}:${m.msgId}';
 
@@ -90,6 +100,7 @@ class MemoryChatRepository implements ChatRepository {
       deleted: Map.of(_deleted),
       blobs: Map.of(_blobs),
       carried: _carried.values.toList(),
+      recent: _recent.values.toList(),
     );
   }
 
@@ -100,6 +111,7 @@ class MemoryChatRepository implements ChatRepository {
   Future<void> deleteConversation(String id) async {
     _convs.remove(id);
     _msgs.remove(id);
+    _recent.removeWhere((k, _) => k.$1 == id);
   }
 
   @override
@@ -131,6 +143,11 @@ class MemoryChatRepository implements ChatRepository {
   @override
   Future<void> forgetCarriedBefore(DateTime cutoff) async =>
       _carried.removeWhere((_, c) => c.at.isBefore(cutoff));
+  @override
+  Future<void> saveRecent(KeptFrame k) async => _recent[(k.room, k.msgId)] = k;
+  @override
+  Future<void> forgetRecentBefore(DateTime cutoff) async =>
+      _recent.removeWhere((_, k) => k.heardAt.isBefore(cutoff));
   @override
   Future<void> close() async {}
 }

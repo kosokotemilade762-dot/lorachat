@@ -26,6 +26,7 @@ import 'room_invite.dart';
 import 'models.dart';
 
 part 'service/announcing.dart';
+part 'service/history.dart';
 part 'service/images.dart';
 part 'service/location_lists.dart';
 part 'service/locations.dart';
@@ -173,6 +174,7 @@ class ChatService extends _ChatServiceCore
     with
         _Rooms,
         _Announcing,
+        _History,
         _Images,
         _LocationLists,
         _Locations,
@@ -752,6 +754,7 @@ abstract class _ChatServiceCore {
       p.txTimer = Timer(ChatService.txDoneTimeout, () => _lostTry(msgId, p));
       final told = p.onResult;
       if (!await route.link.submit(send)) throw StateError('write failed');
+      _keepOwn(route, conv, send, p.inner);
       if (route.phones && peer != null && !p.imageOffer) {
         final took = route.link.carriersOf(msgId);
         if (!took.contains(peer.userId)) p.carriers.addAll(took);
@@ -861,7 +864,9 @@ abstract class _ChatServiceCore {
   ) async {
     try {
       final send = await _seal(r, conv, peer, msgId, inner, ttl: ttl);
-      return await r.link.submit(send);
+      if (!await r.link.submit(send)) return false;
+      _keepOwn(r, conv, send, inner);
+      return true;
     } catch (_) {
       return false;
     }
@@ -1338,6 +1343,15 @@ abstract class _ChatServiceCore {
   Future<String?> sendImage(String conversationId, Thumbnail thumb);
   void _onIncomingImage(IncomingImage img);
   void _onOutgoingImage(OutgoingImage o);
+  void _keepRecent(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    DateTime heardAt, {
+    required bool fromBoard,
+    bool passOn = true,
+  });
+  void _keepOwn(_Route r, Conversation conv, BleSend s, Uint8List inner);
   Future<String?> sendPin(
     String conversationId,
     GeoFix fix, {
