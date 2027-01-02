@@ -50,8 +50,9 @@ then the app says you already answered. They don't count as a mood below: not fo
 same. If that newest one is more than 5 minutes in the future, their clock was wrong: then one from within 5 minutes of now counts
 (the idea of PROTOCOL.md §3.6.2, "Old copies"). An unknown mood is ignored.
 
-**How old it is:** the age in the update, plus the time since it arrived. From the internet also the time since the note was written (its
-`at`, PROTOCOL.md §8), because a note can wait there for hours; an `at` in the future adds nothing. From 2 hours on it isn't shown.
+**How old it is:** the age in the update, plus how long it was on its way, plus the time since it arrived. On its way counts only for the
+internet, where a note can wait for hours: arrival minus the note's `at` (PROTOCOL.md §8), never below 0. A frame that a board kept arrived
+when the board heard it (now minus its `age_s`), not when the phone got it. From 2 hours on a mood isn't shown.
 
 | Example | Plaintext |
 |---|---|
@@ -82,7 +83,7 @@ active in the last 2 hours.
 | U3 | Ring in a chat header | swirls once, then rests (owner, 2027-01-01) |
 | U4 | Moods over the internet too, new since #135 | Yes (owner, 2027-01-01): same groups and DMs, same limits, sealed like messages. Never for a "Radio only" group |
 | U5 | The mascot | **Open.** The owner picks one of 3 sketches before step 6 |
-| U6 | A board without a phone keeps 32 frames, and today's firmware would keep moods too (`phone_inbox.cpp`, `keeps`). When it's full, a group's mood can push out an unread group message | **Open. Ask before step 3.** A: one line of firmware so boards don't keep moods; boards without it still work, with this limit. B: accept it. Recommended: A |
+| U6 | A board without a phone keeps 32 frames, and today's firmware would keep moods too (`phone_inbox.cpp`, `keeps`). When it's full, a group's mood can push out an unread group message, and one to a DM can push out an unread DM | **Open. Ask before step 3.** A: one line of firmware so boards don't keep moods; boards without it still work, with this limit. B: accept it. Recommended: A |
 
 **Steps.** One or more small PRs each.
 
