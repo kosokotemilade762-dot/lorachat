@@ -1,0 +1,10 @@
+name: Relay probe
+on: {push: {branches: [tmp-relay-probe]}}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install websockets coincurve
+      - run: python3 -u probe.py 2>&1 | tee out.txt
