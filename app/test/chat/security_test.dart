@@ -33,9 +33,13 @@ const here = GeoPoint(51.5, -0.12);
 
 /// Someone with their own keys, sending whatever they like to [h].
 class Person {
-  Person(this.h, this.id, this.signKey);
+  Person(this.h, this.id, this.signKey, {Identity? signer})
+    : signer = signer ?? id;
   final Harness h;
   final Identity id;
+
+  /// Whose signature goes on it: a liar can use their own.
+  final Identity signer;
   final Uint8List signKey;
   static int _msg = 5000;
 
@@ -78,7 +82,7 @@ class Person {
         signKey: signKey,
         at: at ?? now,
         node: board,
-        signature: _wait(fake, id.sign(part)),
+        signature: _wait(fake, signer.sign(part)),
       );
     }
     return _frame(
@@ -135,7 +139,10 @@ class Person {
     var plain = inner.encode();
     if (sign) {
       final part = InnerPlaintext.signedPart(MeshCrypto.sha256(key), plain);
-      plain = InnerPlaintext.withSignature(plain, _wait(fake, id.sign(part)));
+      plain = InnerPlaintext.withSignature(
+        plain,
+        _wait(fake, signer.sign(part)),
+      );
     }
     return _sealed(
       fake,
@@ -208,7 +215,7 @@ void main() {
     me = await who(9);
     adaId = await who(20);
     evilId = await who(21);
-    for (final i in [adaId, evilId]) {
+    for (final i in [me, adaId, evilId]) {
       signKeys[i] = await i.signKey();
     }
     await MeshCrypto.roomKey('#crew', 'backstage');
@@ -231,16 +238,18 @@ void main() {
     });
   });
 
-  /// The same payload in a frame of the attacker's own: a new msg_id gets it
-  /// past the filters for copies.
-  Frame reframed(Frame f, {int? src}) => Frame(
-    type: f.type,
-    ttl: 3,
-    src: src ?? f.src,
-    dst: f.dst,
-    msgId: Person._msg++,
-    payload: f.payload,
-  );
+  /// A recording sent again. An ANNOUNCE isn't sealed, so a new msg_id gets it
+  /// past the filters for copies. The rest only opens as it was sent.
+  Frame reframed(Frame f, {int? src}) => f.type != FrameType.announce
+      ? f
+      : Frame(
+          type: f.type,
+          ttl: 3,
+          src: src ?? f.src,
+          dst: f.dst,
+          msgId: Person._msg++,
+          payload: f.payload,
+        );
 
   void hear(FakeAsync fake, Harness h, Frame f) {
     h.link.hearFrame(f);
@@ -366,8 +375,74 @@ void main() {
         signKey: ada.signKey,
         profileCode: Uint8List(8),
       );
-      expect(h.service.verifyScanned(code), VerifyOutcome.verified);
+      // Not by itself: a code isn't signed, so anybody can make one.
+      expect(h.service.verifyScanned(code), VerifyOutcome.otherSignKey);
+      expect(peerOf(h, ada).signKey, Uint8List(32));
+      expect(peerOf(h, ada).verified, isFalse);
+      expect(
+        h.service.verifyScanned(code, replaceSignKey: true),
+        VerifyOutcome.verified,
+      );
       expect(peerOf(h, ada).signKey, ada.signKey);
+      expect(h.service.verifyScanned(code), VerifyOutcome.alreadyContact);
+    });
+
+    attack('a forged code changes no signing key without asking', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      String code(Uint8List signKey) => VerifyCode.encode(
+        ada.id.publicKey,
+        signKey: signKey,
+        profileCode: Uint8List(8),
+      );
+      // Before we heard her, too.
+      expect(
+        h.service.verifyScanned(code(ada.signKey)),
+        VerifyOutcome.savedForLater,
+      );
+      expect(
+        h.service.verifyScanned(code(evil.signKey)),
+        VerifyOutcome.otherSignKey,
+      );
+      hear(fake, h, ada.announce(fake));
+      expect(peerOf(h, ada).signKey, ada.signKey);
+      final before = peerOf(h, ada).profileCode;
+      expect(
+        h.service.verifyScanned(code(evil.signKey)),
+        VerifyOutcome.otherSignKey,
+      );
+      expect(peerOf(h, ada).signKey, ada.signKey);
+      expect(peerOf(h, ada).profileCode, before);
+    });
+
+    attack('a second signing key for a contact is reported, once', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final liar = Person(h, adaId, evil.signKey, signer: evilId);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, liar.announce(fake, name: 'Eva', board: evilBoard));
+      expect(h.store.hasKeyDoubt(ada.id.userId), isFalse, reason: 'a stranger');
+      h.store.setVerified(ada.id.userId, true);
+      for (var i = 0; i < 2; i++) {
+        hear(fake, h, liar.announce(fake, name: 'Eva', board: evilBoard));
+      }
+      expect(h.store.hasKeyDoubt(ada.id.userId), isTrue);
+      expect(
+        h.events.where((e) => e.kind == ChatEventKind.keyChanged),
+        hasLength(1),
+      );
+      expect(peerOf(h, ada).signKey, ada.signKey);
+      expect(peerOf(h, ada).nickname, 'Ada');
+      expect(peerOf(h, ada).nodeId, adaBoard);
+      h.store.dismissKeyDoubt(ada.id.userId);
+      hear(fake, h, liar.announce(fake, name: 'Eva', board: evilBoard));
+      expect(h.store.hasKeyDoubt(ada.id.userId), isFalse);
     });
 
     attack('thousands of made-up people do not fill the phone', (
@@ -473,6 +548,156 @@ void main() {
       expect(h.store.activeSos, isEmpty);
     });
 
+    attack('someone who announced as Ada first cannot hide her SOS', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final liar = Person(h, adaId, evil.signKey, signer: evilId);
+      List<SosProof> on() => [
+        for (final p in h.store.activeSos) p.location.proof,
+      ];
+      hear(fake, h, liar.announce(fake, board: evilBoard));
+      hear(fake, h, liar.room(fake, liar.sos(), src: evilBoard, sign: true));
+      expect(on(), [SosProof.confirmed]);
+      h.store.acknowledgeSos(h.store.activeSos.single.message.msgId);
+
+      // The real Ada: her SOS, and the announce that goes out with it.
+      hear(fake, h, ada.room(fake, ada.sos(note: 'real'), sign: true));
+      hear(fake, h, ada.announce(fake));
+      expect(on(), unorderedEquals([SosProof.confirmed, SosProof.disputed]));
+      final real = h.store.unacknowledgedSos.single;
+      expect(real.location.note, 'real');
+
+      // The liar, or anybody without a key, can't end or move hers.
+      hear(
+        fake,
+        h,
+        liar.room(
+          fake,
+          liar.sos(active: false),
+          src: evilBoard,
+          sign: true,
+        ),
+      );
+      hear(fake, h, evil.room(fake, ada.sos(active: false), src: evilBoard));
+      expect(on(), [SosProof.disputed]);
+      expect(h.store.activeSos.single.location.note, 'real');
+      // Repeats update it; no second alarm.
+      hear(fake, h, ada.room(fake, ada.sos(note: 'gate C'), sign: true));
+      expect(h.store.activeSos.single.location.note, 'gate C');
+
+      // Her code settles it, also for the one that is on.
+      final code = VerifyCode.encode(
+        ada.id.publicKey,
+        signKey: ada.signKey,
+        profileCode: Uint8List(8),
+      );
+      h.service.verifyScanned(code, replaceSignKey: true);
+      expect(on(), [SosProof.confirmed]);
+      hear(fake, h, ada.room(fake, ada.sos(active: false), sign: true));
+      expect(on(), isEmpty);
+    });
+
+    attack('scanning a code never confirms what a third key signed', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final liar = Person(h, ada.id, evil.signKey, signer: evil.id);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, liar.announce(fake, board: evilBoard));
+      hear(fake, h, liar.room(fake, liar.sos(), src: evilBoard, sign: true));
+      expect(h.store.activeSos.single.location.proof, SosProof.disputed);
+      // The scan shows a key that signed neither.
+      final code = VerifyCode.encode(
+        ada.id.publicKey,
+        signKey: signKeys[me]!,
+        profileCode: Uint8List(8),
+      );
+      h.store.addRivalKey(ada.id.userId, signKeys[me]!);
+      h.service.verifyScanned(code, replaceSignKey: true);
+      expect(h.store.activeSos.single.location.proof, SosProof.disputed);
+    });
+
+    attack('a third key cannot end a disputed SOS', (fake, h, ada, evil) {
+      final second = Person(h, ada.id, evil.signKey, signer: evil.id);
+      final third = Person(h, ada.id, signKeys[me]!, signer: me);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, second.announce(fake, board: evilBoard));
+      hear(fake, h, second.room(fake, second.sos(), src: evilBoard, sign: true));
+      hear(fake, h, third.announce(fake, board: evilBoard));
+      hear(
+        fake,
+        h,
+        third.room(fake, third.sos(active: false), src: evilBoard, sign: true),
+      );
+      expect(h.store.activeSos.single.location.proof, SosProof.disputed);
+      // Nor take it over: its own is another one.
+      hear(fake, h, third.room(fake, third.sos(), src: evilBoard, sign: true));
+      expect(h.store.activeSos, hasLength(2));
+      final saved = h.store.activeSos.map(
+        (p) => SharedLocation.fromJson(p.location.toJson())!.signedBy,
+      );
+      expect(saved, unorderedEquals([evil.signKey, signKeys[me]]));
+    });
+
+    attack('a copy from the second a disputed SOS ended stays quiet', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final second = Person(h, ada.id, evil.signKey, signer: evil.id);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, second.announce(fake, board: evilBoard));
+      // Made in the same second.
+      Frame made({required bool on}) => second.room(
+        fake,
+        second.sos(active: on),
+        src: evilBoard,
+        sign: true,
+      );
+      final start = made(on: true), end = made(on: false);
+      hear(fake, h, start);
+      hear(fake, h, end);
+      hear(fake, h, evil.room(fake, ada.sos(), src: evilBoard));
+      h.store.acknowledgeSos(h.store.activeSos.single.message.msgId);
+      hear(fake, h, reframed(start));
+      expect(h.store.unacknowledgedSos, isEmpty);
+      expect(h.store.activeSos.single.location.proof, SosProof.none);
+    });
+
+    attack('an unsigned copy does not keep a disputed SOS on', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      final second = Person(h, ada.id, evil.signKey, signer: evil.id);
+      hear(fake, h, ada.announce(fake));
+      hear(fake, h, second.announce(fake, board: evilBoard));
+      hear(fake, h, second.room(fake, second.sos(), src: evilBoard, sign: true));
+      hear(fake, h, evil.room(fake, ada.sos(), src: evilBoard));
+      expect(h.store.activeSos, hasLength(2));
+      hear(
+        fake,
+        h,
+        second.room(
+          fake,
+          second.sos(active: false),
+          src: evilBoard,
+          sign: true,
+        ),
+      );
+      expect(
+        h.store.activeSos.map((p) => p.location.proof),
+        [SosProof.none],
+      );
+    });
+
     attack('before we know their key, "I\'m safe" waits for proof', (
       fake,
       h,
@@ -553,6 +778,75 @@ void main() {
       hear(fake, h, ada.room(fake, ada.sos(), sign: true));
       hear(fake, h, end);
       expect(h.store.activeSos, hasLength(1));
+    });
+
+    attack('a copy from the very second it ended does not start it again', (
+      fake,
+      h,
+      ada,
+      _,
+    ) {
+      hear(fake, h, ada.announce(fake));
+      final start = ada.room(fake, ada.sos(), sign: true);
+      final end = ada.room(fake, ada.sos(active: false), sign: true);
+      hear(fake, h, start);
+      hear(fake, h, end);
+      expect(h.store.activeSos, isEmpty);
+      hear(fake, h, reframed(start));
+      expect(h.store.activeSos, isEmpty);
+      expect(h.events.where((e) => e.kind == ChatEventKind.sos), hasLength(1));
+      // One that heard the end first.
+      final next = ada.room(fake, ada.sos(), sign: true);
+      hear(fake, h, ada.room(fake, ada.sos(active: false), sign: true));
+      hear(fake, h, next);
+      expect(h.store.activeSos, isEmpty);
+    });
+
+    attack('made-up people do not make us forget what is over', (
+      fake,
+      h,
+      ada,
+      evil,
+    ) {
+      hear(fake, h, ada.announce(fake));
+      h.service.joinRoom('crew', 'backstage');
+      final recorded = ada.room(fake, ada.sos(), sign: true);
+      final old = ada.room(fake, ada.live(0), conv: crew);
+      hear(fake, h, recorded);
+      hear(fake, h, old);
+      fake.elapse(const Duration(minutes: 1));
+      hear(fake, h, ada.room(fake, ada.sos(active: false), sign: true));
+      hear(fake, h, ada.room(fake, ada.live(500), conv: crew));
+      for (var i = 0; i < 450; i++) {
+        h.link.hearFrame(
+          evil.room(
+            fake,
+            // Only an SOS still counts in #mesh.
+            InnerPlaintext.sos(
+              sender: 0x1000 + i,
+              sentAt: evil.now,
+              sos: SosBody(latE7: here.latE7, lonE7: here.lonE7, active: true),
+            ),
+            src: evilBoard,
+          ),
+        );
+        fake.flushMicrotasks();
+      }
+      fake.elapse(const Duration(seconds: 1));
+      expect(
+        h.store.conversation(ChatService.meshRoomId)!.messages.length,
+        greaterThan(400),
+      );
+      hear(fake, h, reframed(recorded));
+      hear(fake, h, reframed(old));
+      expect(
+        h.store.activeSos.where(
+          (p) => p.message.senderUserId == ada.id.userId,
+        ),
+        isEmpty,
+      );
+      final l = h.store.liveShare(crew, ada.id.userId, h.link.now())!;
+      expect(Geo.distanceM(here, l.point!), closeTo(500, 1));
     });
 
     attack('a signed "I\'m safe" without a time ends no dated SOS', (

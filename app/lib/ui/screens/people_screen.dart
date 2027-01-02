@@ -29,7 +29,7 @@ class PeopleScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
-    int rank(Peer p) => p.keyChangedFrom != null && !p.blocked
+    int rank(Peer p) => store.needsKeyCheck(p) && !p.blocked
         ? 0
         : store.isContact(p) && !p.blocked
         ? 1
@@ -123,7 +123,7 @@ class _PersonTile extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final now = context.watch<NodeLink>().now();
     final reduced = AppMotion.reduced(context);
-    final warn = peer.keyChangedFrom != null;
+    final warn = context.watch<ChatStore>().needsKeyCheck(peer);
     final heard = 'heard ${formatAgo(now.difference(peer.lastSeen))} ago';
     final subtitle = peer.blocked
         ? 'Blocked'

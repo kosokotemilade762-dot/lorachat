@@ -128,11 +128,23 @@ abstract class _ChatStoreCore extends ChangeNotifier {
   /// Signing keys from those codes, the same way.
   final Map<int, Uint8List> _preSignKeys = {};
 
+  /// A second signing key announced for somebody whose key we know: one of the
+  /// two is a stranger's, and we can't tell which (PROTOCOL.md §5.13).
+  final Map<int, Uint8List> _rivalKeys = {};
+
+  /// Contacts you should be warned about because of that, and the ones whose
+  /// warning you put away or settled (until the app closes).
+  final Set<int> _keyDoubts = {};
+  final Set<int> _doubtsSettled = {};
+
   /// The newest `sent_at` (unix seconds) of each person's live share and SOS
   /// per chat: an older one is late, or a recording (PROTOCOL.md §3.6.2).
   final Map<String, int> _sentMarks = {};
   static const _kSentMarks = 'sent_marks';
+
+  /// Per chat; confirmed ones need a signature, so they get more room.
   static const _maxSentMarks = 400;
+  static const _maxSureMarks = 2000;
 
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;
@@ -473,8 +485,67 @@ abstract class _ChatStoreCore extends ChangeNotifier {
     for (final p in strangers.take(strangers.length - maxStrangers + 1)) {
       _peers.remove(p.userId);
       _peerSavedAt.remove(p.userId);
+      _rivalKeys.remove(p.userId);
       _persist(() => repo.deletePeer(p.userId));
     }
+  }
+
+  Uint8List? rivalSignKey(int userId) => _rivalKeys[userId];
+
+  /// Two people claim to be this contact.
+  bool hasKeyDoubt(int userId) => _keyDoubts.contains(userId);
+
+  /// Whether [p] needs a warning in the list.
+  bool needsKeyCheck(Peer p) =>
+      p.keyChangedFrom != null || hasKeyDoubt(p.userId);
+
+  /// [key] signed an ANNOUNCE for someone whose key we know to be another one.
+  void addRivalKey(int userId, Uint8List key) {
+    final p = _peers[userId];
+    if (p == null) return;
+    _rivalKeys[userId] = key;
+    if (!isContact(p) ||
+        _doubtsSettled.contains(userId) ||
+        !_keyDoubts.add(userId)) {
+      return;
+    }
+    _events.add(ChatEvent(ChatEventKind.keyChanged, 'dm:$userId'));
+    notifyListeners();
+  }
+
+  void dismissKeyDoubt(int userId) {
+    _doubtsSettled.add(userId);
+    if (_keyDoubts.remove(userId)) notifyListeners();
+  }
+
+  /// [key] is really theirs: you scanned it. What another one signed no longer
+  /// counts as theirs.
+  void settleSignKey(Peer p, Uint8List key) {
+    _rivalKeys.remove(p.userId);
+    if (!listEquals(p.signKey, key)) {
+      for (final c in _conversations.values) {
+        for (final m in c.messages) {
+          final l = m.location;
+          if (m.outgoing || m.senderUserId != p.userId || l == null) continue;
+          if (l.kind != LocationKind.sos || l.ended) continue;
+          if (l.proof == SosProof.confirmed) {
+            l.proof = SosProof.none;
+          } else if (l.proof == SosProof.disputed &&
+              listEquals(l.signedBy, key)) {
+            l.proof = SosProof.confirmed;
+          } else {
+            continue;
+          }
+          _persist(() => repo.upsertMessage(c.id, m));
+        }
+      }
+      p
+        ..signKey = key
+        ..provenAt = 0;
+      _persist(() => repo.upsertPeer(p));
+    }
+    dismissKeyDoubt(p.userId);
+    notifyListeners();
   }
 
   /// The signing key from a QR code scanned before we heard them.

@@ -162,6 +162,11 @@ void main() {
     expect(find.text('Your SOS is on'), findsNothing);
 
     // Mia needs help again: message her from the alarm, and share a pin.
+    // Times are in whole seconds of the real clock, and one from the second she
+    // was safe is taken for a copy.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
     await link.simulateSos();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Message'));

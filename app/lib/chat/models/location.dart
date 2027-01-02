@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../geo/geo.dart';
@@ -45,6 +46,10 @@ enum SosProof {
   /// Signed, but we don't know their key yet.
   unknown,
   confirmed,
+
+  /// Signed, but with another key than the one we know for them. Either could
+  /// be the real one, so it is shown apart from a [confirmed] one.
+  disputed,
 }
 
 /// A position someone shared in a conversation (PROTOCOL.md §3.6.2).
@@ -65,6 +70,7 @@ class SharedLocation {
     this.safeOwed = false,
     this.proof = SosProof.none,
     this.safeClaimed = false,
+    this.signedBy,
     this.via,
     Set<int>? seenBy,
   }) : seenBy = seenBy ?? {};
@@ -74,6 +80,9 @@ class SharedLocation {
 
   /// Someone's SOS: is it really theirs?
   SosProof proof;
+
+  /// The key that signed a [SosProof.disputed] one.
+  List<int>? signedBy;
 
   /// An "I'm safe" arrived that we can't check, so the SOS stays on.
   bool safeClaimed;
@@ -88,6 +97,9 @@ class SharedLocation {
             'Not confirmed: anyone could have sent this as $name',
           SosProof.unknown => 'Not confirmed yet that this is $name',
           SosProof.confirmed => null,
+          SosProof.disputed =>
+            'Signed with another key than the one you know for $name. '
+                'It could still be them',
         };
 
   /// Whose list the latest position came from; null = from the person.
@@ -190,6 +202,7 @@ class SharedLocation {
     safeOwed: safeOwed,
     proof: proof,
     safeClaimed: safeClaimed,
+    signedBy: signedBy,
     via: via,
     seenBy: Set.of(seenBy),
   );
@@ -210,6 +223,7 @@ class SharedLocation {
     if (sosId != null) 'si': sosId,
     if (safeOwed) 'so': true,
     if (proof != SosProof.none) 'pf': proof.name,
+    if (signedBy != null) 'sk': base64Encode(signedBy!),
     if (safeClaimed) 'sc': true,
     if (via != null) 'v': via,
     if (seenBy.isNotEmpty) 'sb': seenBy.toList(),
@@ -239,6 +253,10 @@ class SharedLocation {
       safeOwed: j['so'] == true,
       proof: SosProof.values.asNameMap()[j['pf']] ?? SosProof.none,
       safeClaimed: j['sc'] == true,
+      signedBy: switch (j['sk']) {
+        final String key => base64Decode(key),
+        _ => null,
+      },
       via: j['v'] as String?,
       seenBy: (j['sb'] as List?)?.cast<int>().toSet(),
     );

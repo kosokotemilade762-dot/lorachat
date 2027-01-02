@@ -369,6 +369,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// Their key changed, or someone else announced a new key with their name.
   Widget? _keyBanner(BuildContext context, ChatStore store, Peer? peer) {
     if (peer == null) return null;
+    if (store.hasKeyDoubt(peer.userId)) return keyDoubtBanner(context, peer);
     if (peer.keyChangedFrom != null) {
       return KeyChangeBanner(
         title: 'New key for "${peer.nickname}"',

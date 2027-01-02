@@ -31,11 +31,27 @@ mixin _PollsAndPins on _ChatStoreCore {
   void notifyExpired(String conversationId) =>
       _events.add(ChatEvent(ChatEventKind.expired, conversationId));
 
+  /// How far ahead of ours another phone's clock may be, in seconds. "Newest
+  /// wins", so a change dated years ahead would win for years.
+  static const maxAheadS = 300;
+
+  /// When a change was made, or 0 if that was too far ahead of [now] to be
+  /// true: older versions of the app kept those.
+  static int _madeAt(int at, int now) => at > now + maxAheadS ? 0 : at;
+
   /// The chat's disappearing setting. False if a newer change is known.
-  bool setTimer(String conversationId, DisappearTimer t, int sentAt) {
+  /// All times here are unix seconds.
+  bool setTimer(
+    String conversationId,
+    DisappearTimer t,
+    int sentAt, {
+    required int now,
+  }) {
     final c = _conversations[conversationId];
-    if (c == null || sentAt < c.timerSetAt) return false;
-    if (sentAt == c.timerSetAt && t == c.timer) return false; // a repeat
+    if (c == null || sentAt > now + maxAheadS) return false;
+    final last = _madeAt(c.timerSetAt, now);
+    if (sentAt < last) return false;
+    if (sentAt == last && t == c.timer) return false; // a repeat
     final changed = t != c.timer;
     c
       ..timer = t
@@ -44,12 +60,13 @@ mixin _PollsAndPins on _ChatStoreCore {
     return changed;
   }
 
-  void setPin(String conversationId, MessagePin p) {
+  void setPin(String conversationId, MessagePin p, {required int now}) {
     final c = _conversations[conversationId];
-    if (c == null) return;
+    if (c == null || p.at > now + maxAheadS) return;
     final old = c.pins[p.msgId];
-    if (old != null && (p.at < old.at || (p.at == old.at && p.on == old.on))) {
-      return;
+    if (old != null) {
+      final last = _madeAt(old.at, now);
+      if (p.at < last || (p.at == last && p.on == old.on)) return;
     }
     c.pins[p.msgId] = p;
     // Unpinned ones are only kept to outvote late "pin" frames.
@@ -67,16 +84,18 @@ mixin _PollsAndPins on _ChatStoreCore {
     int pollId,
     int userId,
     int choice,
-    int sentAt,
-  ) {
+    int sentAt, {
+    required int now,
+  }) {
+    // Before looking for the poll, or it would be kept until it is true.
+    if (sentAt > now + maxAheadS) return true;
     final m = findMessage(conversationId, pollId);
     final p = m?.poll;
     if (m == null || p == null) return false;
     if (p.closed || choice >= p.choices.length) return true;
-    final old = p.votes[userId];
-    if (old != null &&
-        (sentAt < old.$2 || (sentAt == old.$2 && choice == old.$1))) {
-      return true;
+    if (p.votes[userId] case (final chosen, final at)) {
+      final last = _madeAt(at, now);
+      if (sentAt < last || (sentAt == last && choice == chosen)) return true;
     }
     p.votes[userId] = (choice, sentAt);
     _persist(() => repo.upsertMessage(conversationId, m));
