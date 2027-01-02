@@ -203,7 +203,7 @@ Future<AppServices> createServices({
     random: random,
   );
   bridge?.helped
-    ..restore(data.settings[Helped.settingKey])
+    ?..restore(data.settings[Helped.settingKey])
     ..onChanged = ((saved) => store.saveSetting(Helped.settingKey, saved));
   await service.ensureMeshRoom();
   if (nodeLink case SwitchableNodeLink(:final phones?)) {

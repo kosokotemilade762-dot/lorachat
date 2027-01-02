@@ -32,7 +32,7 @@ class HelpedLine extends StatelessWidget {
             style: text.bodyLarge,
           ),
           subtitle: Text(
-            "Counted by your phone, without names. What your board relays by "
+            'Counted by your phone, without names. What your board relays by '
             "itself isn't included.",
             style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
           ),
