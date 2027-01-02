@@ -280,6 +280,41 @@ void MeshNode::removeAt(size_t i) {
   queueLen_--;
 }
 
+// ------------------------------------------------------------------ relay cache
+
+// A DM whose board was just heard again goes out unchanged but for one hop only,
+// after a random wait, and not if another board sends it first.
+void MeshNode::sendCached(uint32_t nowMs) {
+  if (cache_.size() == 0 || queueLen_ == kQueueCap) return;
+  if (cacheSent_ && nowMs - cacheSentMs_ < cfg_.cacheIntervalMs) return;
+  if (channelBusyPermille(nowMs) > cfg_.cacheBusyPermille) return;
+  uint8_t n = 0;
+  const uint8_t* bytes = cache_.next(nowMs, n);
+  if (bytes == nullptr) return;
+  cacheSent_ = true;
+  cacheSentMs_ = nowMs;
+  Frame f;
+  if (decodeFrame(bytes, n, f) != FrameError::Ok) return;
+  if (!takeRelayToken(f.src, nowMs)) {
+    stats_.relayRateDrops++;
+    return;
+  }
+  f.ttl = 0;
+  TxItem item{};
+  item.n = static_cast<uint8_t>(encodeFrame(f, item.bytes, sizeof(item.bytes)));
+  if (item.n == 0) return;
+  item.type = f.type;
+  item.relay = true;
+  item.cached = true;
+  item.msgId = f.msgId;
+  item.src = f.src;
+  item.payloadCrc = payloadCrc(f);
+  item.notBeforeMs = nowMs + randomIn(0, cfg_.cacheIntervalMs);
+  // So that the same copy from another board counts as one.
+  remember(DedupeKey{f.src, f.msgId, item.payloadCrc}, nowMs);
+  if (enqueue(item)) stats_.relayQueued++;
+}
+
 // ------------------------------------------------------------------ channel busy
 
 void MeshNode::addAirtime(uint32_t nowMs, uint32_t ms) {
@@ -427,6 +462,7 @@ void MeshNode::tick(uint32_t nowMs) {
   refillTokens(nowMs);
   maybeSendStatus(nowMs);
   flushInbox(nowMs);
+  sendCached(nowMs);
   const int next = pickNext(nowMs);
   if (next < 0) {
     accessPending_ = false;
@@ -504,12 +540,14 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
     // Our own frame echoed back, or a copy we already handled. A copy of a frame
     // we're about to relay means a neighbour relayed it: maybe we needn't.
     stats_.rxDuplicate++;
+    if (cfg_.relayCache) cache_.onCopy(f, nowMs);
     for (size_t i = 0; i < queueLen_; i++) {
       TxItem& it = queue_[i];
       if (it.relay && it.src == key.src && it.msgId == key.msgId &&
           it.payloadCrc == key.payloadCrc) {
         const uint8_t limit =
-            isImageType(it.type) ? cfg_.imageSuppressAfter : textSuppressAfter(nowMs);
+            it.cached ? 1
+                      : (isImageType(it.type) ? cfg_.imageSuppressAfter : textSuppressAfter(nowMs));
         if (++it.heardCopies >= limit) {
           removeAt(i);
           stats_.suppressed++;
@@ -521,6 +559,13 @@ void MeshNode::onRadioPacket(const uint8_t* data, size_t n, int8_t rssi, uint32_
   }
   remember(key, nowMs);
   if (observer_ != nullptr) observer_->onHeard(f, rssi, nowMs);
+  if (cfg_.relayCache) {
+    // No relay spent a hop: apps send with at least the default TTL, and a
+    // ROOM_ACK never goes further than one hop.
+    const bool direct = f.ttl >= cfg_.defaultTtl ||
+                        f.type == static_cast<uint8_t>(FrameType::RoomAck);
+    cache_.onFrame(f, data, n, cfg_.nodeId, direct, nowMs);
+  }
 
   if (f.type == static_cast<uint8_t>(FrameType::Announce)) cachePeer(data, n, f.src, rssi, nowMs);
 

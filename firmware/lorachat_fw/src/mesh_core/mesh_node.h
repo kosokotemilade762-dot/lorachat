@@ -10,6 +10,7 @@
 #include "ble_msg.h"
 #include "frame.h"
 #include "phone_inbox.h"
+#include "relay_cache.h"
 #include "radio.h"
 
 namespace mesh {
@@ -102,6 +103,11 @@ struct MeshConfig {
   // Relays of IMG_* frames are cancelled after hearing this many copies
   // (text uses suppressAfter).
   uint8_t imageSuppressAfter = 1;
+  // Relay cache (PROTOCOL.md §6.5): DMs kept for boards that are away. At most
+  // one goes out per interval, and none while the channel is busier than this.
+  bool relayCache = true;
+  uint32_t cacheIntervalMs = 5000;
+  uint16_t cacheBusyPermille = 300;
   const char* fwVersion = "";
 };
 
@@ -188,6 +194,8 @@ class MeshNode {
   const MeshStats& stats() const { return stats_; }
   // Frames waiting for the phone (board inbox, PROTOCOL.md §4.2).
   const PhoneInbox& inbox() const { return inbox_; }
+  // DMs kept for boards that are away.
+  const RelayCache& cache() const { return cache_; }
   uint32_t randomMsgId();
   // Time a frame of n bytes holds the channel (from the radio's profile).
   uint32_t airtimeMs(size_t n) const { return radio_.airtimeMs(n); }
@@ -219,6 +227,7 @@ class MeshNode {
     uint16_t payloadCrc;
     uint32_t notBeforeMs;
     uint8_t heardCopies;  // duplicates heard while waiting (relays only)
+    bool cached;          // from the relay cache: one copy from elsewhere is enough
     uint32_t seq;         // insertion order
   };
   struct DedupeKey {
@@ -272,6 +281,7 @@ class MeshNode {
   bool othersAround(uint16_t exceptSrc, uint32_t nowMs) const;
   uint8_t textSuppressAfter(uint32_t nowMs) const;
   bool enqueue(const TxItem& item);
+  void sendCached(uint32_t nowMs);
   void removeAt(size_t i);
   int pickNext(uint32_t nowMs);
   void settleTx();
@@ -290,6 +300,9 @@ class MeshNode {
   void flushInbox(uint32_t nowMs);
   size_t handing_ = 0;  // oldest inbox frames on their way to the phone
   uint32_t handingSession_ = 0;
+  RelayCache cache_;
+  bool cacheSent_ = false;
+  uint32_t cacheSentMs_ = 0;
   bool txActive_ = false;  // the radio has a frame it may not have sent yet
   bool txFromPhone_ = false;
   uint32_t txMsgId_ = 0;

@@ -102,6 +102,12 @@ jobs:
                 exit !(room / runs >= 90 && ack / runs >= 95)
               }' /tmp/crowd.txt
           done
+          # Relay cache (DECISIONS #124): 20 people whose boards are each off for
+          # 10 of 60 minutes. Without it 84% of DMs arrive (8 layouts), with it 97%.
+          for seed in 1 2; do
+            ./build/sim/lorachat_sim --nodes 20 --area 1500 --range 600 --minutes 60 \
+              --room-every 300 --dm-every 600 --away 10 --seed $seed --min-dm 0.92
+          done
           # Thumbnails (DECISIONS #67): 20 nodes, one 900-byte thumbnail every
           # ~2 minutes across the mesh, plus the usual text. At 9.6 kbps text
           # delivery may drop at most 5 points and p95 latency rise at most one
