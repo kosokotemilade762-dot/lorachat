@@ -30,6 +30,8 @@ Future<AppServices> openMap(
   usePhone(tester);
   final repo = MemoryChatRepository();
   await repo.setSetting('nickname', 'Zoë');
+  // Answered, so the notice isn't in the way.
+  await repo.setSetting('internet', 'false');
   await repo.setSetting('map_radar', '$radar');
   final positions = FakePositions();
   late AppServices s;

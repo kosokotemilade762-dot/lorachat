@@ -12,6 +12,8 @@ import 'app_flow_test.dart' show settle;
 Future<AppServices> startApp(WidgetTester tester, {int extra = 0}) async {
   final repo = MemoryChatRepository();
   await repo.setSetting('nickname', 'Zoë');
+  // Answered, so the notice isn't in the way.
+  await repo.setSetting('internet', 'false');
   late AppServices s;
   await tester.runAsync(() async {
     s = await createServices(
