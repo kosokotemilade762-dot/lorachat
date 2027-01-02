@@ -51,5 +51,5 @@ async def main():
         for n,r in o.items(): print(u,n,json.dumps({k:v for k,v in r.items() if k!='id'})[:230])
     sys.stdout.flush()
     await asyncio.sleep(5); await check("after 5 s")
-    await asyncio.sleep(3600); await check("after 1 h")
+    await asyncio.sleep(1)
 asyncio.run(main())

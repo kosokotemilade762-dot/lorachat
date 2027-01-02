@@ -1,5 +1,5 @@
 name: Relay probe
-on: {push: {branches: [tmp-relay-probe]}}
+on: {push: {branches: [tmp-relay-quick]}}
 jobs:
   probe:
     runs-on: ubuntu-24.04
