@@ -44,6 +44,7 @@ Tabs, left to right: Chats, People, Map, Board, Settings (`lib/ui/screens/app_sh
 | Location and SOS to phones nearby | Map → SOS, or share live in a chat, with a phone near | `lib/location/location_service.dart` | `test/link/phone_sos_test.dart` |
 | Settings, my profile, blocked people | Settings | `lib/ui/screens/settings_screen.dart`, `demo_controls.dart`, `my_profile_screen.dart`, `blocked_screen.dart` | `test/ui/settings_flow_test.dart`, `sheets_test.dart` (blocked), `profile_flow_test.dart` |
 | Design gallery (not a photo gallery) | Settings, near the end | `lib/ui/screens/gallery_screen.dart` | |
+| Mood rings, preview only | Settings → Design gallery → "See the mood rings" | `lib/ui/screens/mood_preview_screen.dart`, `lib/ui/widgets/mood_ring.dart` | `test/ui/mood_ring_test.dart`, `mood_preview_test.dart` |
 | Android Home Screen widgets | Home Screen of the phone | `lib/home_widgets/`, `HomeWidgets.kt` | `test/ui/home_widgets_test.dart` |
 
 Not reachable from the screen: message formats (`lib/protocol/`, `firmware/lorachat_fw/src/mesh_core/`)
