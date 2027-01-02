@@ -81,6 +81,9 @@ Bars, menus and sheets use `GlassSurface` / `showGlassSheet`. Nothing else does:
 ### Pictures of people (DECISIONS #93)
 Always `PersonAvatar` (people) or `ConversationAvatar` (chats), never an icon. Avatars are drawn in `avatar_art.dart`: original shapes only.
 
+### Mood rings (DECISIONS #140)
+Always `MoodRing` around the picture. It is a painted glow, not glass. In lists `RingMotion.onChange`, in a chat header `once`; `always` only for one big picture on a screen. Color is never the only sign: the symbol is on the ring, and big views also say the mood in words.
+
 ### Accessibility
 If `AppMotion.reduced(context)` is true (Android "Remove animations" or the iPhone's "Reduce Motion"), replace springs, shakes, and ripples with simple short fades. State changes must still be clear without motion (color + icon change).
 
