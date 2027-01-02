@@ -9,6 +9,9 @@
 
 namespace mesh {
 
+// What a frame starts with, so no relay had it yet.
+constexpr uint8_t kSentTtl = 3;
+
 class RelayCache {
  public:
   static constexpr size_t kCap = 20;
@@ -30,8 +33,8 @@ class RelayCache {
   // kept: then we needn't.
   void onCopy(const Frame& f, uint32_t nowMs);
 
-  // The next frame to send, or nullptr. Counts as sent.
-  const uint8_t* next(uint32_t nowMs, uint8_t& n);
+  // The next frame to send, or nullptr. Counts as sent, unless you only `look`.
+  const uint8_t* next(uint32_t nowMs, uint8_t& n, bool look = false);
 
   size_t size() const { return len_; }
   uint32_t kept() const { return kept_; }

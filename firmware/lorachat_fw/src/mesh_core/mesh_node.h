@@ -282,6 +282,7 @@ class MeshNode {
   uint8_t textSuppressAfter(uint32_t nowMs) const;
   bool enqueue(const TxItem& item);
   void sendCached(uint32_t nowMs);
+  void dropConfirmed(const Frame& ack);
   void removeAt(size_t i);
   int pickNext(uint32_t nowMs);
   void settleTx();
@@ -301,8 +302,10 @@ class MeshNode {
   size_t handing_ = 0;  // oldest inbox frames on their way to the phone
   uint32_t handingSession_ = 0;
   RelayCache cache_;
-  bool cacheSent_ = false;
+  bool cacheSent_ = false;  // queued, or tried to
   uint32_t cacheSentMs_ = 0;
+  bool cacheTx_ = false;  // on the air
+  uint32_t cacheTxMs_ = 0;
   bool txActive_ = false;  // the radio has a frame it may not have sent yet
   bool txFromPhone_ = false;
   uint32_t txMsgId_ = 0;

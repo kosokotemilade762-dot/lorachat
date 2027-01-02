@@ -121,7 +121,7 @@ void RelayCache::onAck(const Frame& f, const uint8_t* data, size_t n, uint32_t n
   }
 }
 
-const uint8_t* RelayCache::next(uint32_t nowMs, uint8_t& n) {
+const uint8_t* RelayCache::next(uint32_t nowMs, uint8_t& n, bool look) {
   expire(nowMs);
   for (size_t i = 0; i < len_; i++) {
     Entry& e = slots_[i];
@@ -132,11 +132,12 @@ const uint8_t* RelayCache::next(uint32_t nowMs, uint8_t& n) {
     }
     const uint8_t most = e.ack ? 1 : kMaxSends;
     if (e.sends >= most) continue;
+    n = e.n;
+    if (look) return e.bytes;
     e.sends++;
     e.heard = false;
     e.quietMs = nowMs + kQuietMs;  // the second try, if it is heard again
     sent_++;
-    n = e.n;
     return e.bytes;
   }
   return nullptr;

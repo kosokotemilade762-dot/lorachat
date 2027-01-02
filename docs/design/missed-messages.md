@@ -68,8 +68,8 @@ format doesn't change, and phones with an older app still get the alarm.
 
 - **Problem:** you DM Sam while he is out of range. Your phone tries 4 times in about 75 s. If you then walk away too, nobody is left to deliver it.
 - **What it does:** boards in between keep a sealed copy of a DM nobody confirmed. When they hear Sam's board again, they send it.
-- **Success, one number:** 20 DMs, five at a time, sent while Sam's board is off, then the sender's board goes off too, and Sam's comes on within
-  30 min next to a third board: at least 19 arrive, none shows twice.
+- **Success, one number:** 5 DMs (what a board keeps per sender) sent while Sam's board is off, then the sender's board goes off too, and Sam's
+  comes on within 30 min next to a third board: all 5 arrive, none shows twice. In the simulator, with 20 people: at least 92% of all DMs.
 
 **Rules**
 
@@ -225,7 +225,7 @@ For when no member is in Bluetooth range. It follows the Places catch-up, but is
 - D2: Three members can answer: each message goes out once, in the normal case.
 - D3: Nothing is asked or sent without a tap.
 - D4: The same message over LoRa and then Bluetooth shows once, as the original.
-- D5: In the simulator with 30 people and 9 boards, 3 people asking in the same minute lower live text delivery by at most 1 point.
+- D5: In the simulator with 9 boards, one person each, 3 people asking in the same minute lower live text delivery by at most 1 point.
 - D6: Works for a phone with no board, through somebody's bridge.
 
 **Measured in the simulator** (every 10 min 3 people ask within the same minute, average over 6 to 8 layouts):

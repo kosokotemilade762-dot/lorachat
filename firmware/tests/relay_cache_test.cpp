@@ -213,7 +213,8 @@ struct Net;
 struct AirRadio : Radio {
   Net* net = nullptr;
   int at = 0;
-  bool ready() override { return true; }
+  bool isReady = true;
+  bool ready() override { return isReady; }
   bool transmit(const uint8_t* d, size_t n) override;
 };
 struct StepRng : Rng {
@@ -366,4 +367,105 @@ TEST_CASE("B2: a DM that arrived is never sent again; two holders send it once")
   net.run(kMin);
   CHECK(net.sentBy(1, kDm, 2) + net.sentBy(3, kDm, 2) == first + 1);
   CHECK(net.node[2]->inbox().size() == 2);  // each DM once
+}
+
+namespace {
+
+// Ada's DMs 1 to n wait at the board in the middle (radio 1); then Ada is off
+// and Sam's board has just said hello.
+void waiting(Net& net, uint32_t n) {
+  net.on[2] = false;
+  for (uint32_t id = 1; id <= n; id++) {
+    net.from(0, kDm, kSam, id, Bytes(40, static_cast<uint8_t>(id)));
+    net.run(3000);
+  }
+  net.run(4 * kMin);
+  net.on[0] = false;
+  net.on[2] = true;
+  net.log.clear();
+}
+Bytes raw(const Frame& f) {
+  Bytes b(kMaxFrame);
+  b.resize(encodeFrame(f, b.data(), b.size()));
+  return b;
+}
+void hears(Net& net, int i, const Frame& f) {
+  const Bytes b = raw(f);
+  net.node[i]->onRadioPacket(b.data(), b.size(), -90, net.now);
+}
+
+}  // namespace
+
+TEST_CASE("B2: a receipt also stops the copy that was about to go") {
+  Net net({kAda, kMid, kSam});
+  waiting(net, 1);
+  net.radio[1].isReady = false;
+  hears(net, 1, hello(kSam, 50));
+  net.run(6000);  // queued by now
+  hears(net, 1, ackOf(dm(1)));
+  net.radio[1].isReady = true;
+  net.run(kMin);
+  CHECK(net.sentBy(1, kDm, 1) == 0);
+}
+
+TEST_CASE("relay cache: 5 s between two, also after the radio was busy") {
+  Net net({kAda, kMid, kSam});
+  waiting(net, 3);
+  net.radio[1].isReady = false;
+  hears(net, 1, hello(kSam, 50));
+  net.run(25000);
+  net.radio[1].isReady = true;
+  net.run(4000);
+  int sent = 0;
+  for (uint32_t id = 1; id <= 3; id++) sent += net.sentBy(1, kDm, id);
+  CHECK(sent == 1);
+  net.run(kMin);
+  for (uint32_t id = 1; id <= 3; id++) CHECK(net.sentBy(1, kDm, id) == 1);
+}
+
+TEST_CASE("relay cache: waits when the channel got busy meanwhile") {
+  Net net({kAda, kMid, kSam});
+  waiting(net, 1);
+  net.radio[1].isReady = false;
+  hears(net, 1, hello(kSam, 50));
+  net.run(6000);
+  for (uint32_t i = 0; i < 80; i++) {
+    hears(net, 1, make(static_cast<uint8_t>(FrameType::RoomMsg), kEve, 0xFFFF, 900 + i, Bytes(180, 1)));
+  }
+  net.radio[1].isReady = true;
+  net.run(5000);
+  CHECK(net.sentBy(1, kDm, 1) == 0);
+  net.run(kMin);
+  CHECK(net.sentBy(1, kDm, 1) == 1);
+}
+
+TEST_CASE("relay cache: held back by the relay limits isn't sent, so it stays") {
+  MeshConfig c;
+  c.relayTotalBurst = 1;
+  c.relayTotalIntervalMs = 30000;
+  Net net({kAda, kMid, kSam}, true, c);
+  waiting(net, 1);
+  Frame other = make(static_cast<uint8_t>(FrameType::RoomMsg), kAda, 0xFFFF, 900, Bytes(40, 1));
+  hears(net, 1, other);  // takes the only place
+  hears(net, 1, hello(kSam, 50));
+  net.run(5000);
+  CHECK(net.node[1]->cache().sent() == 0);
+  net.run(kMin);
+  CHECK(net.sentBy(1, kDm, 1) == 1);
+}
+
+TEST_CASE("relay cache: straight from Sam doesn't depend on our own hop setting") {
+  for (const uint8_t ttl : {uint8_t{1}, uint8_t{4}}) {
+    Net net({kAda, kMid, kSam});
+    waiting(net, 1);
+    net.node[1]->setDefaultTtl(ttl);
+    Frame relayed = hello(kSam, 50);
+    relayed.ttl = 2;
+    hears(net, 1, relayed);
+    net.run(20000);
+    CHECK(net.sentBy(1, kDm, 1) == 0);
+    hears(net, 1, hello(kSam, 51));
+    net.run(20000);
+    CHECK(net.sentBy(1, kDm, 1) == 1);
+  }
 }
