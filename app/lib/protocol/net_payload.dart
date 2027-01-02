@@ -65,7 +65,7 @@ class NetPayload {
       throw PayloadFormatException('type ${frame.type} on the internet');
     }
     return NetPayload(
-      at: readU32(b, 1),
+      at: ByteData.sublistView(b).getUint32(1),
       frame: frame,
       fromBoard: b[0] == 1,
     );
