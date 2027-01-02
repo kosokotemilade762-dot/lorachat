@@ -373,7 +373,7 @@ class HistoryExchange {
 - [x] **S1c: what is left of it on the screens.** The "Public SOS" label, settings, passwords for new groups; then, in its own pull request, the public variants of the share and send sheets.
 - [x] **S2: relay cache.** Firmware 0.8.0 and simulator. B1 to B4 in tests and simulator; three real boards still to do. B5 follows from no wire change, to be checked on boards.
 - [x] **S3a: formats for C and D.** Protocol text, vectors and codecs.
-- [ ] **S3b: formats for E (photos).** The same.
+- [x] **S3b: formats for E (photos).** The same.
 - [ ] **S4: keep.** Table `recent`, what goes in and out. C7, C10.
 - [ ] **S5: two phones.** The exchange, opening, no copies. C1, C2, C3, C5, C6, C11.
 - [ ] **S6: what you see.** Order, label, one notification, urgent. C8.

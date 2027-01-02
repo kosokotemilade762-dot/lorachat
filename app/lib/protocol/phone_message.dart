@@ -31,6 +31,21 @@ sealed class PhoneMessage {
         return HistHave._decode(b);
       case HistItem.kind:
         return HistItem._decode(b);
+      case PhotoGet.kind when b.length == 19:
+        return PhotoGet(
+          offerMsgId: readU32(b, 1),
+          first: readU16(b, 5),
+          bits: readU32(b, 7),
+          mac: Uint8List.fromList(b.sublist(11)),
+        );
+      case PhotoPiece.kind
+          when b.length > 7 + macTagLength &&
+              b.length <= 7 + macTagLength + photoPieceBytes:
+        return PhotoPiece(
+          offerMsgId: readU32(b, 1),
+          index: readU16(b, 5),
+          sealed: Uint8List.fromList(b.sublist(7)),
+        );
       default:
         return null;
     }
@@ -175,6 +190,69 @@ class HistItem extends PhoneMessage {
     final out = BytesBuilder()..add([kind, if (fromBoard) 1 else 0]);
     writeU16(out, ageS);
     out.add(frame);
+    return out.toBytes();
+  }
+}
+
+// ----------------------------------------- full photos (§7.9, DECISIONS #128)
+
+/// "Send me these pieces." No [bits]: "I have it all, or don't want it."
+class PhotoGet extends PhoneMessage {
+  const PhotoGet({
+    required this.offerMsgId,
+    required this.first,
+    required this.bits,
+    required this.mac,
+  });
+  static const kind = 0x07;
+  static const maxPieces = 32;
+  final int offerMsgId;
+  final int first;
+
+  /// The highest bit is piece [first].
+  final int bits;
+  final Uint8List mac;
+
+  /// The pieces asked for.
+  List<int> get wanted => [
+    for (var i = 0; i < maxPieces; i++)
+      if (bits & (0x80000000 >> i) != 0) first + i,
+  ];
+
+  /// What the MAC covers.
+  static Uint8List signedPart(int offerMsgId, int first, int bits) {
+    final out = BytesBuilder();
+    writeU32(out, offerMsgId);
+    writeU16(out, first);
+    writeU32(out, bits);
+    return out.toBytes();
+  }
+
+  @override
+  Uint8List encode() => Uint8List.fromList([
+    kind,
+    ...signedPart(offerMsgId, first, bits),
+    ...mac,
+  ]);
+}
+
+class PhotoPiece extends PhoneMessage {
+  const PhotoPiece({
+    required this.offerMsgId,
+    required this.index,
+    required this.sealed,
+  });
+  static const kind = 0x08;
+  final int offerMsgId;
+  final int index;
+  final Uint8List sealed;
+
+  @override
+  Uint8List encode() {
+    final out = BytesBuilder()..addByte(kind);
+    writeU32(out, offerMsgId);
+    writeU16(out, index);
+    out.add(sealed);
     return out.toBytes();
   }
 }

@@ -387,7 +387,8 @@ class PhoneMeshLink extends NodeLink {
       case final PhoneFrame f:
         if (p.userId != null) _onFrame(p, f.raw);
       case HistRooms() || HistHave() || HistItem():
-        break; // read, but not used yet (missed-messages.md S5)
+      case PhotoGet() || PhotoPiece():
+        break; // read, but not used yet (missed-messages.md S5, S10)
     }
   }
 

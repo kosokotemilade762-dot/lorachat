@@ -73,6 +73,7 @@ sealed class ExtBody {
     14 => PlacesReqBody._decode(b),
     15 => HistReqBody._decode(b),
     16 => HistMsgBody._decode(b),
+    17 => PhotoInfoBody._decode(b),
     _ => _bad('unknown extended sub-type $sub'),
   };
 
