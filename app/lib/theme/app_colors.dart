@@ -44,6 +44,7 @@ class AppPalette {
     required this.radarBackground,
     required this.compassDial,
     required this.warningSurface,
+    required this.moods,
   });
   final bool isDark;
   final Color background;
@@ -84,6 +85,10 @@ class AppPalette {
   final Color radarBackground;
   final Color compassDial;
   final Color warningSurface;
+
+  /// One per MoodKind, in its order. At least 3:1 on the background, and never
+  /// near the red of an SOS (test/ui/mood_ring_test.dart).
+  final List<Color> moods;
 
   /// High contrast for dark, crowded venues. New installs start here.
   static const dark = AppPalette(
@@ -126,6 +131,22 @@ class AppPalette {
     radarBackground: Color(0xFF0D1116),
     compassDial: Color(0xFF1A2027),
     warningSurface: Color(0xFF3A2E0B),
+    moods: [
+      Color(0xFFFB923C),
+      Color(0xFF38BDF8),
+      Color(0xFFFACC15),
+      Color(0xFFA5B4FC),
+      Color(0xFFC084FC),
+      Color(0xFFE879F9),
+      Color(0xFFA3E635),
+      Color(0xFFD9A066),
+      Color(0xFF67E8F9),
+      Color(0xFF60A5FA),
+      Color(0xFF4ADE80),
+      Color(0xFFF9A8D4),
+      Color(0xFF94A3B8),
+      Color(0xFFC9C27A),
+    ],
   );
 
   static const light = AppPalette(
@@ -168,6 +189,22 @@ class AppPalette {
     radarBackground: Color(0xFFE9F1EF),
     compassDial: Color(0xFFDDE8E5),
     warningSurface: Color(0xFFFDF0D0),
+    moods: [
+      Color(0xFFA65208),
+      Color(0xFF0369A1),
+      Color(0xFF856404),
+      Color(0xFF4F46E5),
+      Color(0xFF7E22CE),
+      Color(0xFFA21CAF),
+      Color(0xFF4D7C0F),
+      Color(0xFF7C4A1E),
+      Color(0xFF0E7490),
+      Color(0xFF1D4ED8),
+      Color(0xFF15803D),
+      Color(0xFFB03A7A),
+      Color(0xFF475569),
+      Color(0xFF6B6420),
+    ],
   );
 }
 

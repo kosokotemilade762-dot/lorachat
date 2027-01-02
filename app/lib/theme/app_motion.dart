@@ -1,5 +1,17 @@
 import 'package:flutter/widgets.dart';
 
+import '../mood/mood.dart' show MoodKind;
+
+/// How a ring moves: which way and how long a turn takes, how many waves run
+/// around it, how high they are, and how often it swells in one turn.
+typedef RingStyle = ({
+  Duration turn,
+  bool backwards,
+  int waves,
+  double height,
+  int swells,
+});
+
 /// The only place durations, curves and springs are defined.
 abstract final class AppMotion {
   static const fast = Duration(milliseconds: 150);
@@ -61,6 +73,42 @@ abstract final class AppMotion {
   static const effectGentle = Duration(milliseconds: 1600);
   static const effectScreen = Duration(milliseconds: 3200);
   static const effectReduced = Duration(milliseconds: 900);
+
+  // Mood rings (DECISIONS #140)
+  /// The single turn of a ring that then rests.
+  static const ringOnce = Duration(milliseconds: 2400);
+
+  /// How the ring of each mood moves.
+  static RingStyle ring(MoodKind k) => switch (k) {
+    MoodKind.hyped => _ring(3, 7, 0.9, swells: 3),
+    MoodKind.chill => _ring(9, 2, 0.5),
+    MoodKind.happy => _ring(5, 5, 0.6, swells: 2),
+    MoodKind.tired => _ring(12, 2, 0.35),
+    MoodKind.overwhelmed => _ring(4, 9, 0.7, backwards: true),
+    MoodKind.inThePit => _ring(3, 4, 1, swells: 2),
+    MoodKind.gettingFood => _ring(6, 3, 0.6),
+    MoodKind.atTheBar => _ring(7, 4, 0.5, backwards: true),
+    MoodKind.bathroom => _ring(5, 6, 0.4),
+    MoodKind.headingOut => _ring(4, 3, 0.8),
+    MoodKind.comeFindMe => _ring(4, 5, 0.8, swells: 4),
+    MoodKind.needABreak => _ring(10, 3, 0.3, backwards: true),
+    MoodKind.dontDisturb => _ring(14, 1, 0.2),
+    MoodKind.lowBattery => _ring(8, 1, 0.5, swells: 2),
+  };
+
+  static RingStyle _ring(
+    int seconds,
+    int waves,
+    double height, {
+    int swells = 1,
+    bool backwards = false,
+  }) => (
+    turn: Duration(seconds: seconds),
+    backwards: backwards,
+    waves: waves,
+    height: height,
+    swells: swells,
+  );
 
   static const standard = Curves.easeOutCubic;
   static const emphasized = Curves.easeOutBack;
