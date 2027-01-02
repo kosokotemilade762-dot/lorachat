@@ -171,6 +171,13 @@ class HowItWorksScreen extends StatelessWidget {
             'or live until you stop it. A live-location icon in the top bar shows while '
             'you are sharing live. See friends on the map and use Find for a '
             'compass arrow and distance to them.',
+        'Mark places for a group, like the bathrooms or where you parked: '
+            'hold a spot on the street map, or tap Places. Everyone in the '
+            'group sees them until somebody removes them, and anyone can.',
+        'A meet-up is a place with a time: the group gets a notification, and '
+            'a reminder 10 minutes before, unless it is sooner than that. '
+            'Muted chats get neither. On Android the reminder can be some '
+            'minutes late while LoRaChat is closed.',
         'Hold SOS on the map for 3 seconds to alert everyone nearby. It goes '
             'out at once; then you can say what kind of help you need.',
         'For help from your friends only: open the group chat, Chat options, '

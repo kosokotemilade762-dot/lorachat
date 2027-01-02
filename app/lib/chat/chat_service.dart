@@ -29,6 +29,8 @@ part 'service/announcing.dart';
 part 'service/images.dart';
 part 'service/location_lists.dart';
 part 'service/locations.dart';
+part 'service/place_sync.dart';
+part 'service/places.dart';
 part 'service/polls_and_pins.dart';
 part 'service/receiving.dart';
 part 'service/room_confirmations.dart';
@@ -174,6 +176,8 @@ class ChatService extends _ChatServiceCore
         _Images,
         _LocationLists,
         _Locations,
+        _PlaceSync,
+        _Places,
         _PollsAndPins,
         _RoomConfirmations,
         _Receiving {
@@ -1071,12 +1075,14 @@ abstract class _ChatServiceCore {
     if (_route(phones: false) != null || _route(phones: true) != null) {
       if (_seenLater.isNotEmpty) _sendSeenLater();
       if (_held.isNotEmpty) _sendHeld();
+      _sendUnsentPlaces();
     }
     final near = link.on(phones: true);
     final up = near?.state == LinkState.connected;
     if (up != _phonesUp) {
       _phonesUp = up;
       if (up && !link.isPhones) _announceOn(near!);
+      if (up) catchUpOnPlaces();
     }
     if (s == _lastState) return;
     final wasConnected = _lastState == LinkState.connected;
@@ -1088,6 +1094,7 @@ abstract class _ChatServiceCore {
       _scheduleAnnounce();
       _repeatTimer?.cancel();
       _repeatTimer = Timer(announceRepeat, announceNow);
+      catchUpOnPlaces();
     } else if (wasConnected) {
       _announceTimer?.cancel();
       _repeatTimer?.cancel();
@@ -1324,6 +1331,7 @@ abstract class _ChatServiceCore {
       t.cancel();
     }
     _disposeLists();
+    _disposePlaces();
   }
 
   // ------------------------------------------- what the core uses of its parts
@@ -1338,7 +1346,32 @@ abstract class _ChatServiceCore {
     GeoFix fix, {
     bool approximate = false,
   });
-  Future<String?> _sendExt(String conversationId, ExtBody ext, {bool sos});
+  Future<String?> _sendExt(
+    String conversationId,
+    ExtBody ext, {
+    int? sentAt,
+    bool sos,
+    bool repeat,
+    bool sayIfRefused,
+    void Function()? onLost,
+  });
+  List<Conversation> get placeGroups;
+  void catchUpOnPlaces();
+  Future<bool> _sendPlace(String conversationId, PlaceBody p);
+  void _askLater(String room);
+  void _onPlacesReq(Conversation conv, PlacesReqBody req, int sentAt);
+  void _placeHeard(Conversation conv, PlaceBody p, int sender);
+  void _placeUnsent(String room, int id);
+  void _sendUnsentPlaces();
+  void _placesJoined(String room);
+  void _disposePlaces();
+  void _onPlace(
+    Conversation conv,
+    Frame f,
+    InnerPlaintext inner,
+    PlaceBody p,
+    DateTime at,
+  );
   Future<String?> sendPoll(
     String conversationId,
     String question,

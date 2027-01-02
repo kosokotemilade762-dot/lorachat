@@ -6,6 +6,7 @@ import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../geo/geo.dart';
@@ -29,7 +30,9 @@ import '../widgets/location_marks.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/radar_view.dart';
 import '../widgets/sos_button.dart';
+import 'add_place_sheet.dart';
 import 'person_location_sheet.dart';
+import 'places_sheet.dart';
 import 'sos_screen.dart';
 
 LatLng _ll(GeoPoint p) => LatLng(p.lat, p.lon);
@@ -55,6 +58,7 @@ class _MapScreenState extends State<MapScreen> {
     super.initState();
     // Opening the map is the moment to ask for location (clear context).
     context.read<LocationService>().start();
+    context.read<ChatService>().catchUpOnPlaces();
     _tick = Timer.periodic(AppMotion.locationTick, (_) {
       if (mounted) setState(() {});
     });
@@ -82,6 +86,7 @@ class _MapScreenState extends State<MapScreen> {
     final now = context.read<NodeLink>().now();
     final me = loc.fix?.point;
     final people = store.peopleLocations;
+    final places = store.places;
     final radar = settings.mapRadar;
     // Behind the floating tab bar.
     final under = MediaQuery.paddingOf(context).bottom;
@@ -92,7 +97,10 @@ class _MapScreenState extends State<MapScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _recenter(me));
     }
 
-    final center = me ?? people.firstOrNull?.location.point;
+    final center =
+        me ??
+        people.firstOrNull?.location.point ??
+        places.firstOrNull?.place.point;
     Widget body;
     if (center == null) {
       final denied = loc.access != null && loc.access != LocationAccess.granted;
@@ -124,9 +132,11 @@ class _MapScreenState extends State<MapScreen> {
               people: people,
               now: now,
               onTapPerson: (p) => showPersonLocationSheet(context, p),
+              places: places,
+              onTapPlace: (p) => showPlaceSheet(context, p),
             );
     } else {
-      body = _streetMap(context, tiles, center, me, people, now);
+      body = _streetMap(context, tiles, center, me, people, places, now);
     }
 
     return Column(
@@ -140,7 +150,7 @@ class _MapScreenState extends State<MapScreen> {
                 bottom: radar || center == null ? under : 0,
                 child: body,
               ),
-              if (center != null && people.isEmpty)
+              if (center != null && people.isEmpty && places.isEmpty)
                 Positioned(
                   top: AppSizes.gap,
                   left: AppSizes.pagePadding,
@@ -149,12 +159,13 @@ class _MapScreenState extends State<MapScreen> {
                     icon: AppIcons.location,
                     text:
                         "Nobody's sharing a location yet. Share yours from any "
-                        'chat with the pin button.',
+                        'chat with the pin button, or mark a place for your '
+                        'group with the Places button.',
                   ),
                 ),
               if (!radar &&
                   center != null &&
-                  people.isNotEmpty &&
+                  (people.isNotEmpty || places.isNotEmpty) &&
                   tiles.canDownload &&
                   !tiles.hasArea(center))
                 Positioned(
@@ -168,16 +179,27 @@ class _MapScreenState extends State<MapScreen> {
                         'have internet, or switch to Radar.',
                   ),
                 ),
-              if (!radar && me != null)
-                Positioned(
-                  left: AppSizes.pagePadding,
-                  bottom: AppSizes.pagePadding + 24 + under,
-                  child: _RoundButton(
-                    icon: AppIcons.recenter,
-                    label: 'Center on me',
-                    onTap: () => _recenter(me),
-                  ),
+              Positioned(
+                left: AppSizes.pagePadding,
+                bottom: AppSizes.pagePadding + 24 + under,
+                child: Column(
+                  children: [
+                    _RoundButton(
+                      icon: AppIcons.places,
+                      label: 'Places',
+                      onTap: () => showPlacesSheet(context),
+                    ),
+                    if (!radar && me != null) ...[
+                      const SizedBox(height: AppSizes.gap),
+                      _RoundButton(
+                        icon: AppIcons.recenter,
+                        label: 'Center on me',
+                        onTap: () => _recenter(me),
+                      ),
+                    ],
+                  ],
                 ),
+              ),
               Positioned(
                 right: AppSizes.pagePadding,
                 bottom: AppSizes.pagePadding + 24 + under,
@@ -261,6 +283,7 @@ class _MapScreenState extends State<MapScreen> {
     GeoPoint center,
     GeoPoint? me,
     List<PersonLocation> people,
+    List<GroupPlace> places,
     DateTime now,
   ) {
     final reduced = AppMotion.reduced(context);
@@ -273,6 +296,8 @@ class _MapScreenState extends State<MapScreen> {
         maxZoom: 19,
         backgroundColor: AppColors.radarBackground,
         onMapReady: () => setState(() => _mapReady = true),
+        onLongPress: (_, p) =>
+            showAddPlaceSheet(context, GeoPoint(p.latitude, p.longitude)),
         interactionOptions: const InteractionOptions(
           // North stays up, like the radar and the Find arrow's dial.
           flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
@@ -312,6 +337,16 @@ class _MapScreenState extends State<MapScreen> {
         ),
         MarkerLayer(
           markers: [
+            for (final p in places.reversed)
+              Marker(
+                point: _ll(p.place.point),
+                width: AppSizes.minTapTarget,
+                height: AppSizes.minTapTarget,
+                child: PlaceMarker(
+                  place: p.place,
+                  onTap: () => showPlaceSheet(context, p),
+                ),
+              ),
             if (me != null)
               Marker(
                 point: _ll(me),

@@ -6,11 +6,13 @@ import 'package:flutter/foundation.dart';
 import '../storage/chat_repository.dart';
 import '../crypto/user_id.dart';
 import '../geo/geo.dart';
-import '../protocol/payloads.dart' show DisappearTimer;
+import '../protocol/payloads.dart'
+    show DisappearTimer, maxPlaces, maxRemovedPlaces;
 import 'models.dart';
 
 part 'store/inbox.dart';
 part 'store/locations.dart';
+part 'store/places.dart';
 part 'store/polls_and_pins.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
@@ -32,6 +34,9 @@ enum ChatEventKind {
 
   /// Disappearing messages went away: their notification goes too.
   expired,
+
+  /// Someone set a meet-up on the map; [ChatEvent.message] says so.
+  meetUp,
 }
 
 class ChatEvent {
@@ -56,7 +61,7 @@ class ChatEvent {
 /// Chat state for the UI. Every change is written through to [repo]
 /// (SQLite on the phone, in-memory in the web preview and tests).
 class ChatStore extends _ChatStoreCore
-    with _InboxTools, _StoredLocations, _PollsAndPins {
+    with _InboxTools, _StoredLocations, _StoredPlaces, _PollsAndPins {
   ChatStore({required super.me, super.repo});
 
   static const maxPinnedChats = 9;

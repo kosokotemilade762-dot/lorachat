@@ -74,6 +74,7 @@ Future<InnerPlaintext> openLastSend(Harness h, int type, Uint8List key) async {
 class FakeSink implements NotificationSink {
   final shown = <MessageAlert>[];
   final cancelled = <int>[];
+  final planned = <(MessageAlert, DateTime)>[];
   @override
   Future<NotificationTap?> init({
     required void Function(NotificationTap) onResponse,
@@ -82,6 +83,9 @@ class FakeSink implements NotificationSink {
   Future<void> requestPermission() async {}
   @override
   Future<void> show(MessageAlert alert) async => shown.add(alert);
+  @override
+  Future<void> showAt(MessageAlert alert, DateTime at) async =>
+      planned.add((alert, at));
   @override
   Future<void> cancel(int id) async => cancelled.add(id);
 }

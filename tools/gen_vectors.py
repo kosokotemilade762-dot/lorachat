@@ -343,6 +343,21 @@ def group_sos_body(sos_id, lat, lon, acc, state, type_, note: str) -> bytes:
     return sos_id.to_bytes(4, "big") + i32(lat) + i32(lon) + bytes([acc, state, type_]) + n
 
 
+def place_body(pid, by, at, lat, lon, type_, state, meet_at, name: str) -> bytes:
+    """PROTOCOL.md §3.6.5."""
+    n = name.encode("utf-8")
+    assert len(n) <= 24
+    u32 = lambda v: v.to_bytes(4, "big")
+    return u32(pid) + u32(by) + u32(at) + i32(lat) + i32(lon) + bytes([type_, state]) + u32(meet_at) + n
+
+
+def version_hash(pid, at, by) -> int:
+    h = 0x811C9DC5
+    for b in pid.to_bytes(4, "big") + at.to_bytes(4, "big") + by.to_bytes(4, "big"):
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return (h & 0xFFFFFF) ^ (h >> 24)
+
+
 def ext_vectors(a: int, b: int):
     """Valid EXTENDED bodies (PROTOCOL.md §3.6.3)."""
     def v(name, sender, sent_at, raw, **fields):
@@ -392,6 +407,26 @@ def ext_vectors(a: int, b: int):
         v("profile empty bio, no picture", b, 18, inner_ext(b, 18, 11, bytes([255, 255, 0, 0, 0, 0, 0])),
           ext="profile", version=65535, avatar=0, pic=0, bio=""),
         v("find request", b, 19, inner_ext(b, 19, 12, a.to_bytes(4, "big")), ext="find", to_user=a),
+        v("place bathroom", a, 1767000000,
+          inner_ext(a, 1767000000, 13, place_body(0xCAFEF00D, a, 1767000000, lat, lon, 1, 1, 0, "")),
+          ext="place", id=0xCAFEF00D, by=a, at=1767000000, lat_e7=lat, lon_e7=lon, type=1, here=True,
+          meet_at=0, label=""),
+        v("place meet-up, a copy from somebody else", b, 1767000900,
+          inner_ext(b, 1767000900, 13, place_body(1, a, 1767000000, -lat, -lon, 5, 1, 1767003600, "By the big tree 🌳")),
+          ext="place", id=1, by=a, at=1767000000, lat_e7=-lat, lon_e7=-lon, type=5, here=True,
+          meet_at=1767003600, label="By the big tree 🌳"),
+        v("place removed, longest name, unknown type", b, 1767000901,
+          inner_ext(b, 1767000901, 13, place_body(0xFFFFFFFF, b, 1767000901, 0, 0, 255, 0, 0, "n" * 24)),
+          ext="place", id=0xFFFFFFFF, by=b, at=1767000901, lat_e7=0, lon_e7=0, type=255, here=False,
+          meet_at=0, label="n" * 24),
+        v("places request, nothing yet", a, 20, inner_ext(a, 20, 14, b""), ext="places_req", versions=[]),
+        v("places request", a, 21,
+          inner_ext(a, 21, 14, b"".join(version_hash(*x).to_bytes(3, "big") for x in
+                                        [(0xCAFEF00D, 1767000000, a), (0xFFFFFFFF, 1767000901, b)])),
+          ext="places_req", versions=[[0xCAFEF00D, 1767000000, a], [0xFFFFFFFF, 1767000901, b]]),
+        v("places request, longest", b, 22,
+          inner_ext(b, 22, 14, b"".join(version_hash(i, 1767000000 + i, a).to_bytes(3, "big") for i in range(1, 46))),
+          ext="places_req", versions=[[i, 1767000000 + i, a] for i in range(1, 46)]),
     ]
 
 
@@ -399,9 +434,10 @@ def ext_invalid():
     def v(name, sub, body: bytes):
         return {"name": "ext " + name, "frame_type": "INNER", "hex": inner_ext(1, 2, sub, body).hex()}
     pos = i32(0) + i32(0)
+    who = bytes(4) + bytes(4) + bytes([0, 0, 0, 9])  # place_id, by, at
     return [
         {"name": "ext without sub", "frame_type": "INNER", "hex": (bytes(8) + bytes([KIND_EXT])).hex()},
-        v("sub 0", 0, b"\x00"), v("sub 13", 13, b"\x00"), v("find 3 bytes", 12, bytes(3)),
+        v("sub 0", 0, b"\x00"), v("sub 15", 15, b"\x00"), v("find 3 bytes", 12, bytes(3)),
         v("rich style 0", 1, b"\x00hi"), v("rich timer 6", 1, b"\x16hi"), v("rich no text", 1, b"\x10"),
         v("rich text 141 bytes", 1, b"\x10" + b"x" * 141), v("rich bad utf8", 1, b"\x10\xc3"),
         v("rich reply short ref", 2, b"\x10\x00\x00\x01"), v("rich reply no text", 2, b"\x10" + bytes(4)),
@@ -424,6 +460,13 @@ def ext_invalid():
         v("profile version 0", 11, bytes(7)), v("profile 6 bytes", 11, b"\x00\x01" + bytes(4)),
         v("profile bio 81 bytes", 11, b"\x00\x01" + bytes(5) + b"b" * 81),
         v("profile bad utf8", 11, b"\x00\x01" + bytes(5) + b"\xc3"),
+        v("place 25 bytes", 13, who + pos + bytes([1, 1]) + bytes(3)),
+        v("place state 2", 13, who + pos + bytes([1, 2]) + bytes(4)),
+        v("place without a time", 13, bytes(12) + pos + bytes([1, 1]) + bytes(4)),
+        v("place name 25 bytes", 13, who + pos + bytes([1, 1]) + bytes(4) + b"n" * 25),
+        v("place bad utf8", 13, who + pos + bytes([1, 1]) + bytes(4) + b"\xc3"),
+        v("place lat out of range", 13, who + i32(900000001) + i32(0) + bytes([1, 1]) + bytes(4)),
+        v("places request 4 bytes", 14, bytes(4)), v("places request 46 versions", 14, bytes(138)),
     ]
 
 

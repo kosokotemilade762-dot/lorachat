@@ -69,6 +69,8 @@ sealed class ExtBody {
     10 => ProfileReqBody._decode(b),
     11 => ProfileBody._decode(b),
     12 => FindReqBody._decode(b),
+    13 => PlaceBody._decode(b),
+    14 => PlacesReqBody._decode(b),
     _ => _bad('unknown extended sub-type $sub'),
   };
 

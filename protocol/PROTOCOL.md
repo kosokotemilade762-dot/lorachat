@@ -320,6 +320,8 @@ update**. Boards see nothing new.
 | 10 | `PROFILE_REQ` | `code` (8) + `have_version` (2) + `want_pic` (1: 0 or 1) | DMs |
 | 11 | `PROFILE` | `version` (2, not 0) + `avatar` (4) + `pic` (1) + bio (0–80 B UTF-8) | DMs |
 | 12 | `FIND_REQ` | `to_user` (4) | rooms, DMs |
+| 13 | `PLACE` | §3.6.5 | private rooms |
+| 14 | `PLACES_REQ` | §3.6.5 | private rooms |
 
 Every length is exact unless a text ends the body; anything else is invalid.
 
@@ -396,6 +398,54 @@ All three alarm: a real one must never be missed. The app says when it isn't con
 
 Ordinary room messages are **not** signed. In the simulator, with 50 people, 65 more bytes on each took
 delivery from 91% to 82%. See §5.14 for what is checked instead.
+
+#### 3.6.5 Places (DECISIONS #122)
+
+A place is a mark on the map that everyone in a private room sees until somebody removes it.
+
+`PLACE` (sub 13) is one version of one place. `at` and `by` say when it was made and by whom, which isn't
+always who sent this copy:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `place_id`: random, the same for every version |
+| 4 | 4 | `by`: `user_id` of who made this version |
+| 8 | 4 | `at`: when, unix seconds, not 0 |
+| 12 | 4 | `lat_e7`, as in §3.6.2 |
+| 16 | 4 | `lon_e7` |
+| 20 | 1 | `type`: 0 something else, 1 bathroom, 2 water, 3 food, 4 parking, 5 meet-up, 6 first aid, 7 exit; others are shown as 0 |
+| 21 | 1 | `state`: 1 there, 0 removed |
+| 22 | 4 | `meet_at`: for a meet-up, unix seconds; 0 = no time |
+| 26 | 0–24 | name, UTF-8 |
+
+**Which version wins:** the later `at`; at the same `at` the higher `by`. A new version of a place is dated at
+least 1 s after the one it replaces. A receiver ignores one dated more than 5 min ahead of its clock. A
+removal keeps the other fields, so anyone can put the place back (a new version with `state` 1).
+
+**Limits:** a phone keeps the newest 30 places of a room and the newest 15 removals (by `at`, then `by`,
+then `place_id`), and the app doesn't add a 31st place.
+
+A new version is sent like a pin: twice, 20 s apart. One made without a board is sent that way after
+connecting, still with its own `at`. A copy for somebody who missed it is sent once.
+
+`PLACES_REQ` (sub 14) asks for what the sender missed. Its body is 0 to 45 version hashes of 3 bytes each,
+one for everything the sender keeps for this room, removals too. A **version hash** is FNV-1a (32 bits) over
+`place_id`, `at` and `by` (4 bytes each, big-endian), with the highest byte XORed into the lowest and then
+cut off.
+
+- **Ask** a random 2–20 s after the board or the first phone connects, after joining a room, and when the map
+  opens. While a room has places, also about every 30 min. At most once per 10 min and room: earlier
+  questions wait until then. One that didn't get out is tried again after 30 s, 5 times at most.
+- **Answer** with every version you have that isn't in the list, newest first: the first after a random
+  1–8 s, then one every 6 s. When somebody else sends one, skip that one; if
+  their `user_id` is lower than yours, also wait 13–16 s, so that one phone does the work. Another request
+  meanwhile only adds to what you send.
+- Ignore a request whose `sent_at` is more than 5 min from your clock: it may be a recording, sent to fill
+  the channel with answers.
+- A request that lists exactly what you have counts as your own: you are up to date.
+- A request that lists something you don't have: ask yourself, after a random 5–30 s, within the limit above.
+
+A member of the room can write any `by` and `at` in a copy. They could already mark and remove everything.
 
 ### 3.9 ROOM_ACK (DECISIONS #76)
 

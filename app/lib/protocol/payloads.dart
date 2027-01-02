@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'crc16.dart';
 
 part 'ext_payloads.dart';
+part 'place_payloads.dart';
 
 /// Payload layouts, built and parsed by the app only. Spec: protocol/PROTOCOL.md §3.
 /// These are byte layouts only — encryption lives elsewhere (Phase 5/6).

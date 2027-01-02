@@ -154,6 +154,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final muted = _notifier?.isMuted(e.conversationId) ?? false;
     switch (e.kind) {
       case ChatEventKind.incoming:
+      case ChatEventKind.meetUp:
         // In the background the notification does the buzzing.
         if (!muted && (_notifier?.inForeground ?? true)) AppHaptics.incoming();
       case ChatEventKind.reaction:

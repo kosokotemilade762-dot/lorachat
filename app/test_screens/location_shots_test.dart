@@ -15,6 +15,7 @@ import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/map/tile_store.dart';
 import 'package:lorachat/notify/notification_sink.dart';
+import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/ui/screens/find_screen.dart';
@@ -140,6 +141,56 @@ void main() {
     await settle(tester);
     await tester.pump(const Duration(seconds: 1));
     await shot(tester, '34_map_street');
+
+    // Places (DECISIONS #122).
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    services.store.ensureRoom('room:#crew', '#crew', 7, joined: true);
+    for (final (i, (type, name, north, east)) in [
+      (PlaceType.bathroom, '', 14000, 4000),
+      (PlaceType.water, '', -9000, 14000),
+      (PlaceType.food, 'Taco truck', 4000, -19000),
+      (PlaceType.firstAid, '', -16000, -9000),
+      (PlaceType.parking, 'Row 12', 26000, -14000),
+      (PlaceType.exit, '', 24000, 17000),
+      (PlaceType.meetUp, 'By the big tree', -4000, 6000),
+    ].indexed) {
+      services.store.applyPlace(
+        'room:#crew',
+        PlaceBody(
+          id: i + 1,
+          by: ada.userId,
+          at: now - 600 - i,
+          latE7: here.latE7 + north,
+          lonE7: here.lonE7 + east,
+          type: type.code,
+          here: true,
+          name: name,
+          meetAt: type == PlaceType.meetUp ? now + 3600 : 0,
+        ),
+      );
+    }
+    await settle(tester);
+    await shot(tester, '40_places_street');
+    await tester.tap(find.bySemanticsLabel('Place: By the big tree'));
+    await settle(tester);
+    await shot(tester, '41_place_sheet');
+    await tester.tapAt(const Offset(20, 100));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Places'));
+    await settle(tester);
+    await shot(tester, '42_places_list');
+    await tester.tap(find.text('Mark where I am'));
+    await settle(tester);
+    await tester.tap(find.text('Meet-up').last);
+    await settle(tester);
+    await shot(tester, '43_add_place');
+    await tester.tapAt(const Offset(20, 60));
+    await settle(tester);
+    services.settings.mapRadar = true;
+    await settle(tester);
+    await shot(tester, '44_places_radar');
+    services.settings.mapRadar = false;
+    await settle(tester);
 
     // Thread with location bubbles + the share sheet.
     final nav = Navigator.of(tester.element(find.byType(Scaffold).first));

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../chat/models.dart' show SosType;
+import '../protocol/payloads.dart' show PlaceType;
 import 'phosphor.dart';
 
 /// Every icon the app uses (UI_GUIDELINES.md §4). Screens never touch Phosphor
@@ -100,6 +101,22 @@ abstract final class AppIcons {
   static IconData get stop => PhosphorLight.stopCircle;
   static IconData get timer => PhosphorLight.clockCountdown;
   static IconData get walk => PhosphorLight.personSimpleWalk;
+
+  // Places (DECISIONS #122)
+  static IconData get addPlace => PhosphorLight.mapPinPlus;
+  static IconData get places => PhosphorLight.listBullets;
+
+  /// Always Fill: they must read as solid on the map.
+  static IconData place(PlaceType t) => switch (t) {
+    PlaceType.bathroom => PhosphorFill.toilet,
+    PlaceType.water => PhosphorFill.drop,
+    PlaceType.food => PhosphorFill.forkKnife,
+    PlaceType.parking => PhosphorFill.car,
+    PlaceType.meetUp => PhosphorFill.flag,
+    PlaceType.firstAid => PhosphorFill.firstAid,
+    PlaceType.exit => PhosphorFill.doorOpen,
+    PlaceType.other => PhosphorFill.mapPin,
+  };
 
   /// Always Fill: SOS must read as solid and urgent.
   static IconData get sos => PhosphorFill.siren;
