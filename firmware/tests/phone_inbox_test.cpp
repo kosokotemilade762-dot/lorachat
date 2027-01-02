@@ -1,6 +1,6 @@
 // Board inbox (fix 3, PROTOCOL.md §4.2, DECISIONS #77): frames heard while no
 // phone is connected are kept (32, 1 hour) and handed over oldest first as
-// STORED when a phone connects; overflow drops the oldest broadcast first.
+// STORED when a phone connects; overflow drops the least important first.
 #include <doctest/doctest.h>
 
 #include <cstring>
@@ -41,9 +41,10 @@ uint32_t msgIdOf(const BleMsg& m) {
   return f.msgId;
 }
 
-bool push(PhoneInbox& in, uint8_t type, uint32_t id, bool broadcast, uint32_t now) {
+bool push(PhoneInbox& in, uint8_t type, uint32_t id, bool broadcast, uint32_t now,
+          bool known = true) {
   const Bytes b = frame(type, 0x0C01, id, broadcast ? kBroadcastId : kMe);
-  return in.push(b.data(), b.size(), type, broadcast, -97, now);
+  return in.push(b.data(), b.size(), type, broadcast, -97, now, known);
 }
 
 struct Radio0 : Radio {
@@ -56,6 +57,10 @@ struct Rng0 : Rng {
 struct Phone : PhoneLink {
   bool isConnected = false;
   bool room = true;
+  bool allSent = true;
+  uint32_t sessionId = 1;
+  bool drained() const override { return allSent; }
+  uint32_t session() const override { return sessionId; }
   std::vector<BleMsg> got;
   bool connected() const override { return isConnected; }
   bool canTakeMore() const override { return isConnected && room; }
@@ -120,6 +125,50 @@ TEST_CASE("inbox: overflow with only addressed frames drops the oldest") {
   uint32_t last = 3;
   while (in.pop(m, 100)) last = msgIdOf(m);
   CHECK(last == PhoneInbox::kCap + 2);  // order kept to the end
+}
+
+TEST_CASE("inbox: junk from strangers can't push out DMs from people we know") {
+  PhoneInbox in;
+  REQUIRE(push(in, kDm, 1, false, 0));
+  REQUIRE(push(in, kDm, 2, false, 1));
+  for (uint32_t i = 0; i < 200; i++) push(in, kDm, 1000 + i, false, 10 + i, false);
+  CHECK(in.size() == PhoneInbox::kCap);
+  BleMsg m;
+  REQUIRE(in.pop(m, 300));
+  CHECK(msgIdOf(m) == 1);
+  REQUIRE(in.pop(m, 300));
+  CHECK(msgIdOf(m) == 2);
+}
+
+TEST_CASE("inbox: full of DMs, a room frame or a stranger's is the one to go") {
+  PhoneInbox in;
+  for (uint32_t i = 0; i < PhoneInbox::kCap; i++) REQUIRE(push(in, kDm, i, false, i));
+  CHECK_FALSE(push(in, kRoom, 900, true, 100));
+  CHECK_FALSE(push(in, kDm, 901, false, 100, false));
+  CHECK(in.dropped() == 2);
+  BleMsg m;
+  REQUIRE(in.pop(m, 200));
+  CHECK(msgIdOf(m) == 0);
+}
+
+TEST_CASE("MeshNode: a DM from someone who announced outlasts a flood of made-up sources") {
+  Radio0 radio;
+  Rng0 rng;
+  Phone phone;
+  MeshConfig cfg;
+  cfg.nodeId = kMe;
+  MeshNode node(cfg, radio, rng, &phone);
+  const Bytes hello = frame(kAnnounce, 0x0C01, 1);
+  const Bytes dm = frame(kDm, 0x0C01, 2, kMe);
+  node.onRadioPacket(hello.data(), hello.size(), -90, 1000);
+  node.onRadioPacket(dm.data(), dm.size(), -90, 1001);
+  for (uint32_t i = 0; i < 100; i++) {
+    const Bytes junk = frame(kDm, static_cast<uint16_t>(0x5000 + i), 100 + i, kMe);
+    node.onRadioPacket(junk.data(), junk.size(), -60, 1100 + i);
+  }
+  phone.isConnected = true;
+  node.tick(2000);
+  CHECK(msgIdOf(phone.of(BleKind::Stored).at(0)) == 2);
 }
 
 TEST_CASE("inbox: frames older than an hour are dropped, not handed over") {
@@ -203,4 +252,37 @@ TEST_CASE("MeshNode: the inbox is handed over a couple per tick") {
   CHECK(phone.of(BleKind::Stored).size() == 2);
   for (uint32_t t = 2001; t < 2010; t++) node.tick(t);
   CHECK(phone.of(BleKind::Stored).size() == 10);
+}
+
+TEST_CASE("a phone that leaves mid-handover gets the frames again") {
+  Radio0 radio;
+  Rng0 rng;
+  Phone phone;
+  MeshConfig cfg;
+  cfg.nodeId = kMe;
+  MeshNode node(cfg, radio, rng, &phone);
+  uint32_t now = 1000;
+  const Bytes a = frame(kDm, 0x0C01, 21, kMe);
+  node.onRadioPacket(a.data(), a.size(), -90, now);
+
+  phone.isConnected = true;
+  phone.allSent = false;  // still in the Bluetooth queue
+  node.tick(++now);
+  CHECK(phone.of(BleKind::Stored).size() == 1);
+  CHECK(node.inbox().size() == 1);
+  phone.sessionId = 2;  // dropped and back within one loop
+  node.tick(++now);
+  CHECK(phone.of(BleKind::Stored).size() == 2);
+  phone.allSent = true;
+  node.tick(++now);
+  node.tick(++now);
+  CHECK(phone.of(BleKind::Stored).size() == 2);
+  CHECK(node.inbox().size() == 0);
+  CHECK(node.stats().inboxHanded == 1);
+}
+
+TEST_CASE("the inbox doesn't keep late image pieces, only the offer") {
+  CHECK(PhoneInbox::keeps(static_cast<uint8_t>(FrameType::ImgOffer)));
+  CHECK_FALSE(PhoneInbox::keeps(static_cast<uint8_t>(FrameType::ImgChunk)));
+  CHECK_FALSE(PhoneInbox::keeps(static_cast<uint8_t>(FrameType::ImgReq)));
 }

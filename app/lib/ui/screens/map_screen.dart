@@ -2,15 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../geo/geo.dart';
 import '../../link/node_link.dart';
 import '../../location/location_service.dart';
 import '../../location/position_source.dart';
+import '../../map/map_style.dart';
 import '../../map/tile_math.dart';
 import '../../map/tile_store.dart';
 import '../../settings/app_settings.dart';
@@ -27,7 +30,9 @@ import '../widgets/location_marks.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/radar_view.dart';
 import '../widgets/sos_button.dart';
+import 'add_place_sheet.dart';
 import 'person_location_sheet.dart';
+import 'places_sheet.dart';
 import 'sos_screen.dart';
 
 LatLng _ll(GeoPoint p) => LatLng(p.lat, p.lon);
@@ -53,6 +58,7 @@ class _MapScreenState extends State<MapScreen> {
     super.initState();
     // Opening the map is the moment to ask for location (clear context).
     context.read<LocationService>().start();
+    context.read<ChatService>().catchUpOnPlaces();
     _tick = Timer.periodic(AppMotion.locationTick, (_) {
       if (mounted) setState(() {});
     });
@@ -80,7 +86,10 @@ class _MapScreenState extends State<MapScreen> {
     final now = context.read<NodeLink>().now();
     final me = loc.fix?.point;
     final people = store.peopleLocations;
+    final places = store.places;
     final radar = settings.mapRadar;
+    // Behind the floating tab bar.
+    final under = MediaQuery.paddingOf(context).bottom;
 
     // Follow the first real fix once.
     if (me != null && !_centeredOnMe && _mapReady && !loc.usingDemoPosition) {
@@ -88,7 +97,10 @@ class _MapScreenState extends State<MapScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _recenter(me));
     }
 
-    final center = me ?? people.firstOrNull?.location.point;
+    final center =
+        me ??
+        people.firstOrNull?.location.point ??
+        places.firstOrNull?.place.point;
     Widget body;
     if (center == null) {
       final denied = loc.access != null && loc.access != LocationAccess.granted;
@@ -107,11 +119,11 @@ class _MapScreenState extends State<MapScreen> {
               : null,
         ),
       );
-    } else if (radar || me == null) {
+    } else if (radar) {
       body = me == null
-          ? Center(
+          ? const Center(
               child: EmptyState(
-                illustration: const MascotView(pose: MascotPose.searching),
+                illustration: MascotView(pose: MascotPose.searching),
                 title: 'Finding your position…',
               ),
             )
@@ -120,9 +132,11 @@ class _MapScreenState extends State<MapScreen> {
               people: people,
               now: now,
               onTapPerson: (p) => showPersonLocationSheet(context, p),
+              places: places,
+              onTapPlace: (p) => showPlaceSheet(context, p),
             );
     } else {
-      body = _streetMap(context, tiles, center, me, people, now);
+      body = _streetMap(context, tiles, center, me, people, places, now);
     }
 
     return Column(
@@ -132,8 +146,11 @@ class _MapScreenState extends State<MapScreen> {
         Expanded(
           child: Stack(
             children: [
-              Positioned.fill(child: body),
-              if (center != null && people.isEmpty)
+              Positioned.fill(
+                bottom: radar || center == null ? under : 0,
+                child: body,
+              ),
+              if (center != null && people.isEmpty && places.isEmpty)
                 Positioned(
                   top: AppSizes.gap,
                   left: AppSizes.pagePadding,
@@ -142,12 +159,13 @@ class _MapScreenState extends State<MapScreen> {
                     icon: AppIcons.location,
                     text:
                         "Nobody's sharing a location yet. Share yours from any "
-                        'chat with the pin button.',
+                        'chat with the pin button, or mark a place for your '
+                        'group with the Places button.',
                   ),
                 ),
               if (!radar &&
                   center != null &&
-                  people.isNotEmpty &&
+                  (people.isNotEmpty || places.isNotEmpty) &&
                   tiles.canDownload &&
                   !tiles.hasArea(center))
                 Positioned(
@@ -161,19 +179,30 @@ class _MapScreenState extends State<MapScreen> {
                         'have internet, or switch to Radar.',
                   ),
                 ),
-              if (!radar && me != null)
-                Positioned(
-                  left: AppSizes.pagePadding,
-                  bottom: AppSizes.pagePadding + 24,
-                  child: _RoundButton(
-                    icon: AppIcons.recenter,
-                    label: 'Center on me',
-                    onTap: () => _recenter(me),
-                  ),
+              Positioned(
+                left: AppSizes.pagePadding,
+                bottom: AppSizes.pagePadding + 24 + under,
+                child: Column(
+                  children: [
+                    _RoundButton(
+                      icon: AppIcons.places,
+                      label: 'Places',
+                      onTap: () => showPlacesSheet(context),
+                    ),
+                    if (!radar && me != null) ...[
+                      const SizedBox(height: AppSizes.gap),
+                      _RoundButton(
+                        icon: AppIcons.recenter,
+                        label: 'Center on me',
+                        onTap: () => _recenter(me),
+                      ),
+                    ],
+                  ],
                 ),
+              ),
               Positioned(
                 right: AppSizes.pagePadding,
-                bottom: AppSizes.pagePadding + 24,
+                bottom: AppSizes.pagePadding + 24 + under,
                 child: loc.sos != null
                     ? _SosOnPill(
                         onTap: () =>
@@ -230,10 +259,13 @@ class _MapScreenState extends State<MapScreen> {
               tooltip: 'Save this area for offline use',
               onPressed: center == null
                   ? null
-                  : () => showDownloadAreaSheet(
-                      context,
-                      _mapReady ? _map.camera.center : _ll(center),
-                    ),
+                  : () async {
+                      await showDownloadAreaSheet(
+                        context,
+                        _mapReady ? _map.camera.center : _ll(center),
+                      );
+                      if (mounted) setState(() {});
+                    },
               icon: Icon(
                 AppIcons.download,
                 size: AppSizes.icon,
@@ -251,6 +283,7 @@ class _MapScreenState extends State<MapScreen> {
     GeoPoint center,
     GeoPoint? me,
     List<PersonLocation> people,
+    List<GroupPlace> places,
     DateTime now,
   ) {
     final reduced = AppMotion.reduced(context);
@@ -263,22 +296,25 @@ class _MapScreenState extends State<MapScreen> {
         maxZoom: 19,
         backgroundColor: AppColors.radarBackground,
         onMapReady: () => setState(() => _mapReady = true),
+        onLongPress: (_, p) =>
+            showAddPlaceSheet(context, GeoPoint(p.latitude, p.longitude)),
         interactionOptions: const InteractionOptions(
           // North stays up, like the radar and the Find arrow's dial.
           flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
         ),
       ),
       children: [
-        TileLayer(
-          urlTemplate: TileStore.urlTemplate,
-          userAgentPackageName: TileStore.userAgentPackage,
-          tileProvider: tiles.provider,
-          maxNativeZoom: 19,
-          tileBuilder: AppColors.palette.isDark ? darkModeTileBuilder : null,
-          tileDisplay: reduced
-              ? const TileDisplay.instantaneous()
-              : const TileDisplay.fadeIn(),
-        ),
+        if (tiles.hasTiles)
+          vt.VectorTileLayer(
+            // New key after a download, so blank places are drawn again.
+            key: ValueKey('tiles-${tiles.version}'),
+            theme: MapStyle.of(isDark: AppColors.palette.isDark),
+            tileProviders: tiles.sources,
+            // The saved files are the only copy (DECISIONS #81).
+            diskCacheMaximumSizeInBytes: 0,
+            tileFadeDuration: reduced ? Duration.zero : AppMotion.fast,
+            labelFadeDuration: reduced ? Duration.zero : AppMotion.fast,
+          ),
         // "Probably within here": accuracy + possible walking since the
         // last update, for running live shares and SOS (DECISIONS #66).
         CircleLayer(
@@ -301,6 +337,16 @@ class _MapScreenState extends State<MapScreen> {
         ),
         MarkerLayer(
           markers: [
+            for (final p in places.reversed)
+              Marker(
+                point: _ll(p.place.point),
+                width: AppSizes.minTapTarget,
+                height: AppSizes.minTapTarget,
+                child: PlaceMarker(
+                  place: p.place,
+                  onTap: () => showPlaceSheet(context, p),
+                ),
+              ),
             if (me != null)
               Marker(
                 point: _ll(me),
@@ -323,11 +369,16 @@ class _MapScreenState extends State<MapScreen> {
           ],
         ),
         // Bottom center: the corners hold "center on me" and SOS.
-        SimpleAttributionLayer(
-          alignment: Alignment.bottomCenter,
-          backgroundColor: AppColors.surface,
-          foregroundColor: AppColors.textSecondary,
-          builder: (_) => const Text(TileStore.attribution),
+        Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom,
+          ),
+          child: SimpleAttributionLayer(
+            alignment: Alignment.bottomCenter,
+            backgroundColor: AppColors.surface,
+            foregroundColor: AppColors.textSecondary,
+            builder: (_) => const Text(TileStore.attribution),
+          ),
         ),
       ],
     );
@@ -433,7 +484,7 @@ class _SosOnPill extends StatelessWidget {
   Widget build(BuildContext context) => SosPulse(
     child: FilledButton.icon(
       style: FilledButton.styleFrom(
-        backgroundColor: AppColors.sos,
+        backgroundColor: AppColors.sosFill,
         foregroundColor: AppColors.onSos,
         minimumSize: const Size(0, AppSizes.minTapTarget + 8),
       ),
@@ -446,7 +497,7 @@ class _SosOnPill extends StatelessWidget {
 
 // ------------------------------------------------------------ offline area
 
-/// Saves the map around [center] for offline use (DECISIONS #56).
+/// Saves the map around [center] for offline use (DECISIONS #96).
 Future<void> showDownloadAreaSheet(BuildContext context, LatLng center) =>
     showGlassSheet<void>(
       context: context,
@@ -503,9 +554,9 @@ class _DownloadSheetState extends State<_DownloadSheet> {
             const SizedBox(height: AppSizes.gap),
             Text(
               'About ${Geo.formatDistance(TilePlan.defaultRadiusM)} around '
-              'the middle of the map: $tiles map tiles (a few MB). Needs '
-              'internet now; works without it later. Map data from '
-              'OpenStreetMap, so please only save areas you need.',
+              'the middle of the map: $tiles map tiles, 50 MB at most. Needs '
+              'internet now; works without it later. Free maps from '
+              'OpenFreeMap, with data from OpenStreetMap.',
               style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
             ),
             const SizedBox(height: AppSizes.gapLarge),

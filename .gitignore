@@ -9,3 +9,4 @@ key.properties
 
 # ESRGAN model is downloaded by CI (tools/fetch_sr_model.sh), not committed.
 app/assets/models/*.tflite
+app/assets/models/*.part

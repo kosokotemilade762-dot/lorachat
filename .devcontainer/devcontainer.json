@@ -1,6 +1,7 @@
 {
   "name": "LoRaChat",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "remoteUser": "vscode",
   "features": {
     "ghcr.io/devcontainers/features/java:1": { "version": "17" },
     "ghcr.io/devcontainers/features/python:1": { "version": "3.12" },
@@ -9,7 +10,7 @@
   "hostRequirements": { "cpus": 4, "memory": "8gb" },
   "postCreateCommand": "bash .devcontainer/setup.sh",
   "remoteEnv": {
-    "PATH": "${containerEnv:PATH}:${containerEnv:HOME}/flutter/bin:${containerEnv:HOME}/bin"
+    "PATH": "${containerEnv:PATH}:/home/vscode/flutter/bin:/home/vscode/bin"
   },
   "customizations": {
     "vscode": {

@@ -68,6 +68,12 @@ sealed class ExtBody {
     9 => SosSeenBody._decode(b),
     10 => ProfileReqBody._decode(b),
     11 => ProfileBody._decode(b),
+    12 => FindReqBody._decode(b),
+    13 => PlaceBody._decode(b),
+    14 => PlacesReqBody._decode(b),
+    15 => HistReqBody._decode(b),
+    16 => HistMsgBody._decode(b),
+    17 => PhotoInfoBody._decode(b),
     _ => _bad('unknown extended sub-type $sub'),
   };
 
@@ -311,6 +317,26 @@ class SosSeenBody extends ExtBody {
 
   @override
   String toString() => 'Seen($toUser, $sosId)';
+}
+
+/// "I'm looking for you": asks someone who shares live here for more frequent
+/// positions for a while (PROTOCOL.md §3.6.3).
+class FindReqBody extends ExtBody {
+  const FindReqBody(this.toUser);
+  final int toUser;
+  @override
+  int get sub => 12;
+
+  static FindReqBody _decode(Uint8List b) {
+    ExtBody._length(b, 4, 'find request');
+    return FindReqBody(readU32(b, 0));
+  }
+
+  @override
+  void _write(BytesBuilder out) => writeU32(out, toUser);
+
+  @override
+  String toString() => 'Find($toUser)';
 }
 
 class ProfileReqBody extends ExtBody {

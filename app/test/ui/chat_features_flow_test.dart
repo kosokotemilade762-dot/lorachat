@@ -83,8 +83,8 @@ void main() {
     final s = await startApp(tester, extra: 60);
     const id = 'room:#crew';
     s.store
-      ..setPin(id, const MessagePin(msgId: 103, at: 1, on: true, by: 2))
-      ..setPin(id, const MessagePin(msgId: 5, at: 2, on: true, by: 2))
+      ..setPin(id, const MessagePin(msgId: 103, at: 1, on: true, by: 2), now: 2)
+      ..setPin(id, const MessagePin(msgId: 5, at: 2, on: true, by: 2), now: 2)
       ..addMessage(
         id,
         ChatMessage(

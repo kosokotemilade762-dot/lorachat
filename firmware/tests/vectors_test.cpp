@@ -58,6 +58,8 @@ const char* kindName(mesh::BleKind k) {
     case mesh::BleKind::GetStatus: return "GET_STATUS";
     case mesh::BleKind::SetPower: return "SET_POWER";
     case mesh::BleKind::Status: return "STATUS";
+    case mesh::BleKind::SetName: return "SET_NAME";
+    case mesh::BleKind::NodeName: return "NODE_NAME";
   }
   return "?";
 }
@@ -69,7 +71,8 @@ mesh::BleKind kindFromName(const std::string& n) {
                                mesh::BleKind::NodeInfo, mesh::BleKind::Peer,
                                mesh::BleKind::SetRadio, mesh::BleKind::GetStatus,
                                mesh::BleKind::Status, mesh::BleKind::Stored,
-                               mesh::BleKind::SetPower};
+                               mesh::BleKind::SetPower, mesh::BleKind::SetName,
+                               mesh::BleKind::NodeName};
   for (auto k : all) {
     if (n == kindName(k)) return k;
   }
@@ -115,7 +118,7 @@ TEST_CASE("vectors: valid frames decode and re-encode byte-exact") {
     built.msgId = f["msg_id"].get<uint32_t>();
     auto payload = unhex(f["payload_hex"]);
     built.len = static_cast<uint8_t>(payload.size());
-    std::memcpy(built.payload, payload.data(), payload.size());
+    if (!payload.empty()) std::memcpy(built.payload, payload.data(), payload.size());
     uint8_t out[mesh::kMaxFrame];
     size_t n = mesh::encodeFrame(built, out, sizeof(out));
     CHECK(hex(out, n) == v["hex"].get<std::string>());
@@ -156,7 +159,7 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
       built.msgId = m["msg_id"];
       auto p = unhex(m["payload_hex"]);
       built.dataLen = static_cast<uint8_t>(p.size());
-      std::memcpy(built.data, p.data(), p.size());
+      if (!p.empty()) std::memcpy(built.data, p.data(), p.size());
     } else if (kind == "SET_TTL") {
       CHECK(msg.ttl == m["ttl"].get<int>());
       built.ttl = m["ttl"];
@@ -205,6 +208,10 @@ TEST_CASE("vectors: valid BLE messages decode and re-encode byte-exact") {
         built.txCount = m["tx_count"];
         built.airS = m["air_s"];
       }
+    } else if (kind == "SET_NAME" || kind == "NODE_NAME") {
+      const std::string name = m["name"];
+      CHECK(std::string(msg.name) == name);
+      std::strncpy(built.name, name.c_str(), sizeof(built.name) - 1);
     } else if (kind == "NODE_INFO") {
       CHECK(msg.nodeId == m["node_id"].get<int>());
       CHECK(msg.protoVer == m["proto_ver"].get<int>());
@@ -252,4 +259,21 @@ TEST_CASE("vectors: image frames decode with image types") {
     CHECK(mesh::isImageType(f.type));
   }
   for (int t : {0, 1, 2, 3, 4, 5, 9, 15}) CHECK_FALSE(mesh::isImageType(static_cast<uint8_t>(t)));
+}
+
+// Boards carry envelopes and location lists without reading them (§3.10, §3.11).
+TEST_CASE("vectors: envelopes and location lists are valid frames") {
+  std::vector<std::pair<std::string, int>> frames;
+  for (const auto& v : vectors()["bridged"]["valid"]) frames.push_back({v["frame_hex"], 10});
+  for (const auto& v : vectors()["crypto"]["loc_list"]["valid"]) frames.push_back({v["frame_hex"], 11});
+  REQUIRE(frames.size() == 5);
+  for (const auto& [hx, type] : frames) {
+    CAPTURE(hx);
+    const auto raw = unhex(hx);
+    mesh::Frame f;
+    REQUIRE(mesh::decodeFrame(raw.data(), raw.size(), f) == mesh::FrameError::Ok);
+    CHECK(f.type == type);
+    CHECK(f.dst == 0xFFFF);
+    CHECK_FALSE(mesh::isImageType(f.type));
+  }
 }

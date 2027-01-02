@@ -30,6 +30,15 @@ bool printable(const uint8_t* p, size_t n) {
 
 }  // namespace
 
+bool boardNameOk(const char* name, size_t n) {
+  if (n > kMaxBoardName) return false;
+  for (size_t i = 0; i < n; i++) {
+    const uint8_t c = static_cast<uint8_t>(name[i]);
+    if (c < 0x20 || c == 0x7F) return false;
+  }
+  return true;
+}
+
 const char* bleErrorName(BleError e) {
   switch (e) {
     case BleError::Ok: return "OK";
@@ -87,6 +96,16 @@ BleError decodeBle(const uint8_t* buf, size_t n, BleMsg& out) {
       out.kind = BleKind::SetPower;
       out.txPower = static_cast<int8_t>(b[0]);
       return BleError::Ok;
+    case 0x08:    // SET_NAME
+    case 0x87: {  // NODE_NAME (same layout)
+      if (bn > kMaxBoardName) return BleError::BadLength;
+      const char* name = reinterpret_cast<const char*>(b);
+      if (!boardNameOk(name, bn)) return BleError::BadField;
+      out.kind = static_cast<BleKind>(buf[0]);
+      std::memcpy(out.name, name, bn);
+      out.name[bn] = '\0';
+      return BleError::Ok;
+    }
     case 0x85:  // STATUS
       if (bn != 7 && bn != 16) return BleError::BadLength;
       out.kind = BleKind::Status;
@@ -181,6 +200,14 @@ size_t encodeBle(const BleMsg& m, uint8_t* out, size_t cap) {
       b[0] = static_cast<uint8_t>(m.txPower);
       n = 2;
       break;
+    case BleKind::SetName:
+    case BleKind::NodeName: {
+      const size_t len = strnlen(m.name, kMaxBoardName + 1);
+      if (!boardNameOk(m.name, len)) return 0;
+      std::memcpy(b, m.name, len);
+      n = 1 + len;
+      break;
+    }
     case BleKind::Status:
       b[0] = m.queueDepth;
       b[1] = m.imgQueued;

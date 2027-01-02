@@ -8,6 +8,7 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../link/node_link.dart';
+import '../../net/internet_link.dart';
 import '../../protocol/payloads.dart' show DisappearTimer;
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
@@ -17,6 +18,7 @@ import '../../theme/app_sizes.dart';
 import '../conversation_labels.dart';
 import '../routes.dart';
 import '../widgets/avatar.dart';
+import '../widgets/catch_up_bar.dart';
 import '../widgets/composer.dart';
 import 'chat_options_sheet.dart';
 import 'poll_sheet.dart';
@@ -24,6 +26,7 @@ import 'send_options_sheet.dart';
 import 'share_location_sheet.dart';
 import 'room_invite_sheet.dart';
 import 'thumbnail_sheet.dart';
+import '../widgets/full_photo.dart';
 import '../widgets/key_change_banner.dart';
 import '../widgets/verified_badge.dart';
 import 'contact_screen.dart';
@@ -34,6 +37,7 @@ import '../widgets/mascot_view.dart';
 import '../widgets/message_actions.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/phone_offer_card.dart';
 import '../widgets/pin_bar.dart';
 import '../widgets/poll_bubble.dart';
 import '../widgets/status_bar.dart';
@@ -63,6 +67,33 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Set<int>? _selected;
 
   final _scroll = ScrollController();
+
+  /// What you're typing. Kept here, because selecting messages hides the field.
+  final _draft = TextEditingController();
+
+  /// The chat on screen. A profile or another chat opened on top covers this
+  /// one: new messages there are not read, and must not start to disappear.
+  static _ThreadScreenState? _onScreen;
+  bool _visible = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Flutter stops the tickers of a screen that's fully covered.
+    _visible = TickerMode.valuesOf(context).enabled;
+    if (_visible) {
+      _onScreen = this;
+      _store.openConversationId = widget.conversationId;
+    } else {
+      _leaveScreen();
+    }
+  }
+
+  void _leaveScreen() {
+    if (_onScreen != this) return;
+    _onScreen = null;
+    _store.openConversationId = null;
+  }
 
   /// The message being scrolled to; its key finds it once it's built.
   int? _target;
@@ -118,7 +149,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   @override
   void initState() {
     super.initState();
-    _store.openConversationId = widget.conversationId;
+    _initialIds; // now, not when the first message arrives
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _store.markRead(widget.conversationId),
     );
@@ -130,10 +161,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   @override
   void dispose() {
-    if (_store.openConversationId == widget.conversationId) {
-      _store.openConversationId = null;
-    }
+    _leaveScreen();
     _highlightTimer?.cancel();
+    _draft.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -142,20 +172,19 @@ class _ThreadScreenState extends State<ThreadScreen> {
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
     final link = context.watch<NodeLink>();
-    final service = context.read<ChatService>();
     final conv = store.conversation(widget.conversationId);
     if (conv == null) return const SizedBox.shrink(); // just left this room
-    final text = Theme.of(context).textTheme;
     final isRoom = conv.kind == ConversationKind.room;
-    if (conv.unread > 0 && store.foreground) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => store.markRead(conv.id),
-      );
+    context.watch<InternetLink?>(); // comes and goes
+    final online = context.read<ChatService>().worksOnline(conv);
+    if (conv.unread > 0 && store.foreground && _visible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_visible) store.markRead(conv.id);
+      });
     }
     final messages = store.visibleMessages(conv).reversed.toList();
     final selected = _selected;
     final peer = isRoom ? null : store.peer(conv.peerUserId!);
-    final replacement = peer == null ? null : store.replacementFor(peer.userId);
 
     final photo = store.backgroundPhoto(conv);
     final style = store.styleOf(conv);
@@ -166,202 +195,45 @@ class _ThreadScreenState extends State<ThreadScreen> {
         child: Column(
           children: [
             const StatusBar(),
+            const PhoneOfferCard(),
             Expanded(
               child: GlassScaffoldBody(
                 header: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-            if (selected != null)
-              _selectionBar(context, conv, selected)
-            else
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Back',
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    constraints: const BoxConstraints.tightFor(
-                      width: AppSizes.minTapTarget,
-                      height: AppSizes.minTapTarget,
-                    ),
-                    icon: Icon(
-                      AppIcons.back,
-                      size: AppSizes.icon,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  Expanded(
-                    child: Semantics(
-                      button: peer != null,
-                      hint: peer == null ? null : 'Opens their profile',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(AppSizes.radius),
-                        onTap: peer == null
-                            ? null
-                            : () => _openProfile(peer.userId),
-                        child: Row(
-                          children: [
-                            ConversationAvatar(
-                              conversation: conv,
-                              size: AppSizes.avatarSmall,
-                            ),
-                            const SizedBox(width: AppSizes.gap),
-                            Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        PersonName(
-                          name: conv.title,
-                          verified: peer?.verified ?? false,
-                          style: text.titleLarge,
-                        ),
-                        Text(
-                          conv.timer == DisappearTimer.off
-                              ? conversationSubtitle(conv)
-                              : 'Messages disappear after ${conv.timer.label}',
-                          overflow: TextOverflow.ellipsis,
-                          style: text.labelMedium?.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                            ),
-                          ],
-                        ),
+                    if (selected != null)
+                      _selectionBar(context, conv, selected)
+                    else
+                      _topBar(context, conv, peer),
+                    if (selected == null && conv.activePins.isNotEmpty)
+                      PinBar(
+                        pins: conv.activePins,
+                        find: (id) => store.findMessage(conv.id, id),
+                        onOpen: _jumpTo,
+                        onUnpin: (id) => _pin(conv.id, id, false),
                       ),
-                    ),
-                  ),
-                  if (isRoom && conv.id != ChatService.meshRoomId)
-                    IconButton(
-                      tooltip: 'Invite with a QR code',
-                      onPressed: () {
-                        final invite = context.read<ChatService>().inviteFor(
-                          conv.id,
-                        );
-                        if (invite != null) {
-                          showRoomInviteSheet(context, invite);
-                        }
-                      },
-                      constraints: const BoxConstraints.tightFor(
-                        width: AppSizes.minTapTarget,
-                        height: AppSizes.minTapTarget,
+                    if (selected == null &&
+                        isRoom &&
+                        conv.timer == DisappearTimer.off)
+                      CatchUpBar(
+                        service: context.read<ChatService>(),
+                        room: conv.id,
                       ),
-                      icon: Icon(
-                        AppIcons.qrCode,
-                        size: AppSizes.icon,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: 'Chat options',
-                    onPressed: () => _options(conv.id),
-                    constraints: const BoxConstraints.tightFor(
-                      width: AppSizes.minTapTarget,
-                      height: AppSizes.minTapTarget,
-                    ),
-                    icon: Icon(
-                      AppIcons.more,
-                      size: AppSizes.icon,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (selected == null && conv.activePins.isNotEmpty)
-              PinBar(
-                pins: conv.activePins,
-                find: (id) => store.findMessage(conv.id, id),
-                onOpen: _jumpTo,
-                onUnpin: (id) => _pin(conv.id, id, false),
-              ),
-            if (peer?.keyChangedFrom != null)
-              KeyChangeBanner(
-                title: 'New key for "${peer!.nickname}"',
-                body: keyChangeExplanation(
-                  peer,
-                  store.peer(peer.keyChangedFrom!),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).push(
-                      slideRoute<void>(ContactScreen(userId: peer.userId)),
-                    ),
-                    child: const Text('Verify'),
-                  ),
-                ],
-              )
-            else if (replacement != null)
-              KeyChangeBanner(
-                title: 'A new key uses this name',
-                body:
-                    '"${replacement.nickname}" announced a different key. '
-                    'Messages here still go to the key you know.',
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).push(
-                      slideRoute<void>(
-                        ContactScreen(userId: replacement.userId),
-                      ),
-                    ),
-                    child: const Text('See new key'),
-                  ),
-                ],
-              ),
+                    ?_keyBanner(context, store, peer),
                   ],
                 ),
-                footer: selected != null
+                // Only an SOS goes to everyone: nobody writes here.
+                footer: selected != null || conv.id == ChatService.meshRoomId
                     ? null
-                    : Composer(
-              enabled: link.state == LinkState.connected,
-              replyingTo: _replyTo,
-              onCancelReply: () => setState(() => _replyTo = null),
-              onLocation: () => showShareLocationSheet(context, conv.id),
-              onAttach: isRoom
-                  ? null
-                  : () => showThumbnailSheet(context, conv.id),
-              onPoll: isRoom && conv.id != ChatService.meshRoomId
-                  ? () => showPollSheet(context, conv.id)
-                  : null,
-              onSendOptions: (t) async {
-                final how = await showSendOptions(
-                  context,
-                  public: conv.id == ChatService.meshRoomId,
-                );
-                if (how == null || !context.mounted) return false;
-                how.urgent ? AppHaptics.urgent() : AppHaptics.send();
-                final error = await service.sendText(
-                  conv.id,
-                  t,
-                  replyTo: _replyTo?.msgId,
-                  urgent: how.urgent,
-                  effect: how.effect,
-                );
-                if (!context.mounted) return error == null;
-                if (error != null) {
-                  _toast(context, error);
-                } else {
-                  if (how.urgent) _toast(context, 'Sent as urgent');
-                  setState(() => _replyTo = null);
-                }
-                return error == null;
-              },
-              onSend: (t) async {
-                final error = await service.sendText(
-                  conv.id,
-                  t,
-                  replyTo: _replyTo?.msgId,
-                );
-                if (error != null && context.mounted) {
-                  _toast(context, error);
-                } else if (mounted) {
-                  setState(() => _replyTo = null);
-                }
-                return error == null;
-              },
-            ),
+                    : _composer(
+                        context,
+                        conv,
+                        // While the board is gone, texts wait for it.
+                        enabled:
+                            link.state == LinkState.connected ||
+                            link.boardGone ||
+                            online,
+                      ),
                 builder: (context, padding) => ChatBackdrop(
                   style: style,
                   photo: photo,
@@ -378,70 +250,20 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           ),
                         )
                       : ListView.separated(
-                      controller: _scroll,
-                      reverse: true,
-                      padding:
-                          padding +
-                          const EdgeInsets.symmetric(
-                            horizontal: AppSizes.pagePadding - 4,
-                            vertical: AppSizes.gapLarge,
-                          ),
-                      itemCount: messages.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, i) {
-                        final m = messages[i];
-                        if (m.notice) {
-                          return _row(
-                            m,
-                            NoticeRow(key: ValueKey(m.msgId), text: m.text),
-                            selected,
-                          );
-                        }
-                        final canAct = m.status != DeliveryStatus.failed;
-                        final view = MessageBubble(
-                          key: ValueKey(m.msgId),
-                          message: m,
-                          status: m.status,
-                          showSender: isRoom,
-                          bubbleColor: bubble == null ? null : Color(bubble),
-                          animateIn:
-                              !m.outgoing && !_initialIds.contains(m.msgId),
-                          // Live shares and SOS keep sending by themselves.
-                          onRetry:
-                              m.location == null ||
-                                  m.location!.kind == LocationKind.pin
-                              ? () => service.retry(conv.id, m.msgId)
-                              : null,
-                          onEffectSeen: () => store.setEffectSeen(conv.id, m),
-                          nameOf: (id) =>
-                              store.peer(id)?.displayName ?? 'Someone',
-                          onVote: link.state == LinkState.connected
-                              ? (c) => _run(service.vote(conv.id, m.msgId, c))
-                              : null,
-                          onClosePoll: link.state == LinkState.connected
-                              ? () => _run(service.closePoll(conv.id, m.msgId))
-                              : null,
-                          onLoadImage: m.image == null
-                              ? null
-                              : () => _loadImage(conv.id, m.msgId),
-                          hasQuote: m.replyTo != null,
-                          quoted: m.replyTo == null
-                              ? null
-                              : store.findMessage(conv.id, m.replyTo!),
-                          myUserId: store.me.userId,
-                          onSenderTap: isRoom && !m.outgoing
-                              ? () => _openProfile(m.senderUserId)
-                              : null,
-                          onReply: canAct
-                              ? () => setState(() => _replyTo = m)
-                              : null,
-                          onLongPress: selected == null
-                              ? (rect) => _openActions(conv.id, m, rect)
-                              : null,
-                        );
-                        return _row(m, view, selected);
-                      },
-                    ),
+                          controller: _scroll,
+                          reverse: true,
+                          padding:
+                              padding +
+                              const EdgeInsets.symmetric(
+                                horizontal: AppSizes.pagePadding - 4,
+                                vertical: AppSizes.gapLarge,
+                              ),
+                          itemCount: messages.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, i) =>
+                              _message(context, conv, messages[i], bubble),
+                        ),
                 ),
               ),
             ),
@@ -449,6 +271,264 @@ class _ThreadScreenState extends State<ThreadScreen> {
         ),
       ),
     );
+  }
+
+  /// Back, who you're talking to, invite and options.
+  Widget _topBar(BuildContext context, Conversation conv, Peer? peer) {
+    final text = Theme.of(context).textTheme;
+    // Whose phone brings messages to somebody without a board here.
+    final through = peer == null
+        ? null
+        : context.read<ChatService>().through(peer.userId);
+    final isRoom = conv.kind == ConversationKind.room;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'Back',
+            onPressed: () => Navigator.of(context).maybePop(),
+            constraints: const BoxConstraints.tightFor(
+              width: AppSizes.minTapTarget,
+              height: AppSizes.minTapTarget,
+            ),
+            icon: Icon(
+              AppIcons.back,
+              size: AppSizes.icon,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          Expanded(
+            child: Semantics(
+              button: peer != null,
+              hint: peer == null ? null : 'Opens their profile',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppSizes.radius),
+                onTap: peer == null ? null : () => _openProfile(peer.userId),
+                child: Row(
+                  children: [
+                    ConversationAvatar(
+                      conversation: conv,
+                      size: AppSizes.avatarSmall,
+                    ),
+                    const SizedBox(width: AppSizes.gap),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          PersonName(
+                            name: conv.name,
+                            verified: peer?.verified ?? false,
+                            style: text.titleLarge,
+                          ),
+                          Text(
+                            conv.timer == DisappearTimer.off
+                                ? through == null
+                                      ? conversationSubtitle(conv)
+                                      : 'Encrypted · through $through'
+                                : 'Messages disappear after ${conv.timer.label}',
+                            overflow: TextOverflow.ellipsis,
+                            style: text.labelMedium?.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (isRoom && conv.id != ChatService.meshRoomId)
+            IconButton(
+              tooltip: 'Invite with a QR code',
+              onPressed: () {
+                final invite = context.read<ChatService>().inviteFor(conv.id);
+                if (invite != null) {
+                  showRoomInviteSheet(context, invite);
+                }
+              },
+              constraints: const BoxConstraints.tightFor(
+                width: AppSizes.minTapTarget,
+                height: AppSizes.minTapTarget,
+              ),
+              icon: Icon(
+                AppIcons.qrCode,
+                size: AppSizes.icon,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          IconButton(
+            tooltip: 'Chat options',
+            onPressed: () => _options(conv.id),
+            constraints: const BoxConstraints.tightFor(
+              width: AppSizes.minTapTarget,
+              height: AppSizes.minTapTarget,
+            ),
+            icon: Icon(
+              AppIcons.more,
+              size: AppSizes.icon,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Their key changed, or someone else announced a new key with their name.
+  Widget? _keyBanner(BuildContext context, ChatStore store, Peer? peer) {
+    if (peer == null) return null;
+    if (store.hasKeyDoubt(peer.userId)) return keyDoubtBanner(context, peer);
+    if (peer.keyChangedFrom != null) {
+      return KeyChangeBanner(
+        title: 'New key for "${peer.nickname}"',
+        body: keyChangeExplanation(peer, store.peer(peer.keyChangedFrom!)),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.of(context)
+                    .push(slideRoute<void>(ContactScreen(userId: peer.userId))),
+            child: const Text('Verify'),
+          ),
+        ],
+      );
+    }
+    final replacement = store.replacementFor(peer.userId);
+    if (replacement == null) return null;
+    return KeyChangeBanner(
+      title: 'A new key uses this name',
+      body:
+          '"${replacement.nickname}" announced a different key. '
+          'Messages here still go to the key you know.',
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(
+            context,
+          ).push(slideRoute<void>(ContactScreen(userId: replacement.userId))),
+          child: const Text('See new key'),
+        ),
+      ],
+    );
+  }
+
+  Widget _composer(
+    BuildContext context,
+    Conversation conv, {
+    required bool enabled,
+  }) {
+    final service = context.read<ChatService>();
+    final isRoom = conv.kind == ConversationKind.room;
+    return Composer(
+      controller: _draft,
+      enabled: enabled,
+      disabledHint: context.read<NodeLink>().notReadyText,
+      replyingTo: _replyTo,
+      onCancelReply: () => setState(() => _replyTo = null),
+      onLocation: () => showShareLocationSheet(context, conv.id),
+      onAttach: isRoom ? null : () => showThumbnailSheet(context, conv.id),
+      onPoll: isRoom
+          ? () => showPollSheet(context, conv.id)
+          : null,
+      onSendOptions: (t) async {
+        final how = await showSendOptions(context);
+        if (how == null || !context.mounted) return false;
+        unawaited(how.urgent ? AppHaptics.urgent() : AppHaptics.send());
+        final quoted = _replyTo;
+        final error = await service.sendText(
+          conv.id,
+          t,
+          replyTo: quoted?.msgId,
+          urgent: how.urgent,
+          effect: how.effect,
+        );
+        if (!context.mounted) return error == null;
+        if (error != null) {
+          _toast(context, error);
+        } else {
+          if (how.urgent) _toast(context, 'Sent as urgent');
+          _replied(quoted);
+        }
+        return error == null;
+      },
+      onSend: (t) async {
+        final quoted = _replyTo;
+        final error = await service.sendText(
+          conv.id,
+          t,
+          replyTo: quoted?.msgId,
+        );
+        if (error != null && context.mounted) {
+          _toast(context, error);
+        } else if (mounted) {
+          _replied(quoted);
+        }
+        return error == null;
+      },
+    );
+  }
+
+  /// One message or notice in the list.
+  Widget _message(
+    BuildContext context,
+    Conversation conv,
+    ChatMessage m,
+    int? bubble,
+  ) {
+    if (m.notice) {
+      return _row(
+        m,
+        NoticeRow(key: ValueKey(m.msgId), text: m.text),
+        _selected,
+      );
+    }
+    final service = context.read<ChatService>();
+    final connected =
+        context.read<NodeLink>().state == LinkState.connected ||
+        service.worksOnline(conv);
+    final isRoom = conv.kind == ConversationKind.room;
+    final canAct =
+        m.status != DeliveryStatus.failed && conv.id != ChatService.meshRoomId;
+    final view = MessageBubble(
+      key: ValueKey(m.msgId),
+      message: m,
+      status: m.status,
+      showSender: isRoom,
+      bubbleColor: bubble == null ? null : Color(bubble),
+      animateIn: !m.outgoing && !_initialIds.contains(m.msgId),
+      // Live shares and SOS keep sending by themselves.
+      onRetry: m.location == null || m.location!.kind == LocationKind.pin
+          ? () => service.retry(conv.id, m.msgId)
+          : null,
+      onEffectSeen: () => _store.setEffectSeen(conv.id, m),
+      nameOf: (id) => _store.peer(id)?.displayName ?? 'Someone',
+      onVote: connected ? (c) => _run(service.vote(conv.id, m.msgId, c)) : null,
+      onClosePoll: connected
+          ? () => _run(service.closePoll(conv.id, m.msgId))
+          : null,
+      onLoadImage: m.image == null ? null : () => _loadImage(conv.id, m.msgId),
+      photo: m.image?.photo == null
+          ? null
+          : PhotoActions(
+              near: service.isNear(conv.peerUserId!),
+              read: () => _store.loadPhoto(conv.id, m),
+              get: () => service.getPhoto(conv.id, m.msgId),
+            ),
+      hasQuote: m.replyTo != null,
+      quoted: m.replyTo == null
+          ? null
+          : _store.findMessage(conv.id, m.replyTo!),
+      myUserId: _store.me.userId,
+      onSenderTap: isRoom && !m.outgoing
+          ? () => _openProfile(m.senderUserId)
+          : null,
+      onReply: canAct ? () => setState(() => _replyTo = m) : null,
+      onLongPress: _selected == null
+          ? (rect) => _openActions(conv.id, m, rect)
+          : null,
+    );
+    return _row(m, view, _selected);
   }
 
   Future<void> _loadImage(String convId, int msgId) async {
@@ -476,6 +556,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
     return _run(context.read<ChatService>().pinMessage(convId, msgId, on));
   }
 
+  /// The reply went out; one you picked meanwhile stays.
+  void _replied(ChatMessage? quoted) {
+    if (_replyTo == quoted) setState(() => _replyTo = null);
+  }
+
   static void _toast(BuildContext context, String message) =>
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
@@ -483,16 +568,20 @@ class _ThreadScreenState extends State<ThreadScreen> {
   /// Long-press: react, reply or copy.
   Future<void> _openActions(String convId, ChatMessage m, Rect rect) async {
     final service = context.read<ChatService>();
-    final connected = context.read<NodeLink>().state == LinkState.connected;
+    final conv = _store.conversation(convId);
+    final connected =
+        context.read<NodeLink>().state == LinkState.connected ||
+        conv != null && service.worksOnline(conv);
+    final public = convId == ChatService.meshRoomId;
     final action = await showMessageActions(
       context,
       anchor: rect,
       outgoing: m.outgoing,
       current: m.reactions[_store.me.userId],
-      canReact: connected && m.status != DeliveryStatus.failed,
-      canReply: m.status != DeliveryStatus.failed,
+      canReact: !public && connected && m.status != DeliveryStatus.failed,
+      canReply: !public && m.status != DeliveryStatus.failed,
       canCopy: !m.concealed,
-      pinned: m.status == DeliveryStatus.failed
+      pinned: public || m.status == DeliveryStatus.failed
           ? null
           : _isPinned(convId, m.msgId),
     );
@@ -518,10 +607,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 
   bool _isPinned(String convId, int msgId) =>
-      _store
-          .conversation(convId)
-          ?.activePins
-          .any((p) => p.msgId == msgId) ??
+      _store.conversation(convId)?.activePins.any((p) => p.msgId == msgId) ??
       false;
 
   Future<void> _options(String convId) async {
@@ -543,7 +629,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
     final yes = await askYesNo(
       context,
-      title: one ? 'Delete this message?' : 'Delete ${messages.length} messages?',
+      title: one
+          ? 'Delete this message?'
+          : 'Delete ${messages.length} messages?',
       body: 'Only from this phone. Others still have ${one ? 'it' : 'them'}.',
       yes: 'Delete',
       danger: true,

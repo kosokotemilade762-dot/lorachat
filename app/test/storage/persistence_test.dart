@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
+import 'package:lorachat/link/couriers.dart';
 import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/notify/notification_sink.dart';
 import 'package:lorachat/protocol/image_payloads.dart';
@@ -106,15 +107,217 @@ Future<void> roundTrip(ChatRepository repo) async {
   ); // rooms keep "sent"
   expect(data.settings['nickname'], 'You');
 
+  final noon = DateTime(2026, 12, 27, 12);
+  for (var i = 0; i < 3; i++) {
+    await repo.saveCarried('c$i', sealed(20, noon.add(Duration(hours: i))));
+  }
+  await repo.saveCarried('c1', sealed(21, noon.add(const Duration(hours: 1))));
+  await repo.removeCarried('c2');
+  await repo.forgetCarriedBefore(noon.add(const Duration(minutes: 1)));
+  final c = (await repo.load()).carried.single;
+  expect(c.frame, hasLength(21));
+  expect(c.at, noon.add(const Duration(hours: 1)));
+  expect((c.boardTries, c.heardTries), (2, 4));
+
+  final kept = [
+    for (var i = 0; i < 3; i++)
+      KeptFrame(
+        room: i == 2 ? 'room:#other' : 'room:#crew',
+        msgId: 0xFFFFFFF0 + i,
+        heardAt: noon.add(Duration(hours: i)),
+        fromBoard: i == 1,
+        frame: Uint8List.fromList([i, 2, 3]),
+      ),
+  ];
+  for (final k in kept) {
+    await repo.saveRecent(k);
+  }
+  await repo.saveRecent(kept[1].withoutFrame());
+  await repo.forgetRecentBefore(noon.add(const Duration(minutes: 1)));
+  final [mine, other] = (await repo.load()).recent;
+  expect([mine.room, mine.msgId], ['room:#crew', 0xFFFFFFF1]);
+  expect([mine.heardAt, mine.fromBoard], [kept[1].heardAt, true]);
+  expect([mine.canPassOn, other.frame], [false, kept[2].frame]);
+
+  const dmId = 'dm:2';
+  SavedPhoto photo(PhotoState s) => SavedPhoto(
+    conversationId: dmId,
+    sender: 1,
+    msgId: 3,
+    info: Uint8List(35),
+    state: s,
+    told: true,
+  );
+  await repo.savePhoto(photo(PhotoState.waiting));
+  await repo.savePhotoBlock(dmId, 1, 3, 1, Uint8List.fromList([3, 4]));
+  await repo.savePhotoBlock(dmId, 1, 3, 0, Uint8List.fromList([1, 2]));
+  final saved = (await repo.load()).photos.single;
+  expect([saved.state, saved.told, saved.sender], [PhotoState.waiting, true, 1]);
+  expect(saved.blocks, {0, 1});
+  expect(await repo.loadPhoto(dmId, 1, 3), isNull);
+  expect(await repo.loadPhoto(dmId, 1, 3, blocks: true), [1, 2, 3, 4]);
+  await repo.savePhoto(photo(PhotoState.complete), data: Uint8List(9));
+  expect((await repo.load()).photos.single.blocks, isEmpty);
+  expect(await repo.loadPhoto(dmId, 1, 3), hasLength(9));
+  expect(await repo.loadPhoto(dmId, 1, 3, blocks: true), isNull);
+  await repo.deleteMessage(dmId, msg(3));
+  expect((await repo.load()).photos, isEmpty);
+  expect(await repo.loadPhoto(dmId, 1, 3), isNull);
+
   again.removeConversation('room:#crew');
   await again.flush();
+  expect((await repo.load()).recent.single.room, 'room:#other');
   expect(
     (await repo.load()).conversations.map((c) => c.id),
     isNot(contains('room:#crew')),
   );
 }
 
+SavedCarried sealed(int bytes, DateTime at) =>
+    (frame: Uint8List(bytes), at: at, boardTries: 2, heardTries: 4);
+
+/// What each version of the app added, exactly as it was released.
+const _added = <int, List<String>>{
+  1: [
+    '''CREATE TABLE conversations(
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+        room_tag INTEGER, peer_user_id INTEGER, unread INTEGER NOT NULL,
+        joined INTEGER NOT NULL, protected_room INTEGER NOT NULL)''',
+    '''CREATE TABLE messages(
+        conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL,
+        text TEXT NOT NULL, outgoing INTEGER NOT NULL, at_ms INTEGER NOT NULL,
+        sender_name TEXT NOT NULL, status TEXT NOT NULL, rssi INTEGER,
+        PRIMARY KEY(conversation_id, sender_user_id, msg_id))''',
+    'CREATE INDEX messages_by_conv ON messages(conversation_id, at_ms)',
+    '''CREATE TABLE peers(
+        user_id INTEGER PRIMARY KEY, nickname TEXT NOT NULL, node_id INTEGER NOT NULL,
+        public_key BLOB NOT NULL, last_seen_ms INTEGER NOT NULL, rssi INTEGER)''',
+    'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  ],
+  2: [
+    'ALTER TABLE peers ADD COLUMN verified INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE peers ADD COLUMN key_changed_from INTEGER',
+  ],
+  3: [
+    'ALTER TABLE messages ADD COLUMN reply_to INTEGER',
+    'ALTER TABLE messages ADD COLUMN reactions TEXT',
+  ],
+  4: ['ALTER TABLE messages ADD COLUMN location TEXT'],
+  5: [
+    'ALTER TABLE messages ADD COLUMN image_offer BLOB',
+    'ALTER TABLE messages ADD COLUMN image_bytes BLOB',
+  ],
+  6: [
+    'ALTER TABLE messages ADD COLUMN sent_at_ms INTEGER',
+    'ALTER TABLE messages ADD COLUMN heard_by INTEGER NOT NULL DEFAULT 0',
+  ],
+  7: ['ALTER TABLE messages ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0'],
+  8: [
+    'ALTER TABLE messages ADD COLUMN extra TEXT',
+    'ALTER TABLE conversations ADD COLUMN extra TEXT',
+    'ALTER TABLE peers ADD COLUMN extra TEXT',
+    'CREATE TABLE deleted_messages(key TEXT PRIMARY KEY, at_ms INTEGER NOT NULL)',
+    'CREATE TABLE blobs(key TEXT PRIMARY KEY, data BLOB NOT NULL)',
+  ],
+  // Only in test builds.
+  9: [
+    'CREATE TABLE carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL)',
+    "INSERT INTO carried VALUES('old', x'00', 1)",
+  ],
+  10: [
+    'DROP TABLE carried',
+    'CREATE TABLE carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL, board_tries INTEGER NOT NULL, heard_tries INTEGER NOT NULL)',
+  ],
+  // Only in test builds.
+  11: [
+    'CREATE TABLE recent(room TEXT NOT NULL, msg_id INTEGER NOT NULL, heard_ms INTEGER NOT NULL, from_board INTEGER NOT NULL, frame BLOB NOT NULL, PRIMARY KEY(room, msg_id))',
+  ],
+};
+
 void main() {
+  for (var version = 1; version <= 11; version++) {
+    test('a real v$version database keeps its chats when it upgrades', () async {
+      sqfliteFfiInit();
+      final dir = await Directory.systemTemp.createTemp('lorachat_old');
+      final path = '${dir.path}/lorachat.db';
+      final db = await databaseFactoryFfi.openDatabase(path);
+      for (var v = 1; v <= version; v++) {
+        for (final sql in _added[v]!) {
+          await db.execute(sql);
+        }
+      }
+      await db.insert('conversations', {
+        'id': 'room:#crew',
+        'kind': 'room',
+        'title': '#crew',
+        'room_tag': 2027,
+        'unread': 2,
+        'joined': 1,
+        'protected_room': 1,
+      });
+      for (var i = 1; i <= 3; i++) {
+        await db.insert('messages', {
+          'conversation_id': 'room:#crew',
+          'sender_user_id': 2,
+          'msg_id': i,
+          'text': 'old $i',
+          'outgoing': 0,
+          'at_ms': 1762560000000 + i,
+          'sender_name': 'Ada',
+          'status': 'delivered',
+          'rssi': -90,
+          if (version >= 3) 'reactions': '9:1',
+          if (version >= 7) 'urgent': 1,
+        });
+      }
+      await db.insert('peers', {
+        'user_id': 2,
+        'nickname': 'Ada',
+        'node_id': 0x2E11,
+        'public_key': Uint8List.fromList(List.filled(32, 7)),
+        'last_seen_ms': 1762560000000,
+        if (version >= 2) 'verified': 1,
+      });
+      await db.insert('settings', {'key': 'nickname', 'value': 'Zoë'});
+      await db.setVersion(version);
+      await db.close();
+
+      // Twice: the upgrade itself, and a normal start after it.
+      for (var start = 0; start < 2; start++) {
+        final repo = await SqliteChatRepository.open(
+          factory: databaseFactoryFfi,
+          path: path,
+        );
+        final data = await repo.load();
+        final c = data.conversations.single;
+        expect([c.title, c.roomTag, c.unread], ['#crew', 2027, 2]);
+        expect(c.messages.map((m) => m.text), ['old 1', 'old 2', 'old 3']);
+        expect(c.messages.first.reactions, version >= 3 ? {9: 1} : isEmpty);
+        expect(c.messages.first.urgent, version >= 7);
+        expect(data.peers.single.publicKey, List.filled(32, 7));
+        expect(data.peers.single.verified, version >= 2);
+        expect(data.settings['nickname'], 'Zoë');
+        expect(data.deleted, isEmpty);
+        expect(data.carried, hasLength(start));
+        expect(data.recent, hasLength(start));
+        expect(data.photos, isEmpty);
+        await repo.setBlob('pic:me', Uint8List(3));
+        await repo.saveRecent(
+          KeptFrame(
+            room: 'room:#crew',
+            msgId: 1,
+            heardAt: DateTime(2026, 12, 30),
+            fromBoard: true,
+            frame: Uint8List(20),
+          ),
+        );
+        await repo.saveCarried('k', sealed(20, DateTime(2026, 12, 27)));
+        await repo.close();
+      }
+      await dir.delete(recursive: true);
+    });
+  }
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test('memory repository round trip', () => roundTrip(MemoryChatRepository()));
 

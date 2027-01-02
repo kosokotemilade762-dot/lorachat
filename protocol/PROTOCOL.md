@@ -13,11 +13,11 @@ General rules:
 - Text is UTF-8.
 - "Reserved" values must be sent as 0. Receivers ignore them, and relays preserve them unchanged.
 
-**These are the only protocols LoRaChat speaks (fix 9, DECISIONS #81).** There is no server,
-account, sync or telemetry protocol. The one other network use is the app's explicit "save this
-map area" download: plain HTTPS GETs of OpenStreetMap tiles (`tile.openstreetmap.org/{z}/{x}/{y}.png`),
+**These are the only protocols LoRaChat speaks (DECISIONS #81, #135).** There is no server of ours, and no
+account or telemetry protocol. Messages may also go to public internet relays (§8). The one other network use is the app's explicit "save this
+map area" download: plain HTTPS GETs of OpenFreeMap tiles (`tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf`),
 made only when the user taps download. No user data is sent; requests carry only the app's
-User-Agent, as the OSM tile policy asks. Room invites travel as QR codes (§5.12), never over
+User-Agent, as OpenFreeMap's terms ask. Room invites travel as QR codes (§5.12), never over
 a network.
 
 ---
@@ -86,7 +86,9 @@ The encoder refuses `len` > 187, `ttl` > 7, `type` > 15, and `flags` > 15.
 | 7 | `IMG_CHUNK` | recipient's node | §3.8.3 |
 | 8 | `IMG_REQ` | the image sender's node | §3.8.4 |
 | 9 | `ROOM_ACK` | `0xFFFF` | §3.9 (DECISIONS #76) |
-| 10–14 | reserved | | |
+| 10 | `BRIDGED` | `0xFFFF` | §3.10 (DECISIONS #118) |
+| 11 | `LOC_LIST` | `0xFFFF` | §3.11 (DECISIONS #118) |
+| 12–14 | reserved | | |
 | 15 | `DEBUG` | `0xFFFF` | Plain ASCII text from a node's serial console (Phase 3 radio tests, DECISIONS #51). Not encrypted. Apps ignore it. |
 
 ---
@@ -97,14 +99,36 @@ The encoder refuses `len` > 187, `ttl` > 7, `type` > 15, and `flags` > 15.
 
 ### 3.1 ANNOUNCE (plaintext, public)
 
+**Short form**, 33–48 bytes:
+
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 32 | X25519 public key |
 | 32 | 1–16 | nickname, UTF-8, which fills the rest of the payload |
 
-Invalid if:
-- the payload is shorter than 33 or longer than 48 bytes;
-- the nickname isn't valid UTF-8.
+**Signed form** (DECISIONS #110), 135–150 bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 32 | X25519 public key |
+| 32 | 32 | Ed25519 public key (`sign_key`, §5.13) |
+| 64 | 4 | `at`: Unix seconds, by the sender's clock |
+| 68 | 2 | `node`: the board the sender uses, `0xFFFF` = none |
+| 70 | 64 | signature (§5.13) |
+| 134 | 1–16 | nickname |
+
+Invalid if the length fits neither form, or the nickname isn't valid UTF-8.
+
+What a receiver does with one:
+- **Signed, heard over LoRa:** ignored if `node` isn't the frame's `src` (somebody sent it on).
+- **Signed:** ignored if the signature is wrong, if `sign_key` isn't the one already known for that
+  person, or if `at` is older than the last one accepted (unless that one is in the future: their
+  clock was wrong). Otherwise it sets their name, `sign_key` and board.
+- **Short:** introduces somebody new. It never changes the name or board of a person whose
+  `sign_key` is known, or of a contact.
+- If the X25519 key differs from the one known for that `user_id`, both forms are ignored.
+
+A board's peer cache keeps a signed announce when a short one from the same person follows.
 
 ### 3.2 ROOM_MSG
 
@@ -180,7 +204,8 @@ but a typed body. Byte 8 is the body kind:
 | `0xFB` | `SOS` | see §3.6.2 | "I need help", with position if known. Only sent in #mesh (Phase 6c). |
 | `0xFC` | `URGENT` | text (1–140 B UTF-8) | A message the receiver's phone alerts loudly and repeats until it's opened (fix 10, DECISIONS #79). |
 | `0xFD` | `EXTENDED` | `sub` (1) + body, see §3.6.3 | Effects, disappearing timers, pins, polls, group SOS, profiles (DECISIONS #91). |
-| `0xFE`–`0xFF` | reserved | — | Invalid (ignored). |
+| `0xFE` | `SIGNED` | signature (64) + another body, its kind byte included | See §3.6.4. |
+| `0xFF` | reserved | — | Invalid (ignored). |
 
 - `ref_msg_id` is the `msg_id` of the frame that carried the referenced message. msg_ids are
   random 32-bit values, so a reference is looked up within one conversation only.
@@ -188,8 +213,7 @@ but a typed body. Byte 8 is the body kind:
 - A REACTION is invalid if it isn't exactly 14 bytes, or if `reaction` > 6.
 - A REPLY is invalid if it is shorter than 13 bytes or its text breaks the rules above.
 - An URGENT is invalid if its text is empty (9 bytes in all) or breaks the rules above.
-  Receivers alert for it only in DMs and joined rooms other than #mesh, at most once per sender
-  per 10 minutes; anything else shows as an ordinary message (DECISIONS #79).
+  Receivers alert for it at most once per sender per 10 minutes; anything else shows as an ordinary message (DECISIONS #79).
 - Older apps reject typed bodies as invalid UTF-8, so they silently ignore them.
 
 Size check (worst case, a REPLY with 140 bytes of text, 153-byte plaintext):
@@ -253,16 +277,28 @@ Invalid if: shorter than 19 bytes; the note is longer than 100 bytes or isn't va
 `state` > 1; exactly one of `lat_e7` / `lon_e7` is `0x7FFFFFFF`; a known position is out of
 range.
 
+- **#mesh only carries the public SOS** (DECISIONS #125). Apps send nothing else there, and ignore anything else they
+  hear there: not shown, no `ROOM_ACK`. Older apps used it as a public chat.
 - SOS is sent **only in #mesh** (whose key everyone has) with **TTL 4** (the boards' cap, §6.4), so every app within
   reach can read it.
 - While active, the sender repeats it every **60 seconds** with a new `msg_id` and the latest
   position. `CANCELLED` is sent twice, 15 seconds apart.
 - Receivers show one SOS per sender: a repeat updates it in place. An SOS always alerts, even
   when #mesh notifications are off (DECISIONS #57).
-- Anyone can send an SOS under any nickname, as with any #mesh message (§7.5 of PLAN.md).
+- Anyone can send an SOS under any nickname, as with any #mesh message (§7.5 of PLAN.md). So apps
+  sign theirs (§3.6.4) and receivers say whether it is **confirmed**.
+
+**Old copies** (DECISIONS #111): for each person and chat a receiver remembers the newest `sent_at` of
+their live share and SOS, also after a restart, and ignores anything older. If that newest one is in
+the future, their clock was wrong: then an end counts unless it was sent before the running one began,
+and so does an update from about now. Without a time (`sent_at` 0), only an end counts, and a signed one
+only if nothing with a time came before it. One from the **same second** as the newest is a copy: it
+doesn't start one that is over again (DECISIONS #120). The remembered times are limited per chat, and
+confirmed ones apart, so made-up senders can't push out somebody else's. A
+position sent more than 2 minutes before it was heard is shown with the time it was sent.
 
 Size check: LOCATION in a DM payload is 4 + 12 + 20 + 16 = 52 bytes (65-byte frame). The
-largest SOS is 2 + 12 + 119 + 16 = 149 bytes (162-byte frame). Both fit in 187.
+largest unsigned SOS is 2 + 12 + 119 + 16 = 149 bytes (162-byte frame). Both fit in 187.
 
 Older apps treat `0xFA`/`0xFB` as reserved (invalid) and ignore them, as §3.6.1 intended.
 
@@ -286,6 +322,12 @@ update**. Boards see nothing new.
 | 9 | `SOS_SEEN` | `to_user` (4) + `sos_id` (4) | private rooms |
 | 10 | `PROFILE_REQ` | `code` (8) + `have_version` (2) + `want_pic` (1: 0 or 1) | DMs |
 | 11 | `PROFILE` | `version` (2, not 0) + `avatar` (4) + `pic` (1) + bio (0–80 B UTF-8) | DMs |
+| 12 | `FIND_REQ` | `to_user` (4) | rooms, DMs |
+| 13 | `PLACE` | §3.6.5 | private rooms |
+| 14 | `PLACES_REQ` | §3.6.5 | private rooms |
+| 15 | `HIST_REQ` | §3.6.6 | private rooms |
+| 16 | `HIST_MSG` | §3.6.6 | private rooms |
+| 17 | `PHOTO_INFO` | §3.8.6 | DMs |
 
 Every length is exact unless a text ends the body; anything else is invalid.
 
@@ -296,19 +338,25 @@ bytes of plaintext, a 200-byte frame):
 - low 4 bits = **timer**: 0 off, 1 = 5 min, 2 = 1 h, 3 = 8 h, 4 = 24 h, 5 = 7 days; 6–15 invalid.
 
 `style` 0 is invalid: such a message uses the plain formats (§3.6, `REPLY`), which older apps
-can read. RICH_TEXT and RICH_REPLY are ACKed and retried like any text (§5.8, §5.11). In #mesh,
-receivers show effects 5–7 as none.
+can read. RICH_TEXT and RICH_REPLY are ACKed and retried like any text (§5.8, §5.11).
 
 **Disappearing messages.** Each message carries its own timer, so it works even if someone missed
 the `TIMER_SET`. It counts down on each phone separately: from when it's **read** there, and on
 the sender's phone from when it was sent. The newest `TIMER_SET` (by `sent_at`) is the chat's
 setting. Thumbnails and polls have no timer field and use the receiver's setting for the chat.
 
-**Pins, votes, timer, poll, close:** when two disagree, the newer `sent_at` wins. In rooms these
+**Pins, votes, timer, poll, close:** when two disagree, the newer `sent_at` wins. A pin, vote or timer
+dated more than **5 minutes** after the receiver's own clock is ignored, or it would win for years
+(DECISIONS #120). In rooms these
 frames are sent a **second time, byte for byte, 20 s later**, like room locations (§3.6.2); in DMs
 they are ACKed. At most 3 pins show (the newest). Only the poll's sender can close it; `counts` is
 what the sender's phone counted. Question 1–60 B, choices 1–20 B: the largest poll is 156 bytes of
 plaintext, one full frame.
+
+**FIND_REQ** (DECISIONS #118): somebody opened the arrow to `to_user`, who shares live in this chat.
+Their phone sends a position every **20 s** for **5 min**, then stops until asked again. It ignores
+requests over 2 min old, ones in a chat where it shares nothing, and all of them while its share is
+approximate, while it already does this, or if the sender is linked by Bluetooth.
 
 **GROUP_SOS** is an SOS only one room can read. Position, accuracy and `state` are as in §3.6.2.
 `type`: 0 none, 1 medical, 2 lost, 3 unsafe, 4 other (others = none). `sos_id` is random and stays
@@ -325,8 +373,103 @@ sends `PROFILE_REQ` with the code from the QR; a wrong code gets no answer. The 
 number that changes with the picture; a receiver without that picture asks again with `want_pic` =
 1 and gets an `IMG_OFFER` with `mime` 2, whose chunks it requests at once. After a change, the owner
 sends the new `PROFILE` to people who have the code when they're next heard, at most once an hour
-each. A receiver ignores a `PROFILE` or `mime` 2 offer from someone whose code it never scanned.
+each. A receiver ignores a `PROFILE` or `mime` 2 offer from someone whose code it never scanned, a
+`PROFILE` with an older `version` than it has (counted round: 1 comes after 65535), and an offer it didn't
+ask for or that was written over an hour before it asked (DECISIONS #120).
 `avatar` = character, color, face, accessory, one byte each (values past the app's list wrap).
+
+#### 3.6.4 Signed bodies (DECISIONS #110)
+
+Used for the public `SOS` and for `GROUP_SOS`, both `ACTIVE` and `CANCELLED`:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 8 | sender `user_id` + `sent_at` |
+| 8 | 1 | `0xFE` |
+| 9 | 64 | signature (§5.13) |
+| 73 | ≥ 1 | the body as it would be without a signature, kind byte first |
+
+Invalid if there is no body, or it is `SIGNED` itself. The app limits the note to **62 bytes**, type
+tag included: a `GROUP_SOS` is then 2 + 12 + 8 + 65 + 17 + 62 + 16 = 182 bytes, which fits an envelope
+(§3.10).
+Receivers still accept unsigned ones with notes up to 100 bytes, and signed ones up to 67.
+
+A receiver sorts each SOS into:
+- **confirmed**: signed with the `sign_key` we know for that person;
+- **unknown**: signed, but we don't know their key. The sender announces (signed) right after the
+  first SOS and after "I'm safe"; when that arrives, the newest unknown one is checked again;
+- **not confirmed**: no signature, or a wrong one.
+
+All three alarm: a real one must never be missed. The app says when it isn't confirmed. Then:
+- while a confirmed SOS is on, only a confirmed update or "I'm safe" changes it;
+- an "I'm safe" that isn't confirmed doesn't end an unknown one; the app says that it came;
+- a confirmed SOS alarms again if the user had already put away one that wasn't confirmed.
+
+Ordinary room messages are **not** signed. In the simulator, with 50 people, 65 more bytes on each took
+delivery from 91% to 82%. See §5.14 for what is checked instead.
+
+#### 3.6.5 Places (DECISIONS #122)
+
+A place is a mark on the map that everyone in a private room sees until somebody removes it.
+
+`PLACE` (sub 13) is one version of one place. `at` and `by` say when it was made and by whom, which isn't
+always who sent this copy:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `place_id`: random, the same for every version |
+| 4 | 4 | `by`: `user_id` of who made this version |
+| 8 | 4 | `at`: when, unix seconds, not 0 |
+| 12 | 4 | `lat_e7`, as in §3.6.2 |
+| 16 | 4 | `lon_e7` |
+| 20 | 1 | `type`: 0 something else, 1 bathroom, 2 water, 3 food, 4 parking, 5 meet-up, 6 first aid, 7 exit; others are shown as 0 |
+| 21 | 1 | `state`: 1 there, 0 removed |
+| 22 | 4 | `meet_at`: for a meet-up, unix seconds; 0 = no time |
+| 26 | 0–24 | name, UTF-8 |
+
+**Which version wins:** the later `at`; at the same `at` the higher `by`. A new version of a place is dated at
+least 1 s after the one it replaces. A receiver ignores one dated more than 5 min ahead of its clock. A
+removal keeps the other fields, so anyone can put the place back (a new version with `state` 1).
+
+**Limits:** a phone keeps the newest 30 places of a room and the newest 15 removals (by `at`, then `by`,
+then `place_id`), and the app doesn't add a 31st place.
+
+A new version is sent like a pin: twice, 20 s apart. One made without a board is sent that way after
+connecting, still with its own `at`. A copy for somebody who missed it is sent once.
+
+`PLACES_REQ` (sub 14) asks for what the sender missed. Its body is 0 to 45 version hashes of 3 bytes each,
+one for everything the sender keeps for this room, removals too. A **version hash** is FNV-1a (32 bits) over
+`place_id`, `at` and `by` (4 bytes each, big-endian), with the highest byte XORed into the lowest and then
+cut off.
+
+- **Ask** a random 2–20 s after the board or the first phone connects, after joining a room, and when the map
+  opens. While a room has places, also about every 30 min. At most once per 10 min and room: earlier
+  questions wait until then. One that didn't get out is tried again after 30 s, 5 times at most.
+- **Answer** with every version you have that isn't in the list, newest first: the first after a random
+  1–8 s, then one every 6 s. When somebody else sends one, skip that one; if
+  their `user_id` is lower than yours, also wait 13–16 s, so that one phone does the work. Another request
+  meanwhile only adds to what you send.
+- Ignore a request whose `sent_at` is more than 5 min from your clock: it may be a recording, sent to fill
+  the channel with answers.
+- A request that lists exactly what you have counts as your own: you are up to date.
+- A request that lists something you don't have: ask yourself, after a random 5–30 s, within the limit above.
+
+A member of the room can write any `by` and `at` in a copy. They could already mark and remove everything.
+
+#### 3.8.6 Full photos (DECISIONS #128)
+
+`PHOTO_INFO` (`EXTENDED` sub 17, in a DM) says that a full photo belongs to a thumbnail that was sent. Exactly 35 bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `offer_msg_id`: the `msg_id` of the thumbnail's `IMG_OFFER` |
+| 4 | 8 | `key_salt`: random, for `photo_key` (§5.15) |
+| 12 | 3 | `size` in bytes, 1 … 307,200 |
+| 15 | 16 | `hash`: the first 16 bytes of SHA-256(the whole photo) |
+| 31 | 2 | `width` in pixels, 1 … 1024 |
+| 33 | 2 | `height` in pixels, 1 … 1024 |
+
+The photo itself only goes over a direct phone link (§7.9), never over LoRa.
 
 ### 3.9 ROOM_ACK (DECISIONS #76)
 
@@ -338,12 +481,95 @@ apps hear it too and hold back their own ACK (§5.11).
 | 0 | 2 | `room_tag` (of the acked message's room) |
 | 2 | 2 | `acked_src`: the acked ROOM_MSG frame's `src` node |
 | 4 | 4 | `acked_msg_id` |
-| 8 | 8 | `mac` = the first 8 bytes of HMAC-SHA256(room_key, `"room-ack"` ‖ acked_src ‖ acked_msg_id) |
+| 8 | 8 | `mac` = the first 8 bytes of HMAC-SHA256(room_key, `"room-ack"` ‖ acker_src ‖ acked_src ‖ acked_msg_id) (§5.10) |
 
 Invalid unless the payload is exactly 16 bytes. The ACKer is the frame's own `src` node: the
 sender counts distinct ones ("heard by 3"). Apps send it with **TTL 0**, so it goes one hop
 (the ACKer heard the message straight from the sender's board, §5.11) and is never relayed;
-a board that gets one with a higher TTL relays it like any frame (priority ACK, §6.4).
+a board that gets one with a higher TTL relays it like any frame (priority ACK, §6.4), and
+apps ignore it.
+
+### 3.10 BRIDGED (type 10, DECISIONS #118)
+
+A frame from one network (LoRa boards, or phone links, §7) carried over the other. A board writes its
+own node ID into what its phone sends and AD covers it (§3.7), so the frame can't be passed on as it
+is. The outer frame has the inner frame's `msg_id` and `dst` = broadcast.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | bit 7: the inner `src` is a board (1) or a phone ID (0); bits 6–4: 0; bits 3–0: inner type |
+| 1 | 2 | inner `src` |
+| 3 | 2 | inner `dst` |
+| 5 | 0–182 | inner payload, unchanged |
+
+Invalid if: shorter than 5 bytes; bits 6–4 aren't 0; the inner type isn't 1, 2, 3, 4 or 11.
+
+The receiver rebuilds the inner frame with the outer `msg_id` and handles it as if it had come over
+the inner network. AD is that of the inner frame. An inner payload over 182 bytes can't cross.
+
+### 3.11 LOC_LIST (type 11, DECISIONS #118)
+
+The live positions of several members of one room in one frame, written by a member.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `room_tag` |
+| 2 | 12 | `nonce` |
+| 14 | ≥ 40 | `ciphertext ‖ tag`, sealed like a ROOM_MSG |
+
+Plaintext:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | the writer's `user_id` |
+| 4 | 4 | `sent_at` (Unix seconds) |
+| 8 | 8 | start point: latitude, longitude (§3.6.2) |
+| 16 | 8 × n | n = 1–16 people |
+
+Each person: `user_id` (4), offset (3), `age` (1, in steps of 5 s before `sent_at`, 255 = 1275 s or more).
+The offset is two signed 12-bit numbers, latitude first, in steps of 180 × 10⁻⁷ degrees from the start
+point (about 2 m north-south), rounded to the nearest step, halves away from 0. Somebody out of range
+(−2047 … 2047) goes in another list.
+
+Invalid if: the plaintext isn't 16 + 8 × n bytes with n = 1–16; the start point is out of range or
+unknown; an offset is −2048; a position is out of range; a `user_id` is there twice.
+
+A receiver only uses an entry to move a live share that it already has in that room, from that person,
+with an older position. A list never starts or ends a share and never touches an SOS. Positions from
+DMs never go in a list.
+
+#### 3.6.6 Getting missed messages over LoRa (DECISIONS #127)
+
+Only on a tap. For phones linked over Bluetooth, §7.8 does it by itself.
+
+A **message code** is the lowest 3 bytes of a `msg_id`.
+
+`HIST_REQ` (sub 15), "what did I miss?":
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | `oldest_s`: 0 if the list is all the sender has of the last 6 hours; otherwise the age in seconds of the oldest message listed, up to 21,600 |
+| 2 | 0–60 | the message codes of the newest messages the sender has, at most 20 |
+
+`HIST_MSG` (sub 16), one message of somebody, passed on:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `from_user`: who wrote it |
+| 4 | 4 | `msg_id` of the original |
+| 8 | 4 | `sent_at` of the original |
+| 12 | 1–130 | text, UTF-8; a longer one is cut and ends with "…" |
+
+Invalid: another length, `oldest_s` over 21,600, or an empty text. A `HIST_MSG` is at most 152 bytes of plaintext, so it fits the
+envelope (§3.10). It is only as true as the member who passes it on: the app says who that was, and never passes such a copy on.
+
+- **Ask** only when the user taps, at most once per 10 min and group.
+- **Answer** with the newest 5 texts, replies and urgent texts at most that aren't in the list (if `oldest_s` isn't 0: none older), as plain
+  text: the first after a random 1–8 s, then one every 6 s, your own messages first, the rest in any order. When somebody else sends one, skip it; if their
+  `user_id` is lower than yours, also wait 13–16 s.
+- At most 20 answers per hour and group, one request per person and group in 10 min, none for a request whose `sent_at` is more than
+  5 min from your clock, and none while an SOS is active. Your own unsent messages go first.
+- A receiver shows one only if its `sent_at` is within 6 hours, and only once. When the sealed original comes later, it takes the copy's place.
 
 ### 3.7 Associated data (AD) for encryption
 
@@ -481,7 +707,8 @@ There is one GATT write (phone → node, `RX` characteristic) or notification (n
 
 ### 4.0 GATT service (Phase 4, DECISIONS #62)
 
-The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case hex).
+The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case hex), or by its
+board name if it has one (`SET_NAME`, §4.1).
 
 | What | UUID | Properties |
 |---|---|---|
@@ -493,6 +720,13 @@ The node is a BLE peripheral named `LoRaChat-XXXX` (XXXX = node ID, upper-case h
 
 - The advertising packet carries the 128-bit service UUID; the name goes in the scan response.
   Phones scan for the service UUID, not the name.
+- **Only paired phones** (DECISIONS #108). The node asks every phone to encrypt the link (bonding, LE
+  Secure Connections, no code) and until then holds back what it writes and sends it nothing.
+  - The first phone to pair owns the board. After that a new phone can pair only within **2 minutes**
+    after the BOOT button was held for **3 s** (or `pair` on the USB console), one phone each time.
+  - A phone that isn't let in is disconnected: after 8 s, or 60 s if it might still pair.
+  - At most 3 phones; a fourth replaces the oldest. `forget` on the USB console removes all of them,
+    `lock off` lets any phone in.
 - One phone at a time. The node stops advertising while a phone is connected and starts
   again when it disconnects.
 - After connecting, the phone requests MTU 247 and subscribes to `TX`, then sends
@@ -511,12 +745,16 @@ Kinds `0x01–0x7F` go phone → node; kinds `0x81–0xFF` go node → phone.
 | kind | Name | Body |
 |---|---|---|
 | `0x01` | `SEND` | `type` (1), `dst` (2), `ttl` (1), `msg_id` (4), payload (0–187, the rest) |
-| `0x02` | `GET_INFO` | empty → the node replies with `NODE_INFO` |
+| `0x02` | `GET_INFO` | empty → the node replies with `NODE_INFO`, then `NODE_NAME` |
 | `0x03` | `GET_PEERS` | empty → the node replies with one `PEER` per cached announce |
 | `0x04` | `SET_TTL` | `ttl` (1), range 1–7 on the wire; the board keeps at most 4 (§6.4) |
 | `0x05` | `SET_RADIO` | `air_rate` (1): 0 = 2.4, 1 = 4.8, 2 = 9.6, 3 = 19.2 kbps. The node switches its radio, saves the choice, and answers with `STATUS`. |
 | `0x06` | `GET_STATUS` | empty → the node replies with `STATUS` |
 | `0x07` | `SET_POWER` | `tx_power` (1, dBm, 5–22). The node sets its radio's TX power, saves it, and answers with `STATUS` (fix 8, DECISIONS #80). A radio with fixed power (the E220 build: 22 dBm) keeps its power; `STATUS` shows what it really uses. |
+| `0x08` | `SET_NAME` | `name` (0–20 bytes UTF-8, the rest; empty = no name). The node saves it, advertises it, and answers with `NODE_NAME` (DECISIONS #115). |
+
+A board name has no bytes below `0x20` and no `0x7F`. Any phone that is let in (§4.0) can set it. It is
+public: every phone that scans sees it. (Codes `0x05` and `0x85` meant this on the old `phase-4` branch.)
 
 For `SEND`, the node builds the frame with `ver` = 1, `flags` = 0, and `src` = its own ID.
 It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
@@ -531,9 +769,11 @@ It clamps `ttl` to the range 0–4 (§6.4), then always answers with `TX_DONE`.
 | `0x84` | `PEER` | `rssi` (1, signed dBm), `age_s` (2, seconds since heard, saturates at 65535), announce frame (13–200 bytes) |
 | `0x85` | `STATUS` | `queue_depth` (1), `img_queued` (1), `radio` (1), `air_rate` (1), `max_frame` (1), `airtime_ms` (2), then optionally (fix 8): `tx_power` (1, signed dBm), `tx_count` (4, frames transmitted since power-on), `air_s` (4, seconds on air since power-on) |
 | `0x86` | `STORED` | `rssi` (1, signed dBm), `age_s` (2, seconds since the board heard it, saturates at 65535), frame (13–200 bytes). Same layout as `PEER`. |
+| `0x87` | `NODE_NAME` | `name` (0–20 bytes UTF-8, the rest; empty = no name). Sent after `NODE_INFO` when the phone asks `GET_INFO`, and in answer to `SET_NAME`. |
 
 `TX_DONE.status` values:
-- 0 = `SENT` (transmitted over LoRa)
+- 0 = `SENT` (transmitted over LoRa; sent once the radio module says it's done, not when it
+  takes the frame)
 - 1 = `QUEUE_FULL`
 - 2 = `INVALID` (the SEND couldn't be framed)
 - 3 = `RADIO_ERROR`
@@ -562,11 +802,14 @@ as received, so the app re-validates it with the frame decoder.
 
 **Board inbox (`STORED`, fix 3, DECISIONS #77).** While no phone is connected, the board keeps
 the frames it would have sent as `RECV` in a ring of **32**, except `ANNOUNCE` (the peer
-cache has those), `ROOM_ACK` and `PING`. When it's full, the oldest **broadcast** frame is
-dropped first, then the oldest frame (so DMs to this board outlast room chatter). Frames older
+cache has those), `ROOM_ACK`, `PING`, `IMG_CHUNK` and `IMG_REQ`. When it's full, the oldest **broadcast** frame is
+dropped first, then the oldest one from a node whose ANNOUNCE isn't in the peer cache, then the
+oldest frame. A new frame never pushes out one that ranks above it: it is dropped instead
+(DECISIONS #113). Frames older
 than **1 hour** are dropped. After a phone connects (and subscribes), the board sends them as
 `STORED`, **oldest first**, a few at a time so live traffic still gets through, and empties
-the ring. The app handles `STORED` like `RECV`, but the message was received `age_s` seconds
+the ring. A frame leaves the ring only when the Bluetooth link has passed it on: if the phone
+drops off first, it gets it again on the next connection (the app ignores copies). The app handles `STORED` like `RECV`, but the message was received `age_s` seconds
 ago (that's the "received" time it shows). Older apps ignore it (unknown kind).
 
 ### 4.3 BLE decode errors
@@ -670,7 +913,11 @@ The app sends its ANNOUNCE (§3.1):
 - 1–7 s after it hears a live ANNOUNCE from someone it didn't know, so a phone that joins later
   also learns about everyone already there;
 - when the app comes back to the foreground;
-- every 10 min ± 2 min (uniform random jitter; slower in a crowd, §6.4).
+- every 10 min ± 2 min (uniform random jitter; slower in a crowd, §6.4);
+- right after an SOS starts, and with "I'm safe".
+
+All of these are in the signed form, except two out of three of the regular ones: the signed form is
+three times as long. Phone links (§7) always get the signed form.
 
 The "someone new" and "foreground" announces are skipped if the app announced in the last 60 s
 (DECISIONS #88).
@@ -684,12 +931,18 @@ lorachat:v1:<base64url(X25519 public key), 43 characters, no '=' padding>
 ```
 
 That's 55 characters in total. A scanner accepts the code only if it has this prefix and decodes
-to exactly 32 bytes. Apps now show **version 2**, which adds a random 8-byte **profile code**
-(§3.6.3), and still accept version 1 (it verifies, but gives no profile):
+to exactly 32 bytes. Version 2 adds a random 8-byte **profile code** (§3.6.3), and **version 3**, which
+apps show now, also the Ed25519 `sign_key` (§5.13). Scanners still accept versions 1 and 2:
 
 ```
 lorachat:v2:<base64url(X25519 public key), 43 characters>:<base64url(profile code), 11 characters>
+lorachat:v3:<X25519 key, 43>:<sign_key, 43>:<profile code, 11>
 ```
+
+The code isn't signed, and nobody can check that its two keys belong together: anyone can put a friend's
+X25519 key next to a `sign_key` of their own. So a `sign_key` from a scan is taken if none is known, but one
+that differs from the known one only **replaces it after the user said** that the code is on that person's
+own phone (DECISIONS #121).
 
 "Reset my QR code" makes a new profile code, so old photos of the QR stop working for profiles.
  Leading and trailing whitespace is ignored. The scanned key is accepted
@@ -707,9 +960,11 @@ Defined in PLAN.md §7.2; timing in DECISIONS #37.
 
 ### 5.10 ROOM_ACK MAC
 
-`mac` = the first 8 bytes of **HMAC-SHA256**(`room_key`, `"room-ack"` ‖ acked_src as 2 bytes
-big-endian ‖ acked_msg_id as 4 bytes big-endian). Only members (who have the room key) can make
-one; in #mesh that is everyone.
+`mac` = the first 8 bytes of **HMAC-SHA256**(`room_key`, `"room-ack"` ‖ acker_src ‖ acked_src ‖
+acked_msg_id), the nodes as 2 bytes and the id as 4, big-endian. `acker_src` is the ROOM_ACK frame's
+own `src` (DECISIONS #112), so a recorded ACK can't be sent again as somebody else's. Only members
+(who have the room key) can make one; in #mesh that is everyone, and a member can still make several
+with different `src`. So "heard by N" is a hint, not a proof.
 
 ### 5.11 Delivery ticks, room ACKs and retries (DECISIONS #76)
 
@@ -762,16 +1017,59 @@ lorachat:room1:<name without '#'>:<base64url(room_key), 43 characters, no '=' pa
 A scanner accepts the code only if it has the `lorachat:room1:` prefix, the name is valid, the
 key decodes to exactly 32 bytes, and `p` is `0` or `1`; whitespace around it is ignored. The
 room tag is computed from the key as usual. Joining a room you already have with a different
-key replaces it (same as typing a different password).
+key replaces it and deletes its messages (same as typing a different password), so the app asks first.
 
 Example: room `#crew`, key bytes 0x00…0x1F, with a password:
 `lorachat:room1:crew:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8:1`
+
+### 5.13 Signatures (DECISIONS #110)
+
+**Ed25519** (RFC 8032). The seed is derived, so there is still one secret per person:
+
+`seed` = HKDF-SHA256(IKM = X25519 private key, salt = `"lorachat-sign-v1"`, info = empty, 32 bytes)
+
+| What | Signed bytes |
+|---|---|
+| ANNOUNCE | `"lorachat-announce-v1"` ‖ X25519 key ‖ `sign_key` ‖ `at` (4) ‖ `node` (2) ‖ nickname |
+| SOS | `"lorachat-sos-v1"` ‖ SHA-256(room key) ‖ the inner plaintext without the signature (sender, `sent_at`, body) |
+
+Nothing ties a `sign_key` to an X25519 key in public. The first signed ANNOUNCE for a key is believed
+and its `sign_key` kept; a QR scan corrects it (§5.7). The first isn't always the real one, so a valid
+signed ANNOUNCE with **another** `sign_key` changes nothing but is remembered: a contact gets a warning,
+and an SOS signed with that second key is shown as **disputed**, apart from a confirmed one, so that
+neither can hide, change or end the other (DECISIONS #121). Vectors: `vectors.json` → `crypto.signatures`.
+
+### 5.14 Whose board (DECISIONS #110)
+
+Boards put their own id in `src`. Two checks use that, and cost no bytes:
+- A room message that names someone whose `sign_key` we know, from another board than theirs, is shown
+  with a warning. A reaction, vote, pin, timer or location like that is ignored. This stops a changed
+  app, not a changed radio: a group member who builds one can still write as another member.
+- An envelope's inner `src` (§3.10) is chosen by whoever wrote it. Over LoRa, a room message in one that names
+  someone whose `sign_key` we know counts as from another board, unless their newest signed ANNOUNCE came in an
+  envelope and names no board (or a DM from them did), in the last 40 min.
+- A DM is tried with the key of every contact, not only of those on the sending board. If it opens and
+  is newer than their last proof, that board is theirs now.
 
 ### 5.9 Image keys and request MACs
 
 Defined in §3.8: `img_key` (HKDF-SHA256 from `dm_key` and the offer's `key_salt`), chunk
 encryption (ChaCha20-Poly1305, counter nonce, 4-byte AD) and the `IMG_REQ` MAC
 (HMAC-SHA256, truncated to 8 bytes). Vectors: `vectors.json` → `crypto.image`.
+
+### 5.15 Group codes and photo keys (DECISIONS #127, #128)
+
+- **Group code** (§7.8) = the first 4 bytes of **HMAC-SHA256**(`room_key`, `"hist"` ‖ sender's `user_id` ‖ receiver's
+  `user_id` ‖ sender's `nonce` ‖ receiver's `nonce`), the ids as 4 bytes, big-endian. Only a member can make or recognize it. Both
+  nonces are new on every link, so a stranger can't tell which groups somebody is in, or that two phones share one, and a
+  recorded code proves nothing later (DECISIONS #134). `HELLO` proves nothing (§7.3), so somebody who stands between two members
+  **at that moment** and passes everything on can still see that they share a group. They can't read any message.
+- `photo_key` = HKDF-SHA256(IKM = `dm_key`, salt = `key_salt` from the `PHOTO_INFO`, info = `"lorachat-photo-v1"`, 32 bytes).
+- A photo piece is sealed with ChaCha20-Poly1305: key `photo_key`, nonce = 10 zero bytes ‖ `index` (2), AD = `0x08` ‖
+  `offer_msg_id` (4) ‖ `index` (2). Each photo has a fresh `key_salt`, so the nonces never repeat under one key.
+- `PHOTO_GET`'s `mac` = the first 8 bytes of HMAC-SHA256(`photo_key`, `"photo-get"` ‖ `offer_msg_id` ‖ `first` ‖ `bits`).
+
+Vectors: `vectors.json` → `crypto.history` and `crypto.photo`.
 
 ---
 
@@ -834,7 +1132,7 @@ Boards look only at the frame `type` (never the payload):
   is heard (text frames need 2 copies, `suppressAfter`).
 - At most 4 `IMG_*` frames in the 16-frame queue. When the queue is full, `IMG_*` frames are
   dropped first (the phone gets `TX_DONE` `QUEUE_FULL` for its own, and sends it again).
-- Image frames are never kept for store-and-forward.
+- `IMG_CHUNK` and `IMG_REQ` are never kept for store-and-forward; an `IMG_OFFER` is (§4.2).
 
 These values come from the 20-node simulator (`tools/sim`, DECISIONS #69). With one 900-byte
 thumbnail every ~2 minutes across the mesh at 9.6 kbps, text delivery stays within about 2
@@ -851,7 +1149,10 @@ Every board applies these; none needs a wire change.
 | Duplicate filter | (src, msg_id, payload CRC-16), **256** entries, each kept **10 min** after it was last heard; when full, the least recently heard goes |
 | Relay delay | 200 ms + a slot (one frame's airtime + hand-off + 40 ms); weaker signal = earlier slot, 8 slots |
 | Relay cancel | after hearing **2** copies while waiting; **1** in crowd mode (≥ 24 peers announced in the last 30 min). Images: 1 |
-| Relay rate per source | token bucket: burst **8**, then **1 per 5 s**; DM_ACK exempt; images have their own budget (§6.2) |
+| Relay rate per source | token bucket: burst **8**, then **1 per 5 s**; images have their own budget (§6.2) |
+| Relay rate, sources new to this board | one bucket for all of them: burst **16**, then **1 per 4 s**. `src` can be made up |
+| Relay rate, all together | burst **30**, then **1 per 1 s** |
+| DM_ACK | not limited if it is for a DM this board heard (at most 4 per copy); otherwise like any frame |
 | Send order | ACK > DM > ROOM_MSG > ANNOUNCE / other > images |
 | Queue full (16) | the oldest relay of the lowest priority is dropped; an incoming relay less important than everything queued is dropped instead; the board's own frames are never dropped (`QUEUE_FULL` instead) |
 | Alone | no relaying unless some node other than the frame's source was heard in the last 30 min (two boards alone never relay) |
@@ -865,6 +1166,27 @@ Simulator (RAK3172 SF7/125, CAD, 1.5 km square, 600 m range, a room message per 
 are ACKed, the busiest board hears the channel busy 15% of the time; 50 people 93% / 99% /
 43%, about 11 transmissions per message. CI checks ≥ 90% room, ≥ 95% DM, ≤ 15 transmissions
 per frame and ≤ 50% busy.
+
+### 6.5 Relay cache (firmware 0.8.0, DECISIONS #124)
+
+Boards keep sealed DMs that nobody confirmed, for boards that are away. No wire change: boards with older
+firmware work with it and just don't keep any.
+
+| Rule | Value |
+|---|---|
+| Kept | `DM` frames heard over the radio for another board, with TTL above 0. Not `BRIDGED`, group messages or `IMG_*` |
+| How many | **20**, at most **5** per `src`, for **30 min** after they were first heard, in RAM. A board's oldest makes room for its next one, then the oldest of all. A retry (same `src` and `msg_id`, another payload) replaces the copy before it |
+| Let go | when its `DM_ACK` (§3.4) comes by from the DM's `dst`, and after 2 sends |
+| Sent | when a frame is heard **straight** from the DM's `dst` (TTL not below the default of 3, or a `ROOM_ACK`), and at least **2 min** after the last copy: the sender's own tries (§5.8) are over by then |
+| How | unchanged but for **TTL 0**, after a random 0–5 s, at most one per 5 s, within the relay limits (§6.4; held back by them it isn't sent, and tried again), and not while the channel is over 30% busy. Pace and channel count when it goes on the air. Not if its `DM_ACK` comes first, nor if the same copy is heard from another board meanwhile; that counts as sent |
+| Receipt | if this board sent the DM from its cache, the `DM_ACK` takes its place and goes out once, the same way, when the sender's board is heard |
+
+A board can't check a `DM_ACK`'s MAC, so a made-up one makes it let go of a DM. The sender still sees the truth: its app
+checks the MAC.
+
+Simulator (as in §6.4, 8 layouts): 20 people whose boards are each off for 10 of 60 minutes get **97%** of their DMs, 84% without
+the cache. With 50 people and nobody away, text delivery is the same with and without it (91% room, 99% DM), at 1 point more busy
+channel. Sent with TTL 3 by every board that kept it, group delivery fell by 3 points; hence one hop, and only one board.
 
 ### 6.3 Regulatory note (US 915 MHz, FCC Part 15) — not legal advice
 
@@ -894,3 +1216,262 @@ For reference, if the frames had to meet the 0.4 s figure anyway:
 The owner should check the E220's FCC grant (if it has one) and how it was tested before
 using it at 22 dBm in the US. This affects text as much as images, because every frame type
 can be 200 bytes. Sources: 47 CFR §15.247 (eCFR), Semtech AN1200.26 "LoRa and FCC Part 15.247".
+
+---
+
+## 7. Phone links (phone ↔ phone Bluetooth, DECISIONS #104)
+
+Phones can talk with no board. A phone that has a working board also carries frames between this
+network and LoRa (7.7), and its **own** messages may go out on both (7.5). Frames, payloads and encryption are exactly §2, §3 and §5.
+Boards never see any of this.
+
+### 7.1 GATT service
+
+Every phone with the link on (7.5) advertises **and** scans, and serves:
+
+| What | UUID | Properties |
+|---|---|---|
+| Service | `4c6f5261-1001-4699-ab10-94e7f7cc31b1` | |
+| `RX` (connecting phone → this phone) | `4c6f5261-1002-4699-ab10-94e7f7cc31b1` | write with response |
+| `TX` (this phone → connecting phone) | `4c6f5261-1003-4699-ab10-94e7f7cc31b1` | notify |
+
+The connecting phone asks for MTU 247 and subscribes to `TX`. One link carries both directions.
+A phone holds at most **4** links.
+
+### 7.2 Addresses
+
+A phone has no node ID, so frames use its **phone ID**: the first 2 bytes of its `user_id`, with
+`0x0000` sent as `0x0001` and `0xFFFF` as `0xFFFE`. It can be worked out for anyone whose key is
+known, so ANNOUNCE doesn't change. An app must not save a phone ID as somebody's board. Two people
+can share a phone ID: `to_user` and the tag check decide, as they do for two people on one board.
+
+### 7.3 Messages
+
+`kind` (1) + body. Unknown kinds and malformed messages are ignored.
+
+| kind | Name | Body |
+|---|---|---|
+| `0x01` | `HELLO` | `version` (1) = 1, `user_id` (4) |
+| `0x02` | `FRAME` | one frame as in §2 (13–200 bytes, CRC included) |
+| `0x03` | `BYE` | empty: "please close this link" |
+| `0x04` | `HIST_ROOMS` | §7.8 |
+| `0x05` | `HIST_HAVE` | §7.8 |
+| `0x06` | `HIST_ITEM` | §7.8 |
+| `0x07` | `PHOTO_GET` | §7.9 |
+| `0x08` | `PHOTO_PIECE` | §7.9 |
+
+Kinds `0x04`–`0x08` stay on one link: never passed on, never to a board.
+
+- The connecting phone sends `HELLO` first; the other one answers with its own. Until both are in,
+  `FRAME` is ignored. A link with no `HELLO` after **10 s** is closed.
+- Only the connecting phone can close a link, so the other one sends `BYE` to ask for it. A phone
+  that turns the link off sends `BYE` on every link.
+- If both phones connected to each other, they keep the link made by the one with the **higher
+  `user_id`**; its owner closes the other.
+- A frame to broadcast goes to every linked phone. One to a phone ID goes only to that person if they
+  are linked, otherwise to every linked phone (7.6). A DM or DM_ACK says who with `to_user`, because
+  two people can share a phone ID.
+- `HELLO` proves nothing: a stranger can claim someone's `user_id` and get, or block, frames meant
+  for them. They still can't read or forge any, and no ACK comes back, so the sender sees "failed".
+
+### 7.4 Pieces
+
+A link may carry as little as 20 bytes at a time, so each message is cut into pieces of at most
+MTU − 3 bytes. Each starts with one byte: bit 7 = first piece, bit 6 = last piece, bits 5–0 = a
+counter that goes up by 1 per piece on that link and direction, from 0, and wraps after 63. A
+receiver drops a message with a missing piece, or longer than 204 bytes (201 before DECISIONS #127), and waits for the next
+first piece.
+
+### 7.5 Two networks at once (DECISIONS #105, #106)
+
+- The link is on in Bluetooth mode, during an SOS, and whenever the phone has a board, connected or
+  not, so people whose board is dead can reach it. Only Bluetooth mode and an SOS send **new**
+  messages with no board.
+- With a working board, a phone's own DM, room message, reaction, location or SOS goes out over LoRa
+  as always, plus once to phones linked right now: the same `msg_id`, sealed again for this network's
+  `src` and `dst`. A receiver drops the second copy by sender and `msg_id`. A picture isn't copied: it goes to the phone if
+  that is linked, else over LoRa, else through other phones, and its requests and chunks stay on that network.
+- An ACK goes back on the network its frame came from. A DM_ACK from either ends the retries. A
+  ROOM_ACK from a phone does not: LoRa still has to reach the others.
+- Positions are not kept in order between networks; the rule for old copies (§3.6.2) covers it.
+
+### 7.6 Passing on (DECISIONS #107)
+
+Every phone with the link on passes frames on, also one with a working board. To a board: only 7.7.
+
+- **TTL:** a phone sends its own frames with TTL **7**, whatever the app's LoRa setting is, or 0 where
+  §5 asks for 0 (ROOM_ACK). So "straight from the sender" (§5.11) means TTL 7 here.
+- A phone that gets a frame with TTL above 0, not for its own user (7.3), waits a random **50–250 ms**.
+  Then it sends the frame, with TTL one less and a new CRC, to its linked phones (or only to the one it
+  is addressed to), but not to one that is known to have it, because a copy came from there. If nobody is left, nothing is sent. A copy heard from one phone doesn't cancel the others:
+  on LoRa they would have heard it too, over a link they have not.
+- **Duplicates:** (`src`, `msg_id`, payload CRC-16), the last **512**, own frames included. A second
+  copy is neither shown nor passed on.
+- **Limits:** per link a burst of **40**, then **4 per second**; at most 64 waiting. What is over the
+  limit is still read by this phone.
+- `IMG_*` frames are passed on like the rest (DECISIONS #132), but never go in an envelope to LoRa (7.7).
+- **Reach:** someone not linked counts as in reach for **15 min** after their last frame, as long as a
+  link it came over is up. On an ANNOUNCE from someone not in reach before, a phone sends its own after
+  0.5–2.5 s, at most every **10 s**.
+
+### 7.7 Between phones and LoRa (DECISIONS #118)
+
+A phone with a working board (connected, and it said who it is) is a **bridge**, unless the user turned
+"Help nearby phones reach LoRa" off. It can't read what it carries.
+
+- **Marking:** a phone without a working board sets `flags` bit 0 ("needs LoRa") on its own ANNOUNCE,
+  ROOM_MSG, DM and DM_ACK frames. Not on a DM or DM_ACK to someone linked, and not on extra updates
+  meant for phones nearby (live positions and SOS every 12 s). Relays keep `flags`.
+- **To LoRa:** a marked frame that isn't for the bridge's own user goes in an envelope (§3.10) after a
+  random **0.3–3 s** (DM **0.3–2 s**, DM_ACK **0–0.3 s**), TTL 3. Not if the same envelope is heard over LoRa meanwhile:
+  another bridge was first. If the board is gone, or its queue is full (`TX_DONE`): again every 5 s, for 30 s. All together a burst of **8**, then **1 per 5 s**, at most 16 waiting.
+- **To phones:** only if a marked frame was heard in the last **15 min**. An envelope with a phone's frame
+  is opened and the inner frame sent as it is (without the mark), unless it is for the bridge's own
+  user. A board's ANNOUNCE, ROOM_MSG or LOC_LIST goes in an envelope with bit 7 set and the board as the
+  outer `src`, so two bridges make the same frame. Both with TTL **6**: 7 would mean "straight from the
+  sender". Someone new gets the ANNOUNCEs heard in the last 15 min (at most 16) at once, with a new `msg_id`; at most
+  once per 15 s for everybody together, and at most 64 phones are remembered (DECISIONS #120).
+- **Never back:** a bridge remembers the last **512** frames that crossed, by (inner `src`, `msg_id`, CRC-16
+  of the inner payload), and carries each only once, in one direction. The one exception: the same DM for
+  somebody it helps goes to the phones again after **2 min** (a courier's copy; their first ACK was lost).
+- **Answers** go the way the frame came: to someone heard in an envelope, DMs and DM_ACKs are sealed
+  as between phones and sent over LoRa in an envelope. That lasts **40 min** after their last frame, or
+  until they are heard on a board of their own.
+- No ROOM_ACK for a frame that crossed: it couldn't get back.
+
+**Couriers.** A phone that hears a marked DM straight from its sender keeps a copy (sealed, so it can't
+read it), and a bridge keeps DMs it passed to somebody it helps. From **60 s** on it hands the copy to each
+phone it links up with, once each, and to its own board every **10 min**, at most 3 times, plus at most 5 times when
+an ANNOUNCE of its recipient comes in over LoRa. A try that fails doesn't count. A DM_ACK from
+the DM's `dst` that passes by deletes the copy (a courier can't check its MAC, so somebody who saw the DM can fake one); the ACK itself is then carried back to the sender the same way.
+The sender hands the ACK it gets to the phones that took the DM, with TTL 0 and no mark, so they stop too. At most **50** frames,
+**10** per sender, for **24 h**, saved in the phone's encrypted database. So a DM is carried by at most the 4
+phones linked to its sender, plus the bridges it crossed. A copy starts over with TTL 6 and keeps its mark, so a phone
+it is handed to passes it on as usual. Somebody who gets the same copy again after more than **2 min** ACKs
+it again: the first ACK was lost. The sender shows such a DM as sent, "carried by N phones", and as failed
+after 24 h. N counts the phones that took it; one with the switch off drops it.
+
+A poll whose sealed text would be over **152 bytes** doesn't fit the envelope: a phone without a board
+refuses it.
+
+### 7.8 Missed group messages (DECISIONS #127)
+
+Two linked phones give each other the group messages of the last 6 hours that the other one missed. They pass on the
+sealed frames as they were first heard, so sender, `msg_id` and encryption stay the original's.
+
+| kind | Name | Body |
+|---|---|---|
+| `0x04` | `HIST_ROOMS` | `nonce` (8, random), then a group code (4, §5.15) for each private group, at most 20 |
+| `0x05` | `HIST_HAVE` | the group code (4) as the other phone sent it, `oldest_s` (2, as in §3.6.6), then message codes (3 each, §3.6.6), at most 60 |
+| `0x06` | `HIST_ITEM` | `bits` (1: bit 0 = first heard from a board, the rest 0), `age_s` (2, up to 21,600), one `ROOM_MSG` frame (13–200 bytes) |
+
+A body of another length, or a number out of range, makes the message invalid.
+
+- 1–3 s after both `HELLO`s, each phone that is in a private group sends `HIST_ROOMS` with a new `nonce`: with its codes if it has the other
+  one's `nonce` already, else with none. Whoever gets a `HIST_ROOMS` with a `nonce` it doesn't know answers with its own: the `nonce` it sent
+  before, and now the codes. After joining a group on that link a phone sends one with a new `nonce`.
+- A code that this phone would make for the other one (their id and `nonce` as the sender's, ours as the receiver's) proves
+  that they are a member. It answers with one `HIST_HAVE` for that group: the codes of what it has of the last 6 hours, also
+  of messages its user deleted or doesn't want.
+- Whoever gets a `HIST_HAVE` **from a proven member** sends each message it has that isn't in the list, oldest first, once per
+  link, and not one older than `oldest_s` if that isn't 0. `age_s` counts from when the message was first heard by anyone.
+- A message that is new here goes on to the other linked phones that had their list answered already: 5 s later, and at most
+  once a minute per link. So it also reaches somebody who is only linked to us.
+- These messages wait until nothing else is queued on the link, one at a time.
+- An item counts only after our own `HIST_HAVE` went out, at most 60 times the number of shared groups per link and hour, and only if a shared group's key opens
+  it, it is a text, reply, urgent text, poll, vote or poll result without a timer, and its `sent_at` is within 6 hours, or at most
+  5 min ahead. It gets no `ROOM_ACK`.
+- At most 8 different `nonce`s per link are read, and 16 `HIST_ROOMS`. A second `nonce` means they joined a group: each shared group gets
+  a new `HIST_HAVE`, and one `HIST_HAVE` per group is answered after each.
+- `oldest_s` counts from when the list came in. What couldn't be sent is tried again with the next news.
+
+### 7.9 Full photos (DECISIONS #128)
+
+A photo is cut into pieces of **180 bytes**; the last one may be shorter.
+
+| kind | Name | Body |
+|---|---|---|
+| `0x07` | `PHOTO_GET` | `offer_msg_id` (4), `first` (2), `bits` (4), `mac` (8, §5.15) |
+| `0x08` | `PHOTO_PIECE` | `offer_msg_id` (4), `index` (2), the sealed piece (17–196) |
+
+The highest of the `bits` asks for piece `first`, the next one for `first` + 1, and so on, 32 at most. All bits 0 means "I have
+it all, or don't want it any more". A repeated `PHOTO_GET` only makes the other phone send the same sealed pieces again.
+
+- The receiver asks for one block of 32 pieces at a time and saves each whole block, so a photo goes on where it stopped at the
+  next link. Nothing new for **10 s** after a question went out: it asks again, at most 3 times in a row, then stops until the next link or a tap.
+- Only one photo at a time per link and direction. A new `PHOTO_GET` replaces the pieces still going out for the last one.
+- A `PHOTO_GET` with a wrong `mac`, or for a photo that person wasn't offered, gets no answer. A piece that wasn't asked for, or
+  doesn't open, is dropped.
+- Pieces wait until nothing else is waiting for that link: texts and SOS go first, then missed messages (§7.8), then photos.
+- At each new link the sender repeats `PHOTO_INFO` for the newest 5 photos the other phone hasn't taken. Deleting the message, or
+  blocking them, stops the pieces at once.
+- The whole photo is only kept if its size and `hash` are those in `PHOTO_INFO`.
+- It loads by itself from somebody you verified or wrote to, else only after a tap; never from somebody you blocked.
+
+---
+
+## 8. Internet relays (DECISIONS #135, #136)
+
+A phone with internet also sends its own messages to public [Nostr](https://github.com/nostr-protocol/nips) relays, and reads
+there. Frames and encryption are those between phones (§7): `src` is the sender's phone ID. A relay sees the IP address, the time,
+the mailbox name and a fixed-length block.
+
+### 8.1 Keys and mailboxes
+
+`K` is the `room_key` of a private group, or the `dm_key` of two people.
+
+- `box_key` = HKDF-SHA256(IKM = `K`, salt = `"lorachat-net-v1"`, info = `"box"`, 32 bytes); `seal_key` the same with info `"seal"`.
+- `day` = unix time ÷ 86,400, rounded down.
+- `box` = HMAC-SHA256(`box_key`, `to` (4) ‖ `day` (4)). `to` is the receiver's `user_id`, or 0 for a group.
+
+### 8.2 The note
+
+Sealed text, always **205 bytes**: `bits` (1: bit 0 = the frame's `src` is a board, the rest 0) ‖ `at` (4, unix time at which this
+phone sent it or heard it) ‖ one frame (13–200) ‖ zeros.
+
+`content` = base64(nonce (12, random) ‖ ChaCha20-Poly1305(`seal_key`, nonce, sealed text, AD = `box`)), 312 characters.
+
+The Nostr event: `kind` **4117**, `created_at` = `at`, tags `["t", box as hex]` and `["expiration", at + 86,400]` (a group: `at` + 21,600),
+signed (BIP-340) with a new random key each time.
+
+Only ANNOUNCE, ROOM_MSG, DM and DM_ACK frames, never images. A reader ignores a note it can't open, one over 5 min ahead, one older than
+24 h (a group: 6 h), and a frame it has had.
+
+### 8.3 Where what goes
+
+- A group message goes to the group's mailbox. A DM or DM_ACK goes to the receiver's mailbox of those two. If the receiver isn't known to be
+  online, or hasn't answered after the first wait (§5.8), it also goes to the mailbox of each group that both are in, for a
+  bridge (8.4). A DM_ACK goes back to the mailbox the DM came from.
+- Each phone sends its signed ANNOUNCE, with no board named, to its groups' mailboxes: when it comes online, and every **5 min**, to be
+  kept 15 min, and one in two hours as long as the messages. Each has its own `msg_id`. Somebody whose newest note is under **6.5 min** old is **online**. The same goes to the mailbox of somebody whose QR code was scanned but
+  who was never heard, for 24 h.
+- Never: the public SOS and anything else in #mesh, images, live positions, requests about profiles, places and missed messages, chats with a
+  timer, and groups set to "Radio only".
+- Three relays at a time. The mailboxes read are today's and yesterday's, and tomorrow's in the last hour of a day.
+
+### 8.4 Bridges
+
+A phone with internet and a working board is a bridge for the private groups it is in, unless "Help friends without signal" is off.
+
+**To LoRa**, in an envelope (§3.10) as in §7.7, with the same limits, from a group's mailbox:
+- only if somebody who was heard in that group was heard over LoRa in the last **40 min** and isn't online, and for a DM or DM_ACK only if that is who it is for;
+- not if bit 0 is set, nor if the same message (sender and `msg_id`) was heard over the radio. If its sender was heard over LoRa on a board of
+  their own in the last 40 min, the bridge waits **6 s** for that first (an SOS 3 s);
+- not if `at` is over **2 min** ago;
+- of group messages only texts, replies, urgent texts, shared positions (pins), places, a changed timer and a private SOS. An SOS doesn't wait and has no limit;
+- a DM to somebody who is online crosses only when a second copy comes: they didn't answer the first;
+- bridges take turns, so that they don't all send: each sorts the members it knows to be online and on LoRa by the CRC-16 (§1) of `user_id` ‖ `msg_id`,
+  and waits 1.2 s for each one before itself (4 at most), plus 0–0.3 s. It doesn't send what it hears meanwhile;
+- the sender's ANNOUNCE goes first, at most once per 30 min for each person: it makes them a guest (§7.7), so that answers find the way.
+
+**From LoRa or Bluetooth** to the group's mailbox, in the same turns: a group message this phone could open, and that isn't there yet; and DMs and
+DM_ACKs in an envelope for somebody online in one of its groups. Not from somebody who is online themselves. A frame from a board has bit 0
+set. The signed ANNOUNCE of a member on LoRa goes up with the first thing heard from them in the group, at most once per 30 min.
+
+Frames that crossed are remembered as in §7.7: none goes back.
+
+### 8.5 The door
+
+The outer `src` of an envelope from LoRa is the board of the bridge that sent it: that person's **door**. A DM or DM_ACK to them goes to that
+board only (outer `dst`), with the TTL that the envelope had used up. After 2 tries without an answer, or 30 min, the door is forgotten
+and the next try goes to everyone.

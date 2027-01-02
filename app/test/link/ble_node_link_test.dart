@@ -26,10 +26,21 @@ class FakeTransport implements BleTransport {
   StreamController<BleConnState>? conn;
   StreamController<List<int>>? notifyCtrl;
   final writes = <BleMessage>[];
+  int nodeId = 0x1A2B;
+
+  /// What the board puts on the air.
+  void Function(BleSend)? onAir;
   bool failConnect = false;
   int connects = 0;
+  Duration? lastTimeout;
   bool hang = false;
   bool stuckWrites = false;
+  bool failWrites = false;
+  Completer<void>? slowWrites;
+  bool noInfo = false;
+  bool noTxDone = false;
+  bool queueFull = false;
+  Completer<BleRadioStatus>? slowStatus;
   final statusCtrl = StreamController<BleRadioStatus>.broadcast();
   int mtuAsked = 0;
   int openedSettings = 0;
@@ -37,14 +48,16 @@ class FakeTransport implements BleTransport {
   @override
   Future<BlePermission> ensurePermissions() async => permission;
   @override
-  Future<BleRadioStatus> readyStatus() async => status;
+  Future<BleRadioStatus> readyStatus() async =>
+      slowStatus == null ? status : await slowStatus!.future;
   @override
   Stream<BleRadioStatus> statusChanges() => statusCtrl.stream;
   @override
   Stream<BleDevice> scan() => scanCtrl.stream;
   @override
-  Stream<BleConnState> connect(String id, {required Duration timeout}) {
+  Stream<BleConnState> connect(String id, {required Duration? timeout}) {
     connects++;
+    lastTimeout = timeout;
     conn = StreamController<BleConnState>(
       onListen: () {
         conn!.add(BleConnState.connecting);
@@ -76,13 +89,17 @@ class FakeTransport implements BleTransport {
   @override
   Future<void> write(String id, List<int> data) async {
     if (stuckWrites) return Completer<void>().future;
+    if (failWrites) throw StateError('write failed');
+    if (slowWrites != null) await slowWrites!.future;
     final m = BleMessage.decode(Uint8List.fromList(data));
     writes.add(m);
     switch (m) {
+      case BleGetInfo() when noInfo:
+        break;
       case BleGetInfo():
         toPhone(
-          const BleNodeInfo(
-            nodeId: 0x1A2B,
+          BleNodeInfo(
+            nodeId: nodeId,
             protoVer: 1,
             defaultTtl: 3,
             queueDepth: 0,
@@ -90,8 +107,13 @@ class FakeTransport implements BleTransport {
             fwVersion: '0.4.0',
           ),
         );
-      case BleSend s:
+      case final BleSend s when queueFull:
+        toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.queueFull));
+      case BleSend() when noTxDone:
+        break;
+      case final BleSend s:
         toPhone(BleTxDone(msgId: s.msgId, status: TxStatus.sent));
+        onAir?.call(s);
       default:
         break;
     }
@@ -381,6 +403,146 @@ void main() {
         fake.elapse(const Duration(seconds: 2));
         expect(done, isTrue);
       });
+    });
+  });
+
+  group('waiting for the board (iPhone, DECISIONS #116)', () {
+    void waiting() {
+      t = FakeTransport();
+      link = BleNodeLink(transport: t, waitForBoard: true);
+    }
+
+    test('one open request, however long it takes', () {
+      fakeAsync((fake) {
+        waiting();
+        scanAndConnect(fake);
+        expect(link.state, LinkState.connected);
+        expect(t.lastTimeout, isNotNull, reason: 'the first one can fail');
+        t.hang = true; // out of range
+        final before = t.connects;
+        t.drop();
+        fake.elapse(const Duration(seconds: 30));
+        expect(t.connects, before + 1);
+        expect(t.lastTimeout, isNull);
+        expect(link.state, LinkState.reconnecting);
+        expect(link.boardNotFound, isFalse);
+        fake.elapse(const Duration(hours: 3));
+        expect(t.connects, before + 1, reason: 'still the same one');
+        expect(link.boardNotFound, isTrue);
+        link.onAppResumed(); // must not close it
+        expect(t.connects, before + 1);
+
+        t.conn!.add(BleConnState.connected); // back in range
+        fake.elapse(const Duration(seconds: 1));
+        expect(link.state, LinkState.connected);
+        expect(link.identified, isTrue);
+        expect(link.boardNotFound, isFalse);
+      });
+    });
+
+    test('a request that fails is made again', () {
+      fakeAsync((fake) {
+        waiting();
+        scanAndConnect(fake);
+        t.failConnect = true;
+        t.drop();
+        fake.elapse(const Duration(seconds: 10));
+        expect(link.reconnectFailures, greaterThan(1));
+        t.failConnect = false;
+        fake.elapse(const Duration(seconds: 31));
+        expect(link.state, LinkState.connected);
+      });
+    });
+
+    test('Disconnect closes it', () {
+      fakeAsync((fake) {
+        waiting();
+        scanAndConnect(fake);
+        t.hang = true;
+        t.drop();
+        fake.elapse(const Duration(seconds: 5));
+        link.disconnect();
+        fake.flushMicrotasks();
+        expect(t.conn!.isClosed, isTrue);
+        final n = t.connects;
+        fake.elapse(const Duration(minutes: 5));
+        expect(t.connects, n);
+        expect(link.state, LinkState.idle);
+      });
+    });
+  });
+
+  test('submit says whether the board got it', () {
+    fakeAsync((fake) {
+      fresh();
+      scanAndConnect(fake);
+      final got = <bool>[];
+      link.submit(const BleGetStatus()).then(got.add);
+      fake.flushMicrotasks();
+      t.stuckWrites = true;
+      link.submit(const BleGetStatus()).then(got.add);
+      fake.elapse(const Duration(seconds: 6));
+      link.disconnect();
+      link.submit(const BleGetStatus()).then(got.add);
+      fake.flushMicrotasks();
+      expect(got, [true, false, false]);
+    });
+  });
+
+  test('a board that never says who it is: starts over', () {
+    fakeAsync((fake) {
+      fresh();
+      t.noInfo = true;
+      scanAndConnect(fake);
+      expect(link.state, LinkState.connected);
+      fake.elapse(const Duration(seconds: 15));
+      expect(t.writes.whereType<BleGetInfo>(), hasLength(2));
+      // New to us, so it waits: the phone may be asking to pair.
+      fake.elapse(const Duration(seconds: 45));
+      expect(t.connects, 1);
+      t.noInfo = false;
+      fake.elapse(const Duration(seconds: 20));
+      expect(link.state, LinkState.connected);
+      expect(link.nodeInfo, isNotNull);
+      expect(t.connects, 2);
+      // One that did answer before is given up on sooner.
+      t.noInfo = true;
+      t.conn!.add(BleConnState.disconnected);
+      fake.elapse(const Duration(seconds: 30));
+      expect(t.connects, 4);
+    });
+  });
+
+  test('a board that only takes other phones: says so, and keeps trying', () {
+    fakeAsync((fake) {
+      fresh();
+      t.noInfo = true;
+      scanAndConnect(fake);
+      expect(link.state, LinkState.connected);
+      t.conn!.add(BleConnState.disconnected);
+      fake.elapse(const Duration(seconds: 2));
+      expect(link.problem, isNull, reason: 'once can be a bad signal');
+      t.conn!.add(BleConnState.disconnected);
+      fake.flushMicrotasks();
+      expect(link.problem, BleProblem.notPaired);
+      expect(link.state, LinkState.reconnecting);
+      t.noInfo = false; // the button was held, and the phone paired
+      fake.elapse(const Duration(seconds: 5));
+      expect(link.nodeInfo, isNotNull);
+      expect(link.problem, isNull);
+    });
+  });
+
+  test('stopping while a scan is being prepared cancels it', () {
+    fakeAsync((fake) {
+      fresh();
+      t.slowStatus = Completer();
+      link.startScan();
+      fake.flushMicrotasks();
+      link.stopScan();
+      t.slowStatus!.complete(BleRadioStatus.ready);
+      fake.flushMicrotasks();
+      expect(link.state, LinkState.idle);
     });
   });
 

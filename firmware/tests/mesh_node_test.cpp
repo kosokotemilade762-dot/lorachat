@@ -19,6 +19,8 @@ struct FakeRadio : Radio {
   bool isReady = true;
   bool fail = false;
   std::vector<Bytes> sent;
+  TxState state = TxState::Done;
+  TxState txState() override { return state; }
   bool ready() override { return isReady; }
   bool transmit(const uint8_t* d, size_t n) override {
     if (fail) return false;
@@ -63,7 +65,7 @@ Bytes frameBytes(uint8_t type, uint16_t src, uint16_t dst, uint32_t msgId, uint8
   f.dst = dst;
   f.msgId = msgId;
   f.len = static_cast<uint8_t>(payload.size());
-  std::memcpy(f.payload, payload.data(), payload.size());
+  if (f.len > 0) std::memcpy(f.payload, payload.data(), payload.size());
   Bytes out(kMaxFrame);
   out.resize(encodeFrame(f, out.data(), out.size()));
   return out;
@@ -176,6 +178,20 @@ TEST_CASE("ttl 0 is delivered but not relayed; frames for us are not relayed") {
   r.run(3000);
   CHECK(r.radio.sent.empty());
   CHECK(r.phone.of(BleKind::Recv).size() == 2);
+}
+
+TEST_CASE("envelopes and location lists reach the phone unchanged and are relayed") {
+  for (const uint8_t type : {uint8_t{10}, uint8_t{11}}) {
+    Rig r;
+    const Bytes in = frameBytes(type, 0x0C0D, kBroadcastId, 0x01020304, 3, Bytes(187, 0x5A));
+    r.hear(in);
+    const auto recv = r.phone.of(BleKind::Recv);
+    REQUIRE(recv.size() == 1);
+    CHECK(Bytes(recv[0].data, recv[0].data + recv[0].dataLen) == in);
+    r.run(3000);
+    REQUIRE(r.radio.sent.size() == 1);
+    CHECK(decoded(r.radio.sent[0]).ttl == 2);
+  }
 }
 
 TEST_CASE("DMs for other nodes are relayed but not delivered to our phone") {
@@ -374,6 +390,44 @@ TEST_CASE("GET_INFO, SET_TTL and GET_PEERS") {
   CHECK(peers[1].ageS == 2);
 }
 
+TEST_CASE("board name: told to the phone, saved once, kept after a restart") {
+  struct Names : MeshObserver {
+    std::vector<std::string> saved;
+    void onNameChanged(const char* n) override { saved.push_back(n); }
+  } obs;
+  FakeRadio radio;
+  FakePhone phone;
+  ZeroRng rng;
+  MeshNode node(Rig::withId(Rig::plain(), 0x1A2B), radio, rng, &phone, &obs);
+  auto write = [&](const std::string& body) {
+    const Bytes raw(body.begin(), body.end());
+    node.onPhoneMessage(raw.data(), raw.size(), 0);
+  };
+  auto told = [&] { return std::string(phone.of(BleKind::NodeName).back().name); };
+  write("\x02");  // GET_INFO: NODE_INFO first, then the name
+  REQUIRE(phone.got.size() == 2);
+  CHECK(phone.got[0].kind == BleKind::NodeInfo);
+  CHECK(told().empty());
+
+  write("\x08" "Temi's board");
+  CHECK(told() == "Temi's board");
+  write("\x08" "Temi's board");  // the same again: answered, not saved again
+  CHECK(phone.of(BleKind::NodeName).size() == 3);
+  write("\x08" "this name is much too long");
+  write("\x08" "two\nlines");
+  CHECK(phone.of(BleKind::NodeName).size() == 3);
+  CHECK(std::string(node.name()) == "Temi's board");
+  write("\x08");
+  CHECK(told().empty());
+  CHECK(obs.saved == std::vector<std::string>{"Temi's board", ""});
+
+  node.loadName("Kofi");  // as at start-up: nobody is told
+  CHECK(std::string(node.name()) == "Kofi");
+  node.loadName("damaged\x01");
+  CHECK(std::string(node.name()) == "Kofi");
+  CHECK(obs.saved.size() == 2);
+}
+
 TEST_CASE("a newer announce replaces the cached one for that node") {
   Rig r;
   Bytes ann(35, 0x01);
@@ -436,7 +490,7 @@ TEST_CASE("slotted relays: a far (weak) node relays before a near (strong) one")
     if (nearAt == 0 && !near.radio.sent.empty()) nearAt = t + 1;
   }
   REQUIRE(farAt > 0);
-  REQUIRE(nearAt > 0);
+  REQUIRE(nearAt > farAt);
   // A whole slot apart at least: one packet's airtime + UART hand-off.
   CHECK(nearAt - farAt >= far.node.airtimeMs(in.size()));
   CHECK(farAt >= 200);
@@ -446,4 +500,57 @@ TEST_CASE("airtime estimate: a full 200-byte frame holds the channel ~0.7 s") {
   Rig r;
   CHECK(r.node.airtimeMs(200) == 696);
   CHECK(r.node.airtimeMs(13) == 73);
+}
+
+TEST_CASE("TX_DONE waits until the radio has really sent the frame") {
+  Rig r;
+  r.radio.state = TxState::Pending;
+  r.phoneSend(kRoom, kBroadcastId, 0x55, kPayload);
+  r.run(3000);
+  CHECK(r.radio.sent.size() == 1);
+  CHECK(r.phone.of(BleKind::TxDone).empty());
+  r.radio.state = TxState::Done;
+  r.run(1);
+  REQUIRE(r.phone.of(BleKind::TxDone).size() == 1);
+  CHECK(r.phone.of(BleKind::TxDone)[0].status == static_cast<uint8_t>(TxStatus::Sent));
+
+  r.radio.state = TxState::Pending;
+  r.phoneSend(kRoom, kBroadcastId, 0x56, kPayload);
+  r.run(3000);
+  r.radio.state = TxState::Failed;
+  r.run(1);
+  REQUIRE(r.phone.of(BleKind::TxDone).size() == 2);
+  CHECK(r.phone.of(BleKind::TxDone)[1].msgId == 0x56);
+  CHECK(r.phone.of(BleKind::TxDone)[1].status == static_cast<uint8_t>(TxStatus::RadioError));
+}
+
+TEST_CASE("sending still works after weeks of silence") {
+  Rig r;
+  r.now = 1000;
+  r.hear(frameBytes(kRoom, 0x0C0D, 0x7777, 1, 0, kPayload));
+  r.now += 0x80000032u;  // ~25 days: a stored deadline would look like the future
+  r.phoneSend(kRoom, kBroadcastId, 0x57, kPayload);
+  r.run(3000);
+  CHECK(r.radio.sent.size() == 1);
+}
+
+TEST_CASE("the peer cache keeps a signed announce when a short one follows") {
+  Rig r;
+  Bytes key(32, 7);
+  Bytes full = key, brief = key;
+  full.resize(140, 1);
+  brief.push_back('A');
+  r.hear(frameBytes(kAnnounce, 0x0C0D, kBroadcastId, 1, 0, full));
+  r.now += 5000;
+  r.hear(frameBytes(kAnnounce, 0x0C0D, kBroadcastId, 2, 0, brief));
+  r.phoneCmd(BleKind::GetPeers);
+  auto peers = r.phone.of(BleKind::Peer);
+  REQUIRE(peers.size() == 1);
+  CHECK(peers[0].dataLen == full.size() + kFrameOverhead);
+  CHECK(peers[0].ageS == 0);
+  // Somebody else on that board: the newest counts.
+  brief[0] = 8;
+  r.hear(frameBytes(kAnnounce, 0x0C0D, kBroadcastId, 3, 0, brief));
+  r.phoneCmd(BleKind::GetPeers);
+  CHECK(r.phone.of(BleKind::Peer).back().dataLen == brief.size() + kFrameOverhead);
 }

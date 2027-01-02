@@ -10,13 +10,16 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/glass.dart';
 import '../format.dart';
+import '../routes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/person_avatar.dart';
 import '../widgets/verified_badge.dart';
 import 'join_room_sheet.dart';
+import 'scan_screen.dart';
 import 'thread_screen.dart';
 
-/// Pick #mesh or a nearby person, then open the thread.
+/// Make or join a group, or pick a nearby person and open the thread.
 Future<void> showNewMessageSheet(BuildContext context) =>
     showGlassSheet<void>(
       context: context,
@@ -32,9 +35,7 @@ class _NewMessageSheet extends StatelessWidget {
     final nav = Navigator.of(context);
     nav.pop();
     nav.push(
-      MaterialPageRoute<void>(
-        builder: (_) => ThreadScreen(conversationId: conversationId),
-      ),
+      slideRoute<void>(ThreadScreen(conversationId: conversationId)),
     );
   }
 
@@ -68,22 +69,6 @@ class _NewMessageSheet extends StatelessWidget {
             ListTile(
               minTileHeight: 64,
               leading: Icon(
-                AppIcons.room,
-                size: AppSizes.icon,
-                color: AppColors.accent,
-              ),
-              title: Text('#mesh', style: text.titleMedium),
-              subtitle: Text(
-                'Everyone nearby',
-                style: text.bodyMedium?.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              onTap: () => _open(context, ChatService.meshRoomId),
-            ),
-            ListTile(
-              minTileHeight: 64,
-              leading: Icon(
                 AppIcons.lock,
                 size: AppSizes.icon,
                 color: AppColors.accent,
@@ -98,6 +83,26 @@ class _NewMessageSheet extends StatelessWidget {
               onTap: () {
                 Navigator.of(context).pop();
                 showJoinRoomSheet(context);
+              },
+            ),
+            ListTile(
+              minTileHeight: 64,
+              leading: Icon(
+                AppIcons.scan,
+                size: AppSizes.icon,
+                color: AppColors.accent,
+              ),
+              title: Text('Scan an invite', style: text.titleMedium),
+              subtitle: Text(
+                "The QR code on a friend's phone",
+                style: text.bodyMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              onTap: () {
+                final nav = Navigator.of(context);
+                nav.pop();
+                nav.push(slideRoute<void>(const ScanScreen()));
               },
             ),
             const Divider(),
@@ -125,18 +130,14 @@ class _NewMessageSheet extends StatelessWidget {
               for (final p in peers)
                 ListTile(
                   minTileHeight: 64,
-                  leading: Icon(
-                    AppIcons.user,
-                    size: AppSizes.icon,
-                    color: AppColors.textPrimary,
-                  ),
+                  leading: PersonAvatar(userId: p.userId, size: 40),
                   title: PersonName(
                     name: p.displayName,
                     verified: p.verified,
                     style: text.titleMedium,
                   ),
                   subtitle: Text(
-                    'Board ${hex4(p.nodeId)} · heard ${formatAgo(now.difference(p.lastSeen))} ago'
+                    '${boardLabel(p.nodeId)} · heard ${formatAgo(now.difference(p.lastSeen))} ago'
                     '${p.rssi == null ? '' : ' · ${p.rssi} dBm'}',
                     style: text.bodyMedium?.copyWith(
                       color: AppColors.textSecondary,

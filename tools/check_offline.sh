@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# Fix 9 (DECISIONS #81): LoRaChat works without internet and talks to no
-# server. Fails if that stops being true:
-#   - no analytics / crash reporting / ads / push / cloud SDKs in the app;
-#   - network code only in the offline-map download (lib/map/tile_store_*.dart);
-#   - Android: INTERNET only for that download, no other network permissions;
-#   - firmware: never turns WiFi on.
+# Fix 9 (DECISIONS #81, changed by #135): what may use a network. Fails if:
+#   - an analytics / crash reporting / ads / push / cloud SDK is in the app;
+#   - network code is anywhere but the offline-map download (lib/map/tile_store_*.dart)
+#     and the connection to internet relays (lib/net/relay_socket_io.dart);
+#   - Android asks for a network permission other than INTERNET;
+#   - the firmware turns WiFi on.
 # Usage: tools/check_offline.sh [merged AndroidManifest.xml from a build]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail=0
+# A file that isn't there would look like "nothing found".
+for need in app/pubspec.lock app/lib firmware app/android/app/src/main/AndroidManifest.xml; do
+  [ -r "$need" ] || { echo "OFFLINE CHECK FAILED: can't read $need"; exit 1; }
+done
 bad() { echo "OFFLINE CHECK FAILED: $*"; fail=1; }
 
 # 1. No tracking or cloud SDKs, direct or transitive (pubspec.lock). ML Kit (the
@@ -18,15 +22,20 @@ if grep -E "^  [a-z0-9_]+:" app/pubspec.lock | grep -Eio "^  ($deny)[a-z0-9_]*" 
   bad "a tracking or network package is in app/pubspec.lock (above)"
 fi
 
-# 2. Network code only where the map download lives.
-allowed='lib/map/tile_store_io.dart|lib/map/tile_store_web.dart'
-hits=$(cd app && grep -rnE "package:http/|HttpClient|WebSocket|Socket\.connect|RawSocket|NetworkTileProvider|NetworkImage|Image\.network|package:url_launcher" lib | grep -vE "^($allowed):" || true)
+# 2. Network code only where the map download and the relay connection live.
+allowed='lib/map/tile_store.dart|lib/map/tile_store_io.dart|lib/map/tile_store_web.dart|lib/net/relay_socket_io.dart'
+hits=$(cd app && grep -rnE "package:http/|HttpClient|WebSocket|Socket\.connect|RawSocket|Network(Vector)?TileProvider|PmTilesVectorTileProvider|StyleReader|NetworkImage|Image\.network|package:url_launcher" lib | grep -vE "^($allowed):" || true)
 if [ -n "$hits" ]; then
   echo "$hits"
-  bad "network code outside the offline-map download (above)"
+  bad "network code outside the map download and the relay connection (above)"
+fi
+# The relay file opens WebSockets to relays and nothing else.
+relay=app/lib/net/relay_socket_io.dart
+if [ -f "$relay" ] && grep -nE "package:http/|HttpClient|(^|[^b])Socket\.connect|RawSocket|[^s]ws://|Network(Vector)?TileProvider|PmTilesVectorTileProvider|StyleReader|NetworkImage|Image\.network|package:url_launcher" "$relay"; then
+  bad "$relay does more than encrypted WebSockets (above)"
 fi
 # The map must not fetch tiles while browsing on the phone (saved tiles only).
-if grep -n "NetworkTileProvider" app/lib/map/tile_store_io.dart; then
+if grep -nE "Network(Vector)?TileProvider" app/lib/map/tile_store_io.dart; then
   bad "the phone's map provider fetches from the network"
 fi
 

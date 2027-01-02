@@ -1,3 +1,4 @@
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:zxing2/qrcode.dart';
@@ -36,6 +37,36 @@ class QrFrame {
 
 String? decodeQrFrame(QrFrame f) =>
     decodeQr(f.luma, f.width, f.height, rowStride: f.rowStride);
+
+/// Decodes camera frames in a background isolate, one at a time: frames that
+/// arrive meanwhile are skipped.
+class QrFrameReader {
+  QrFrameReader({required this.onCode, required this.onError});
+  final void Function(String code) onCode;
+  final void Function(Object error) onError;
+
+  bool _busy = false;
+  bool get busy => _busy;
+
+  Future<void> add(QrFrame frame) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      final code = await _decodeInBackground(frame);
+      if (code != null) onCode(code);
+    } catch (e) {
+      onError(e);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  // Static on purpose: a closure written where `this` is also captured takes
+  // `this` along to the isolate. That holds the camera, which can't be sent,
+  // so every frame failed.
+  static Future<String?> _decodeInBackground(QrFrame frame) =>
+      Isolate.run(() => decodeQrFrame(frame));
+}
 
 /// A greyscale image with padded rows, as zxing reads it.
 class _LumaSource extends LuminanceSource {

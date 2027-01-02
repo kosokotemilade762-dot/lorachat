@@ -63,7 +63,8 @@ class CrewHarness {
     : h = Harness(fake, world, me) {
     h.connect(fake);
     h.service.joinRoom(DemoWorld.crewRoom, DemoWorld.crewPassword);
-    fake.elapse(const Duration(seconds: 2));
+    // Past the first question about places (PROTOCOL.md §3.6.5).
+    fake.elapse(const Duration(seconds: 21));
   }
   final FakeAsync fake;
   final Harness h;
@@ -153,7 +154,7 @@ void main() {
     }),
   );
 
-  crewTest('an effect travels; #mesh gets no full-screen ones', (c) {
+  crewTest('an effect travels', (c) {
     final s = c.h.service;
     expect(
       c.run(s.sendText(crew, 'boom', effect: MessageEffect.slam)),
@@ -161,20 +162,10 @@ void main() {
     );
     final sent = c.lastSent();
     expect([sent.text, sent.effect], ['boom', MessageEffect.slam.code]);
-    expect(
-      c.run(
-        s.sendText(
-          ChatService.meshRoomId,
-          'x',
-          effect: MessageEffect.lasers,
-        ),
-      ),
-      contains('#mesh'),
-    );
     final mia = c.h.peerNamed('Mia');
-    c.hearText(mia, 'pew', effect: MessageEffect.lasers, mesh: true);
-    final m = c.h.store.conversation(ChatService.meshRoomId)!.messages.last;
-    expect([m.text, m.effect], ['pew', MessageEffect.none]);
+    c.hearText(mia, 'pew', effect: MessageEffect.lasers);
+    final m = c.room.messages.last;
+    expect([m.text, m.effect], ['pew', MessageEffect.lasers]);
   });
 
   crewTest('a hidden message stays hidden everywhere until tapped', (c) {
@@ -254,7 +245,7 @@ void main() {
       c.run(
         c.h.service.setTimer(ChatService.meshRoomId, DisappearTimer.hour),
       ),
-      contains('#mesh'),
+      contains('Only an SOS'),
     );
   });
 
@@ -278,18 +269,52 @@ void main() {
     // A pin for a message this phone never got is still listed.
     c.hear(mia, const PinBody(ref: 0xDEAD, on: true));
     expect(c.room.activePins.single.msgId, 0xDEAD);
+  });
 
-    // In #mesh a pin stays on this phone.
-    c.hearText(mia, 'free water', msgId: 0x92, mesh: true);
-    final before = c.h.link.sent.length;
-    expect(c.run(s.pinMessage(ChatService.meshRoomId, 0x92, true)), isNull);
-    expect(c.h.link.sent.length, before);
-    c.hear(mia, const PinBody(ref: 0x92, on: false), mesh: true);
-    expect(
-      c.h.store.conversation(ChatService.meshRoomId)!.activePins,
-      hasLength(1),
-      reason: "strangers can't touch it",
-    );
+  crewTest('a change dated far ahead freezes nothing', (c) {
+    final mia = c.h.peerNamed('Mia');
+    final kofi = c.h.peerNamed('Kofi');
+    const year2096 = 4000000000;
+    c
+      ..hearText(mia, 'gate C at 9', msgId: 0x91)
+      ..hear(
+        mia,
+        const PollBody(question: 'Food?', choices: ['Tacos', 'Pizza']),
+        msgId: 0x77,
+      )
+      ..hear(mia, TimerBody(DisappearTimer.hour.index), sentAt: year2096)
+      ..hear(mia, const PinBody(ref: 0x91, on: true), sentAt: year2096)
+      ..hear(
+        kofi,
+        const VoteBody(poll: 0x77, choice: 0),
+        sentAt: year2096,
+      );
+    PollState poll() => c.h.store.findMessage(crew, 0x77)!.poll!;
+    expect(c.room.timer, DisappearTimer.off);
+    expect(c.room.activePins, isEmpty);
+    expect(poll().votes, isEmpty);
+
+    // A clock that is a little ahead still counts.
+    c.hear(mia, TimerBody(DisappearTimer.day.index), sentAt: c.now + 60);
+    expect(c.room.timer, DisappearTimer.day);
+
+    // Frozen by an older version of the app: the next real change frees it.
+    c.room
+      ..timerSetAt = year2096
+      ..pins[0x91] = const MessagePin(
+        msgId: 0x91,
+        at: year2096,
+        on: true,
+        by: 1,
+      );
+    poll().votes[kofi.userId] = (0, year2096);
+    c
+      ..hear(kofi, TimerBody(DisappearTimer.week.index))
+      ..hear(kofi, const PinBody(ref: 0x91, on: false))
+      ..hear(kofi, const VoteBody(poll: 0x77, choice: 1));
+    expect(c.room.timer, DisappearTimer.week);
+    expect(c.room.activePins, isEmpty);
+    expect(poll().counts, [0, 1]);
   });
 
   crewTest('room pins and votes go out twice, byte for byte', (c) {

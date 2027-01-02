@@ -105,7 +105,7 @@ class AppPalette {
     bubbleText: Color(0xFFF3F5F7),
     bubbleFailed: Color(0xFF5B1D1D),
     quoteOnIncoming: Color(0xFF1A2027),
-    quoteOnOutgoing: Color(0xFF0B5A54),
+    quoteOnOutgoing: Color(0xFF0A4F4A),
     success: Color(0xFF4ADE80),
     error: Color(0xFFF87171),
     warning: Color(0xFFFBBF24),
@@ -282,6 +282,12 @@ abstract final class AppColors {
   static const glassEdge = Color(0xFFFFFFFF);
 
   static const sos = Color(0xFFEF4444);
+
+  /// Behind white text ([onSos]): [sos] itself is too light for it (3.8:1).
+  static const sosFill = Color(0xFFD32F2F);
+
+  /// SOS words on a normal surface.
+  static Color get sosText => palette.isDark ? sos : sosFill;
   static const sosSurface = Color(0xFF4A1111);
   static const onSos = Color(0xFFFFFFFF);
   static const transparent = Color(0x00000000);

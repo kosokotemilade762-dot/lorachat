@@ -15,8 +15,9 @@ class PhoneOutbox {
   static constexpr size_t kCap = 32;
 
   // Queues one encoded BLE message (n <= kMaxBleMsg). When full, the oldest
-  // RECV/PEER is dropped to make room; if there is none, the oldest message.
-  // Returns false if the message itself was invalid (empty or too long).
+  // RECV/PEER is dropped to make room, then the oldest STATUS (a newer one
+  // follows). TX_DONE and NODE_INFO never make room for a RECV or PEER: that
+  // one is refused instead. Returns false if nothing was queued.
   bool push(const uint8_t* data, size_t n);
 
   // Oldest message, or nullptr when empty. Valid until the next pop()/push().
@@ -32,7 +33,8 @@ class PhoneOutbox {
     uint8_t n = 0;
     uint8_t bytes[kMaxBleMsg] = {};
   };
-  static bool droppable(const Slot& s);
+  static bool droppable(const uint8_t* bytes);
+  int oldest(bool (*match)(const uint8_t*)) const;
   void removeAt(size_t logical);
 
   Slot slots_[kCap];

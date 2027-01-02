@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lorachat/chat/payload_cipher.dart';
+import 'package:lorachat/crypto/payload_cipher.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/media/image_shrink.dart';
 import 'package:lorachat/media/image_transfer.dart';
@@ -43,15 +43,25 @@ class TestCipher implements PayloadCipher {
   Future<Uint8List?> ackMac(String keyId, int ackedMsgId) async =>
       MeshCrypto.ackMac(_key(keyId)!, ackedMsgId);
   @override
+  Future<Uint8List?> photoKey(String keyId, Uint8List keySalt) async => null;
+  @override
+  Future<({Uint8List box, Uint8List seal})?> netKeys(String keyId) async =>
+      null;
+  @override
   Future<Uint8List?> imageKey(String keyId, Uint8List keySalt) async {
     final k = _key(keyId);
     return k == null ? null : MeshCrypto.imageKey(k, keySalt);
   }
 
   @override
-  Future<Uint8List?> roomAckMac(String keyId, int src, int msgId) async {
+  Future<Uint8List?> roomAckMac(
+    String keyId,
+    int acker,
+    int src,
+    int msgId,
+  ) async {
     final k = _key(keyId);
-    return k == null ? null : MeshCrypto.roomAckMac(k, src, msgId);
+    return k == null ? null : MeshCrypto.roomAckMac(k, acker, src, msgId);
   }
 
   @override
@@ -178,10 +188,8 @@ Uint8List randomImage(int n, Random r) =>
     final image = randomImage(size, rng);
     Duration? doneAt;
     bob.transfers.onIncomingChanged = (img) {
-      if (img.state != IncomingImageState.loading &&
-          img.state != IncomingImageState.offered) {
-        doneAt ??= async.elapsed;
-      }
+      // "Incomplete" isn't the end: a late piece can still finish it.
+      if (img.state == IncomingImageState.complete) doneAt ??= async.elapsed;
     };
 
     ImageOfferInner? offer;

@@ -2,6 +2,7 @@
 
 import '../chat/models.dart';
 import '../protocol/ble_message.dart';
+import '../protocol/frame.dart';
 import '../theme/app_motion.dart';
 
 /// LoRa RSSI (dBm) -> 0..4 bars. 0 when nothing heard for [staleAfter].
@@ -113,18 +114,29 @@ String formatDay(DateTime t) {
 
 /// The time line of an outgoing message: the time, plus "heard by N" for a
 /// room message members ACKed (PROTOCOL.md §3.9).
-String formatOutgoingTimes(ChatMessage m) => m.heardBy > 0
-    ? '${formatTime(m.at)} · heard by ${m.heardBy}'
-    : formatTime(m.at);
-
-/// "Medical", "Medical: twisted ankle" or just the note (a non-empty SOS note).
-String sosLine(SharedLocation l) => switch ((l.sosType, l.plainNote)) {
-  (SosType.none, final n) => '"$n"',
-  (final t, '') => t.label,
-  (final t, final n) => '${t.label}: "$n"',
-};
+/// A DM nobody confirmed yet may be on its way with other people's phones.
+String formatOutgoingTimes(ChatMessage m) {
+  final time = formatTime(m.at);
+  if (m.heardBy > 0) return '$time · heard by ${m.heardBy}';
+  if (m.carriedBy > 0 && m.status == DeliveryStatus.transmitted) {
+    return '$time · carried by '
+        '${m.carriedBy == 1 ? '1 phone' : '${m.carriedBy} phones'}';
+  }
+  // A relay has it. Only "delivered" says that they do.
+  if (m.onNet &&
+      (m.status == DeliveryStatus.handed ||
+          m.status == DeliveryStatus.transmitted)) {
+    return '$time · on the internet';
+  }
+  return time;
+}
 
 String hex4(int v) => v.toRadixString(16).toUpperCase().padLeft(4, '0');
+
+String phonesNearby(int n) => n == 1 ? '1 phone nearby' : '$n phones nearby';
+
+String boardLabel(int nodeId) =>
+    nodeId == noBoardId ? 'No board heard' : 'Board ${hex4(nodeId)}';
 
 /// "just now", "3 min ago", "2 h ago" for shared locations.
 String formatLocationAge(DateTime at, DateTime now) {

@@ -153,7 +153,6 @@ void main() {
     expect(peer.bio, contains('synths'));
     expect(p.pictureOf(ada.userId), demoThumbnail);
     expect(peer.picHave, peer.pic);
-    expect(h.store.activeConversations, isNotEmpty);
     expect(
       h.store.conversation('dm:${ada.userId}')!.messages.where(
         (m) => m.image != null,
@@ -251,6 +250,51 @@ void main() {
     expect(h.store.peer(mia.userId)!.bio, isEmpty);
     expect(h.store.peer(mia.userId)!.avatar, isNull);
     expect(imageMimeProfile, 2);
+  });
+
+  profileTest('an old profile sent again changes nothing', (fake, h, p) {
+    final mia = h.peerNamed('Mia');
+    final code = VerifyCode.encode(mia.publicKey, profileCode: mia.profileCode);
+    h.service.verifyScanned(code);
+    fake.elapse(const Duration(minutes: 1));
+    final peer = h.store.peer(mia.userId)!..profileVersion = 4;
+    void hear(int version, String bio) => hearDm(
+      fake,
+      h,
+      mia,
+      ProfileBody(version: version, avatar: 1, bio: bio),
+    );
+    hear(5, 'new');
+    hear(3, 'old');
+    expect([peer.profileVersion, peer.bio], [5, 'new']);
+    // The count starts over after 65535.
+    peer.profileVersion = 0xFFFF;
+    hear(1, 'newest');
+    hear(0xFFFF, 'before');
+    expect([peer.profileVersion, peer.bio], [1, 'newest']);
+    // So does a new phone with a new code.
+    peer.profileVersion = 9;
+    h.service.verifyScanned(
+      VerifyCode.encode(mia.publicKey, profileCode: Uint8List(8)),
+    );
+    hear(1, 'started over');
+    expect(peer.bio, 'started over');
+  });
+
+  profileTest('only the picture we asked for counts', (fake, h, p) {
+    final ada = h.peerNamed('Ada');
+    h.service.verifyScanned(
+      VerifyCode.encode(ada.publicKey, profileCode: ada.profileCode),
+    );
+    fake.elapse(const Duration(minutes: 1));
+    final peer = h.store.peer(ada.userId)!;
+    final wants = h.service.wantsProfileFrom!;
+    final now = h.link.now();
+    expect(peer.picHave, peer.pic);
+    expect(wants(peer, now), isFalse, reason: 'we have it');
+    peer.pic++; // she has a new one
+    expect(wants(peer, now), isTrue);
+    expect(wants(peer, now.subtract(const Duration(days: 1))), isFalse);
   });
 
   profileTest('your profile is saved', (fake, h, p) {

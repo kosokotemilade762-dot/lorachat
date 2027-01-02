@@ -7,12 +7,14 @@ import '../theme/app_icons.dart';
 /// thread header always agree.
 IconData conversationIcon(Conversation c) => switch (c.kind) {
   ConversationKind.direct => AppIcons.user,
+  ConversationKind.room when c.isPublicSos => AppIcons.sos,
   ConversationKind.room when c.protectedRoom => AppIcons.lock,
   ConversationKind.room => AppIcons.room,
 };
 
 String conversationSubtitle(Conversation c) => switch (c.kind) {
   ConversationKind.direct => 'Direct · end-to-end encrypted',
+  ConversationKind.room when c.isPublicSos => 'SOS calls near you · read only',
   ConversationKind.room when c.protectedRoom => 'Password room · members only',
-  ConversationKind.room => 'Public · anyone nearby can read',
+  ConversationKind.room => 'No password · anyone nearby can read',
 };

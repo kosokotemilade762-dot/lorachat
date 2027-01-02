@@ -15,6 +15,7 @@ import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/image_payloads.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
+import '../support/group.dart';
 import 'chat_service_test.dart' show Harness;
 
 /// Thumbnails in DMs, end to end through ChatService, the demo board and
@@ -167,7 +168,8 @@ void main() {
       fake.flushMicrotasks();
       expect(error, 'Connect a board to send');
       h.connect(fake);
-      h.service.sendImage(ChatService.meshRoomId, thumb).then((e) => error = e);
+      joinGroup(fake, h.service);
+      h.service.sendImage(testGroup, thumb).then((e) => error = e);
       fake.flushMicrotasks();
       expect(error, 'Thumbnails can only be sent in direct messages');
       h.service.dispose();

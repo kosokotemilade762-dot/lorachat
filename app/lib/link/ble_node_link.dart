@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../protocol/ble_message.dart';
@@ -18,6 +19,10 @@ enum BleProblem {
 
   /// A scan ran its full time without finding a board.
   noneFound,
+
+  /// The board lets go every time before it answers: it only takes phones it
+  /// is paired with (PROTOCOL.md §4.0).
+  notPaired,
 }
 
 /// The real phone <-> board link over Bluetooth LE (Phase 4, PROTOCOL.md §4).
@@ -28,6 +33,10 @@ enum BleProblem {
 /// when the app comes back to the foreground or Bluetooth is turned back on,
 /// and says "board not found" after [notFoundAfter] failed tries in a row.
 /// Every Bluetooth call has a timeout, so a stuck call can't freeze the link.
+///
+/// With [waitForBoard] (iPhone, DECISIONS #116) a try to come back has no
+/// timeout. iOS stops an app's timers in the background, but it keeps one open
+/// request itself and wakes the app when the board is in range again.
 class BleNodeLink extends NodeLink {
   BleNodeLink({
     required this.transport,
@@ -37,6 +46,9 @@ class BleNodeLink extends NodeLink {
     this.callTimeout = const Duration(seconds: 5),
     this.reconnectDelays = defaultReconnectDelays,
     this.notFoundAfter = 4,
+    this.pairTimeout = const Duration(seconds: 60),
+    this.waitForBoard = false,
+    this.notFoundAfterWaiting = const Duration(minutes: 1),
   });
 
   /// Bluetooth on/off is watched once there's a board to come back to.
@@ -60,6 +72,14 @@ class BleNodeLink extends NodeLink {
   final Duration callTimeout;
   final List<Duration> reconnectDelays;
   final int notFoundAfter;
+  final bool waitForBoard;
+
+  /// The same for one open request.
+  final Duration notFoundAfterWaiting;
+
+  /// Longest wait for the first answer of a board new to us: the phone may
+  /// be asking its owner to pair.
+  final Duration pairTimeout;
 
   static const defaultReconnectDelays = [
     Duration(seconds: 1),
@@ -87,11 +107,22 @@ class BleNodeLink extends NodeLink {
   Timer? _connectWatchdog;
   Timer? _retryTimer;
   final Map<String, DiscoveredBoard> _found = {};
+  int _scanRun = 0; // the same for a scan that's still being prepared
   int _attempt = 0; // ignores callbacks from an older connection attempt
 
   /// The board to keep coming back to (null after Disconnect).
   DiscoveredBoard? _wanted;
   int _failures = 0;
+
+  /// Runs while a request without a timeout is open.
+  Timer? _waitTimer;
+  bool _waitedLong = false;
+
+  /// This board has answered since [connect] or [resume].
+  bool _answered = false;
+
+  /// Connections in a row that ended before the board answered.
+  int _refusals = 0;
 
   @override
   bool get isDemo => false;
@@ -101,7 +132,13 @@ class BleNodeLink extends NodeLink {
 
   @override
   bool get boardNotFound =>
-      state == LinkState.reconnecting && _failures >= notFoundAfter;
+      state == LinkState.reconnecting &&
+      (_failures >= notFoundAfter || _waitedLong);
+
+  @override
+  bool get boardGone =>
+      state == LinkState.reconnecting ||
+      (state == LinkState.connected && !identified);
 
   /// When the next automatic try starts (null when none is scheduled).
   Duration? nextRetryIn;
@@ -122,7 +159,9 @@ class BleNodeLink extends NodeLink {
       return;
     }
     _setProblem(null);
+    final scan = ++_scanRun;
     final p = await transport.ensurePermissions();
+    if (scan != _scanRun) return; // stopped or switched away meanwhile
     if (p != BlePermission.granted) {
       _setProblem(
         p == BlePermission.blocked
@@ -132,6 +171,7 @@ class BleNodeLink extends NodeLink {
       return;
     }
     final s = await transport.readyStatus();
+    if (scan != _scanRun) return;
     if (s != BleRadioStatus.ready) {
       _setProblem(switch (s) {
         BleRadioStatus.off => BleProblem.bluetoothOff,
@@ -172,6 +212,7 @@ class BleNodeLink extends NodeLink {
   // Cancels are fire-and-forget: nothing here needs to wait for the
   // platform to confirm, and waiting could stall the link's state.
   void _cancelScan() {
+    _scanRun++;
     _scanTimer?.cancel();
     _scanTimer = null;
     unawaited(_scanSub?.cancel());
@@ -191,6 +232,8 @@ class BleNodeLink extends NodeLink {
     _watchStatus();
     _wanted = b;
     _failures = 0;
+    _answered = false;
+    _refusals = 0;
     _setProblem(null);
     setBoard(b);
     setDiscovered(const []);
@@ -203,6 +246,8 @@ class BleNodeLink extends NodeLink {
     _watchStatus();
     _wanted = b;
     _failures = 0;
+    _answered = false;
+    _refusals = 0;
     setBoard(b);
     _try(b, reconnecting: true);
   }
@@ -214,12 +259,21 @@ class BleNodeLink extends NodeLink {
     _teardown();
     final attempt = ++_attempt;
     setState(reconnecting ? LinkState.reconnecting : LinkState.connecting);
-    // Belt and braces: a connect that never reports back counts as failed.
-    _connectWatchdog = Timer(
-      connectTimeout + callTimeout,
-      () => _onDropped(attempt),
-    );
-    _connSub = transport.connect(b.id, timeout: connectTimeout).listen((s) {
+    final wait = reconnecting && waitForBoard;
+    if (wait) {
+      _waitTimer = Timer(notFoundAfterWaiting, () {
+        _waitedLong = true;
+        notifyListeners();
+      });
+    } else {
+      // Belt and braces: a connect that never reports back counts as failed.
+      _connectWatchdog = Timer(
+        connectTimeout + callTimeout,
+        () => _onDropped(attempt),
+      );
+    }
+    final timeout = wait ? null : connectTimeout;
+    _connSub = transport.connect(b.id, timeout: timeout).listen((s) {
       if (attempt != _attempt) return;
       if (s == BleConnState.connected) {
         _onConnected(b.id, attempt);
@@ -232,31 +286,47 @@ class BleNodeLink extends NodeLink {
   Future<void> _onConnected(String id, int attempt) async {
     if (state == LinkState.connected) return;
     _connectWatchdog?.cancel();
+    _endWait();
     try {
       mtu = await transport.requestMtu(id, wantedMtu).timeout(callTimeout);
     } catch (_) {
       mtu = 23; // iOS picks the MTU itself; keep going
     }
     if (attempt != _attempt) return;
-    _notifySub = transport
-        .subscribe(id)
-        .listen(
-          (bytes) => onBytesFromNode(Uint8List.fromList(bytes)),
-          onError: (Object _) => _onDropped(attempt),
-        );
+    _notifySub = transport.subscribe(id).listen((bytes) {
+      onBytesFromNode(Uint8List.fromList(bytes));
+      if (!identified || (_answered && _refusals == 0)) return;
+      _answered = true;
+      _refusals = 0;
+      if (_problem == BleProblem.notPaired) _setProblem(null);
+    }, onError: (Object _) => _onDropped(attempt));
     _failures = 0;
-    _setProblem(null);
+    if (_problem != BleProblem.notPaired) _setProblem(null);
     setState(LinkState.connected);
+    // Nothing can be sent without the board's node id: ask twice, then start
+    // the connection over instead of sitting there connected and useless.
+    _connectWatchdog = Timer(callTimeout * 2, () {
+      if (attempt != _attempt || identified) return;
+      send(const BleGetInfo());
+      _connectWatchdog = Timer(_answered ? callTimeout * 2 : pairTimeout, () {
+        if (attempt == _attempt && !identified) _onDropped(attempt);
+      });
+    });
     await send(const BleGetInfo()); // ChatService asks for the peer list
   }
 
   void _onDropped(int attempt) {
     if (attempt != _attempt) return;
     final was = state;
+    final refused = was == LinkState.connected && !identified;
     _attempt++;
     _teardown();
     final wanted = _wanted;
     if (wanted == null) return; // the user disconnected
+    if (refused && ++_refusals >= 2) {
+      // Keeps trying, slower: holding the button on the board is enough.
+      _setProblem(BleProblem.notPaired);
+    }
     if (was == LinkState.connecting) {
       // The first connect the user asked for: say so, don't retry blindly.
       _wanted = null;
@@ -269,7 +339,10 @@ class BleNodeLink extends NodeLink {
   }
 
   void _scheduleRetry(DiscoveredBoard b) {
-    final i = _failures.clamp(0, reconnectDelays.length - 1);
+    final i = max(
+      _failures,
+      _refusals - 1,
+    ).clamp(0, reconnectDelays.length - 1);
     final wait = reconnectDelays[i];
     nextRetryIn = wait;
     setState(LinkState.reconnecting);
@@ -322,7 +395,15 @@ class BleNodeLink extends NodeLink {
     _teardown();
   }
 
+  void _endWait() {
+    _waitTimer?.cancel();
+    _waitTimer = null;
+    _waitedLong = false;
+  }
+
   void _teardown() {
+    forgetIdentity();
+    _endWait();
     _connectWatchdog?.cancel();
     _connectWatchdog = null;
     unawaited(_notifySub?.cancel());
@@ -341,21 +422,30 @@ class BleNodeLink extends NodeLink {
   }
 
   @override
-  Future<void> writeBytes(Uint8List bytes) async {
+  Future<void> writeBytes(Uint8List bytes) => _write(bytes);
+
+  @override
+  Future<bool> submit(BleMessage message) => _write(message.encode());
+
+  /// False if the board didn't get it. The link watcher notices a real
+  /// disconnect by itself.
+  Future<bool> _write(Uint8List bytes) async {
     final b = board;
-    if (state != LinkState.connected || b == null) return;
+    if (state != LinkState.connected || b == null) return false;
     try {
       await transport.write(b.id, bytes).timeout(callTimeout);
+      return true;
     } catch (_) {
-      // A failed or stuck write shows up as a missing TX_DONE; the link
-      // watcher notices a real disconnect.
+      return false;
     }
   }
 
   @override
   void dispose() {
     _attempt++;
+    _scanRun++;
     _scanTimer?.cancel();
+    _waitTimer?.cancel();
     _retryTimer?.cancel();
     _connectWatchdog?.cancel();
     _scanSub?.cancel();

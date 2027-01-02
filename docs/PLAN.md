@@ -8,10 +8,12 @@ Changes after approval are made only with the owner's agreement and logged in `d
 ## 1. Goal and scope
 
 An off-grid text messenger inspired by BitChat. Phones talk over BLE to a personal LoRa node;
-nodes relay packets to each other in a flood mesh. No internet, no servers, no accounts.
+nodes relay packets to each other in a flood mesh. No accounts and no servers of ours. ~~No internet.~~ Since
+2027-01-01 messages also use the internet when there is any (owner, DECISIONS #135).
 
 **v1 must do**
-- Public room `#mesh` that everyone in range sees.
+- ~~Public room `#mesh` that everyone in range sees.~~ Removed 2026-12-30 at the owner's request (DECISIONS
+  #123, #125): the only public feature is the SOS, which still travels under the `#mesh` key.
 - Password-protected rooms.
 - End-to-end encrypted direct messages (DMs) with delivery acknowledgement.
 - Nicknames, contact list, and key-fingerprint verification by QR code.
@@ -26,9 +28,9 @@ nodes relay packets to each other in a flood mesh. No internet, no servers, no a
 **Not in v1** (could be added later)
 - iOS build (planned, after Android is solid).
 - Messages longer than one packet (no fragmentation; text is capped, see §4.4).
-- Images, voice, files.
+- Voice, files. (Pictures came later, in DMs: thumbnails over LoRa, #67, and full photos over Bluetooth, #133.)
 - Forward secrecy (see §7.5).
-- Internet bridging.
+- ~~Internet bridging.~~ Added 2027-01-01 (`docs/design/internet-bridge.md`, DECISIONS #135).
 
 ## 2. Architecture
 
@@ -194,8 +196,7 @@ storage. The fingerprint is the SHA-256 of the public key, shown as hex groups a
   tuned so this takes about 1 s on a mid-range phone, and run once per join.
 - `room_tag` = the first 2 bytes of SHA-256(key). Receivers use it to pick which room key to
   try; a tag collision just means a failed decrypt, which is ignored.
-- `#mesh` uses the empty password. It is effectively public and only obfuscated, and the UI
-  says so.
+- `#mesh` uses the empty password, so everyone can read it. Since DECISIONS #125 only the public SOS uses it.
 - Encryption is ChaCha20-Poly1305 with a random nonce, the same as DMs.
 
 ### 7.4 Contacts and trust
@@ -212,7 +213,7 @@ nickname or node announces a different key, the app warns the user.
   hidden.
 - **Nicknames are not unique.** Only fingerprints identify people.
 - **SOS can be faked.** It travels in #mesh, whose key everyone has, so anyone can send an SOS
-  under any nickname. Locations shared in #mesh are public in the same way.
+  under any nickname. (Since #110 an SOS is signed, and one that can't be confirmed says so.)
 
 ## 8. App (Flutter, Android first)
 
@@ -235,7 +236,7 @@ nickname or node announces a different key, the app warns the user.
   on Android ≤ 11. These are requested with clear rationale screens. Phase 6c also asks for
   location (when the Map tab or the share sheet first opens) and uses the internet for map tiles.
 - **Background (Phase 7):** a foreground service keeps the BLE link alive while the app is
-  minimised.
+  minimised (`BoardLinkService.kt`, DECISIONS #117).
 
 ## 9. Libraries and tools
 
@@ -248,10 +249,10 @@ nickname or node announces a different key, the app warns the user.
 | State | `provider` | Smallest learning curve for a beginner. |
 | Permissions | `permission_handler` | Standard. |
 | QR | `qr_flutter` (show), `mobile_scanner` (scan) | Standard, maintained. |
-| Map (Phase 6c) | `flutter_map` + `latlong2`, OpenStreetMap raster tiles | BSD/Apache, maintained, works on web. Offline areas saved with `http` + `path_provider` (DECISIONS #56). |
+| Map (Phase 6c) | `flutter_map` + `latlong2`, OpenFreeMap vector tiles drawn by `flutter_map_vector_tiles` (DECISIONS #96) | BSD/Apache, maintained, works on web. Offline areas saved with `http` + `path_provider` (DECISIONS #96). |
 | GPS (Phase 6c) | `geolocator` | Standard, MIT, supports Swift Package Manager. |
 | Compass (Phase 6c) | Own platform channel `lorachat/heading` | `flutter_compass` is unmaintained and needs CocoaPods (DECISIONS #58). |
-| Background | `flutter_foreground_task` | Android foreground service (Phase 7). |
+| Background | own Android service (was `flutter_foreground_task`) | Keeps the board connected with the screen off (DECISIONS #117). |
 | Firmware BLE | `NimBLE-Arduino` **1.4.x** | Much lighter than the stock BLE stack. Version 1.4.x supports core 2.0.x. |
 | E220 driver | Own thin driver (~150 lines) | The config is fixed, and a tiny driver keeps the radio interface injectable for mesh_core. |
 | C++ tests | `doctest` (single header) + CMake | Simple and fast. |
@@ -310,7 +311,7 @@ A checklist goes in `docs/PHASE0.md`. This phase does not block Phase 1.
 
 **Phase 5 — Identity + rooms.**
 - Key generation and secure storage, nickname, ANNOUNCE, peer list.
-- `#mesh` and password rooms, chat UI, SQLite history, the 140-byte limit.
+- `#mesh` (as a chat until DECISIONS #123) and password rooms, chat UI, SQLite history, the 140-byte limit.
 
 **Phase 6 — Direct messages.**
 - DM encrypt/decrypt, ack and retry, delivery status, contacts.
@@ -327,7 +328,7 @@ A checklist goes in `docs/PHASE0.md`. This phase does not block Phase 1.
 - Map tab: street map with "save this area" for offline use, or a radar view; tap a person
   to open Find (compass arrow + distance).
 - SOS: hold 3 s; sent in #mesh with TTL 7, repeated every 60 s until "I'm safe". It always
-  alerts: red banner on every tab, strong haptic, notification even with #mesh muted.
+  alerts: red banner on every tab, strong haptic, notification even in muted chats.
 - Demo mode: demo people stand around your real GPS position; Ada shares live and walks
   towards you; a demo control makes Mia send an SOS.
 

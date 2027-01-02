@@ -69,7 +69,7 @@ Each outgoing message bubble moves through these states:
 - **Pairing / scanning:** concentric radio-wave rings pulsing out from a board icon while scanning; a quick "snap" scale + `AppHaptics.connected()` when a board connects.
 - **Signal bars (RSSI):** animate smoothly between levels, never jump.
 - **Navigation:** conversation list → thread uses `OpenContainer` or `SharedAxisTransition` (horizontal). No default instant route swaps.
-- **Tab bar:** selected icon switches light → fill with a small spring scale bounce (~1.0 → 1.15 → 1.0).
+- **Tab bar:** a floating glass pill; a bubble slides to the selected tab. The selected icon switches light → fill with a small spring scale bounce (~1.0 → 1.15 → 1.0).
 - **Incoming message:** bubble slides up and fades in from the bottom.
 
 ### Message effects (DECISIONS #91)

@@ -20,13 +20,14 @@ class KeyRing {
   bool hasRoom(String name) => _rooms.containsKey(name);
 
   Future<void> addRoom(String name, Uint8List key) async {
-    _rooms[name] = key;
+    // Stored first: if that fails, the old key keeps working.
     await _secrets.write(_roomSecret(name), base64Encode(key));
+    _rooms[name] = key;
   }
 
   Future<void> removeRoom(String name) async {
-    _rooms.remove(name);
     await _secrets.delete(_roomSecret(name));
+    _rooms.remove(name);
   }
 
   /// Loads stored keys for [names]; returns the names that had no stored key.

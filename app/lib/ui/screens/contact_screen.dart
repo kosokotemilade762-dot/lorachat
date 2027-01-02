@@ -6,6 +6,7 @@ import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../crypto/key_ring.dart';
 import '../../link/node_link.dart';
+import '../../protocol/frame.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
@@ -73,20 +74,12 @@ class ContactScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
     final link = context.watch<NodeLink>();
-    final service = context.read<ChatService>();
     final text = Theme.of(context).textTheme;
     final peer = store.peer(userId);
     if (peer == null) return const SizedBox.shrink();
-    final oldContact = peer.keyChangedFrom == null
-        ? null
-        : store.peer(peer.keyChangedFrom!);
-    final replacement = store.replacementFor(userId);
-
     final now = link.now();
     final dm = store.conversation('dm:$userId');
     final isMuted = dm?.isMuted(now) ?? false;
-    final location = store.locationOf(userId);
-    final canFind = location?.location.point != null;
     final photos = photosWith(store, userId);
     final dim = text.bodyMedium?.copyWith(color: AppColors.textSecondary);
 
@@ -116,39 +109,7 @@ class ContactScreen extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.only(bottom: AppSizes.gapLarge),
                 children: [
-                  if (peer.keyChangedFrom != null)
-                    KeyChangeBanner(
-                      title: 'New key for "${peer.nickname}"',
-                      body: keyChangeExplanation(peer, oldContact),
-                      actions: [
-                        TextButton(
-                          onPressed: () => store.dismissKeyWarning(userId),
-                          child: const Text('Dismiss'),
-                        ),
-                        TextButton(
-                          onPressed: () => compareFingerprints(context, peer),
-                          child: const Text('Verify'),
-                        ),
-                      ],
-                    ),
-                  if (replacement != null)
-                    KeyChangeBanner(
-                      title: 'A new key uses this name',
-                      body:
-                          'Someone calling themselves "${replacement.nickname}" '
-                          'announced a different key. Messages here still go '
-                          'to the old key.',
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(context).push(
-                            slideRoute<void>(
-                              ContactScreen(userId: replacement.userId),
-                            ),
-                          ),
-                          child: const Text('See new key'),
-                        ),
-                      ],
-                    ),
+                  ..._keyBanners(context, store, peer),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
                       AppSizes.pagePadding,
@@ -159,89 +120,9 @@ class ContactScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Center(
-                          child: PersonAvatar(
-                            userId: userId,
-                            size: AppSizes.avatarProfile,
-                          ),
-                        ),
-                        const SizedBox(height: AppSizes.gap),
-                        Center(
-                          child: PersonName(
-                            name: peer.displayName,
-                            verified: peer.verified,
-                            style: text.headlineSmall,
-                          ),
-                        ),
-                        if (peer.alias != null)
-                          Text(
-                            'Goes by ${peer.nickname}',
-                            textAlign: TextAlign.center,
-                            style: dim,
-                          ),
-                        const SizedBox(height: AppSizes.gap),
-                        if (peer.bio.isNotEmpty)
-                          Text(
-                            peer.bio,
-                            textAlign: TextAlign.center,
-                            style: text.bodyLarge,
-                          )
-                        else if (peer.profileCode == null)
-                          Text(
-                            'Scan their QR code to get their picture and bio.',
-                            textAlign: TextAlign.center,
-                            style: dim,
-                          )
-                        else if (peer.profileVersion == 0)
-                          Text(
-                            'Their picture and bio arrive when your boards '
-                            'hear each other.',
-                            textAlign: TextAlign.center,
-                            style: dim,
-                          ),
+                        ..._identity(peer, text, dim),
                         const SizedBox(height: AppSizes.gapLarge),
-                        Row(
-                          children: [
-                            _button(
-                              context,
-                              AppIcons.chats(),
-                              'Message',
-                              peer.blocked
-                                  ? null
-                                  : () => Navigator.of(context).push(
-                                      slideRoute<void>(
-                                        ThreadScreen(
-                                          conversationId: service.openDirect(
-                                            peer,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                            _button(
-                              context,
-                              isMuted ? AppIcons.notification : AppIcons.mute,
-                              isMuted ? 'Unmute' : 'Mute',
-                              () => toggleMute(
-                                context,
-                                store.ensureDirect(peer),
-                              ),
-                            ),
-                            _button(
-                              context,
-                              AppIcons.compass,
-                              'Find',
-                              canFind ? () => openFind(context, userId) : null,
-                            ),
-                            _button(
-                              context,
-                              AppIcons.block,
-                              peer.blocked ? 'Unblock' : 'Block',
-                              () => _toggleBlock(context, store, peer),
-                              color: AppColors.error,
-                            ),
-                          ],
-                        ),
+                        _buttons(context, store, peer, isMuted: isMuted),
                         if (peer.blocked) ...[
                           const SizedBox(height: AppSizes.gap),
                           Text(
@@ -258,56 +139,10 @@ class ContactScreen extends StatelessWidget {
                         const SizedBox(height: AppSizes.gap),
                         PhotoCollage(userId: userId, photos: photos),
                         const SizedBox(height: AppSizes.gapLarge + 8),
-                        Text('Security', style: text.titleMedium),
-                        const SizedBox(height: 4),
-                        Text(
-                          peer.verified ? 'Verified in person' : 'Not verified',
-                          style: text.bodyLarge,
-                        ),
-                        Text(
-                          peer.verified
-                              ? 'You checked this key in person.'
-                              : 'Meet up and scan their code (or compare '
-                                    'fingerprints) to be sure this key is '
-                                    'really theirs.',
-                          style: dim,
-                        ),
-                        const SizedBox(height: AppSizes.gap),
-                        if (!peer.verified || peer.profileCode == null)
-                          OutlinedButton.icon(
-                            onPressed: () => Navigator.of(context).push(
-                              slideRoute<void>(
-                                ScanScreen(expectUserId: userId),
-                              ),
-                            ),
-                            icon: Icon(AppIcons.scan, size: AppSizes.icon),
-                            label: const Text('Scan their code'),
-                          ),
-                        if (!peer.verified)
-                          TextButton(
-                            onPressed: () => compareFingerprints(context, peer),
-                            child: const Text('Compare fingerprints instead'),
-                          )
-                        else
-                          TextButton(
-                            onPressed: () {
-                              AppHaptics.selection();
-                              store.setVerified(userId, false);
-                            },
-                            child: const Text('Remove verification'),
-                          ),
-                        const SizedBox(height: AppSizes.gap),
-                        Text(
-                          'Fingerprint',
-                          style: text.labelLarge?.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSizes.gap),
-                        FingerprintText(publicKey: peer.publicKey),
+                        ..._security(context, store, peer, text, dim),
                         const SizedBox(height: AppSizes.gapLarge),
                         Text(
-                          'Board ${hex4(peer.nodeId)} · heard '
+                          '${boardLabel(peer.nodeId)} · heard '
                           '${formatAgo(now.difference(peer.lastSeen))} ago'
                           '${peer.rssi == null ? '' : ' · ${peer.rssi} dBm'}',
                           style: dim,
@@ -323,6 +158,179 @@ class ContactScreen extends StatelessWidget {
       ),
     );
   }
+
+  List<Widget> _keyBanners(BuildContext context, ChatStore store, Peer peer) {
+    final oldContact = peer.keyChangedFrom == null
+        ? null
+        : store.peer(peer.keyChangedFrom!);
+    final replacement = store.replacementFor(userId);
+    return [
+      if (store.hasKeyDoubt(userId)) keyDoubtBanner(context, peer),
+      if (peer.keyChangedFrom != null)
+        KeyChangeBanner(
+          title: 'New key for "${peer.nickname}"',
+          body: keyChangeExplanation(peer, oldContact),
+          actions: [
+            TextButton(
+              onPressed: () => store.dismissKeyWarning(userId),
+              child: const Text('Dismiss'),
+            ),
+            TextButton(
+              onPressed: () => compareFingerprints(context, peer),
+              child: const Text('Verify'),
+            ),
+          ],
+        ),
+      if (replacement != null)
+        KeyChangeBanner(
+          title: 'A new key uses this name',
+          body:
+              'Someone calling themselves "${replacement.nickname}" '
+              'announced a different key. Messages here still go '
+              'to the old key.',
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                slideRoute<void>(ContactScreen(userId: replacement.userId)),
+              ),
+              child: const Text('See new key'),
+            ),
+          ],
+        ),
+    ];
+  }
+
+  /// Picture, name and bio.
+  List<Widget> _identity(Peer peer, TextTheme text, TextStyle? dim) => [
+    Center(
+      child: PersonAvatar(userId: userId, size: AppSizes.avatarProfile),
+    ),
+    const SizedBox(height: AppSizes.gap),
+    Center(
+      child: PersonName(
+        name: peer.displayName,
+        verified: peer.verified,
+        style: text.headlineSmall,
+      ),
+    ),
+    if (peer.alias != null)
+      Text('Goes by ${peer.nickname}', textAlign: TextAlign.center, style: dim),
+    const SizedBox(height: AppSizes.gap),
+    if (peer.bio.isNotEmpty)
+      Text(peer.bio, textAlign: TextAlign.center, style: text.bodyLarge)
+    else if (peer.profileCode == null)
+      Text(
+        'Scan their QR code to get their picture and bio.',
+        textAlign: TextAlign.center,
+        style: dim,
+      )
+    else if (peer.profileVersion == 0)
+      Text(
+        'Their picture and bio arrive when your boards '
+        'hear each other.',
+        textAlign: TextAlign.center,
+        style: dim,
+      ),
+  ];
+
+  /// Message, mute, find, block.
+  Widget _buttons(
+    BuildContext context,
+    ChatStore store,
+    Peer peer, {
+    required bool isMuted,
+  }) {
+    final service = context.read<ChatService>();
+    final canFind = store.locationOf(userId)?.location.point != null;
+    return Row(
+      children: [
+        _button(
+          context,
+          AppIcons.chats(),
+          'Message',
+          peer.blocked
+              ? null
+              : () => Navigator.of(context).push(
+                  slideRoute<void>(
+                    ThreadScreen(conversationId: service.openDirect(peer)),
+                  ),
+                ),
+        ),
+        _button(
+          context,
+          isMuted ? AppIcons.notification : AppIcons.mute,
+          isMuted ? 'Unmute' : 'Mute',
+          () => toggleMute(context, store.ensureDirect(peer)),
+        ),
+        _button(
+          context,
+          AppIcons.compass,
+          'Find',
+          canFind ? () => openFind(context, userId) : null,
+        ),
+        _button(
+          context,
+          AppIcons.block,
+          peer.blocked ? 'Unblock' : 'Block',
+          () => _toggleBlock(context, store, peer),
+          color: AppColors.error,
+        ),
+      ],
+    );
+  }
+
+  /// Whether you checked their key, how to do it, and the key itself.
+  List<Widget> _security(
+    BuildContext context,
+    ChatStore store,
+    Peer peer,
+    TextTheme text,
+    TextStyle? dim,
+  ) => [
+    Text('Security', style: text.titleMedium),
+    const SizedBox(height: 4),
+    Text(
+      peer.verified ? 'Verified in person' : 'Not verified',
+      style: text.bodyLarge,
+    ),
+    Text(
+      peer.verified
+          ? 'You checked this key in person.'
+          : 'Meet up and scan their code (or compare '
+                'fingerprints) to be sure this key is '
+                'really theirs.',
+      style: dim,
+    ),
+    const SizedBox(height: AppSizes.gap),
+    if (!peer.verified || peer.profileCode == null)
+      OutlinedButton.icon(
+        onPressed: () =>
+            Navigator.of(context)
+                .push(slideRoute<void>(ScanScreen(expectUserId: userId))),
+        icon: Icon(AppIcons.scan, size: AppSizes.icon),
+        label: const Text('Scan their code'),
+      ),
+    if (!peer.verified)
+      TextButton(
+        onPressed: () => compareFingerprints(context, peer),
+        child: const Text('Compare fingerprints instead'),
+      )
+    else
+      TextButton(
+        onPressed: () {
+          AppHaptics.selection();
+          store.setVerified(userId, false);
+        },
+        child: const Text('Remove verification'),
+      ),
+    const SizedBox(height: AppSizes.gap),
+    Text(
+      'Fingerprint',
+      style: text.labelLarge?.copyWith(color: AppColors.textSecondary),
+    ),
+    const SizedBox(height: AppSizes.gap),
+    FingerprintText(publicKey: peer.publicKey),
+  ];
 
   static Widget _button(
     BuildContext context,
@@ -376,7 +384,7 @@ String keyChangeExplanation(Peer peer, Peer? old) {
       old != null && old.nickname.toLowerCase() == peer.nickname.toLowerCase();
   final what = old == null
       ? 'someone you know'
-      : sameName
+      : sameName || old.nodeId == noBoardId
       ? 'your contact "${old.nickname}"'
       : 'the board ${hex4(old.nodeId)} that "${old.nickname}" used';
   return 'This key is different from the one $what had. That happens if they '
@@ -384,10 +392,35 @@ String keyChangeExplanation(Peer peer, Peer? old) {
       'Verify in person before trusting it.';
 }
 
+/// Two signing keys claim to be [peer] (shared with the DM thread).
+Widget keyDoubtBanner(BuildContext context, Peer peer) => KeyChangeBanner(
+  title: 'Someone else says they are ${peer.nickname}',
+  body:
+      'Two phones announced themselves as ${peer.nickname}, each with its own '
+      'signature key. One of them is pretending, and an SOS could come from '
+      "either. Scan the code on ${peer.nickname}'s own phone to settle it. "
+      'Your private messages are not affected.',
+  actions: [
+    TextButton(
+      onPressed: () =>
+          context.read<ChatStore>().dismissKeyDoubt(peer.userId),
+      child: const Text('Dismiss'),
+    ),
+    TextButton(
+      onPressed: () => Navigator.of(
+        context,
+      ).push(slideRoute<void>(ScanScreen(expectUserId: peer.userId))),
+      child: const Text('Scan their code'),
+    ),
+  ],
+);
+
 /// In-person check without a camera: read the 16 groups to each other.
 Future<void> compareFingerprints(BuildContext context, Peer peer) async {
   final store = context.read<ChatStore>();
-  final mine = context.read<KeyRing>().identity.publicKey;
+  final me = context.read<KeyRing>().identity;
+  final theirSignKey = peer.signKey;
+  final mySignKey = me.loadedSignKey;
   final text = Theme.of(context).textTheme;
   final match = await showDialog<bool>(
     context: context,
@@ -406,13 +439,23 @@ Future<void> compareFingerprints(BuildContext context, Peer peer) async {
             ),
             const SizedBox(height: AppSizes.gapLarge),
             FingerprintText(publicKey: peer.publicKey, color: AppColors.accent),
+            if (theirSignKey != null) ...[
+              const SizedBox(height: AppSizes.gap),
+              Text('And their signature key:', style: text.bodyMedium),
+              const SizedBox(height: AppSizes.gap),
+              FingerprintText(publicKey: theirSignKey, color: AppColors.accent),
+            ],
             const SizedBox(height: AppSizes.gapLarge),
             Text(
               'And yours should appear on their screen as:',
               style: text.bodyMedium,
             ),
             const SizedBox(height: AppSizes.gap),
-            FingerprintText(publicKey: mine),
+            FingerprintText(publicKey: me.publicKey),
+            if (theirSignKey != null && mySignKey != null) ...[
+              const SizedBox(height: AppSizes.gap),
+              FingerprintText(publicKey: mySignKey),
+            ],
           ],
         ),
       ),
@@ -430,6 +473,8 @@ Future<void> compareFingerprints(BuildContext context, Peer peer) async {
   );
   if (match == true) {
     AppHaptics.delivered();
+    // The one they looked at: another may have come in meanwhile.
+    if (theirSignKey != null) store.settleSignKey(peer, theirSignKey);
     store.setVerified(peer.userId, true);
   }
 }

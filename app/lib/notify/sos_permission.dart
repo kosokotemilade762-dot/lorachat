@@ -20,6 +20,19 @@ abstract final class SosPermission {
     }
   }
 
+  /// The last full-screen SOS alert is closing. While it was up the app could
+  /// show over the lock screen; the chats under it must not.
+  static Future<void> alertGone() async {
+    if (!_android) return;
+    try {
+      await _channel.invokeMethod<void>('sosAlertGone');
+    } on MissingPluginException {
+      // Tests.
+    } on PlatformException catch (e) {
+      debugPrint('SosPermission: $e');
+    }
+  }
+
   static Future<void> openSettings() async {
     try {
       await _channel.invokeMethod<void>('openFullScreenSettings');

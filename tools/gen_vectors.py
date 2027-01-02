@@ -20,7 +20,7 @@ MAX_FRAME = 200
 MAX_PAYLOAD = MAX_FRAME - FRAME_OVERHEAD  # 187
 BROADCAST = 0xFFFF
 TYPES = {"ANNOUNCE": 1, "ROOM_MSG": 2, "DM": 3, "DM_ACK": 4, "PING": 5,
-         "IMG_OFFER": 6, "IMG_CHUNK": 7, "IMG_REQ": 8, "ROOM_ACK": 9}
+         "IMG_OFFER": 6, "IMG_CHUNK": 7, "IMG_REQ": 8, "ROOM_ACK": 9, "BRIDGED": 10, "LOC_LIST": 11}
 
 # Images (PROTOCOL.md §3.8)
 IMG_MAX_BYTES = 3072
@@ -91,6 +91,39 @@ def announce(pubkey: bytes, nickname: str) -> bytes:
     return pubkey + nick
 
 
+def ed25519_seed(x_priv: bytes) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    return HKDF(hashes.SHA256(), 32, salt=b"lorachat-sign-v1", info=b"").derive(x_priv)
+
+
+def ed25519_pub(seed: bytes) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    return Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes(
+        Encoding.Raw, PublicFormat.Raw)
+
+
+def ed25519_sign(seed: bytes, message: bytes) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    return Ed25519PrivateKey.from_private_bytes(seed).sign(message)
+
+
+def signed_announce(x_pub: bytes, seed: bytes, at: int, node: int, nickname: str) -> bytes:
+    """PROTOCOL.md §3.1, signed form."""
+    nick, ed = nickname.encode("utf-8"), ed25519_pub(seed)
+    assert 1 <= len(nick) <= 16
+    tail = at.to_bytes(4, "big") + node.to_bytes(2, "big")
+    sig = ed25519_sign(seed, b"lorachat-announce-v1" + x_pub + ed + tail + nick)
+    return x_pub + ed + tail + sig + nick
+
+
+def signed_inner(seed: bytes, room_key_: bytes, plain: bytes) -> bytes:
+    """PROTOCOL.md §3.6.4: an inner plaintext with its signature put in."""
+    sig = ed25519_sign(seed, b"lorachat-sos-v1" + hashlib.sha256(room_key_).digest() + plain)
+    return plain[:8] + bytes([0xFE]) + sig + plain[8:]
+
+
 def room_msg(room_tag: int, nonce: bytes, ct: bytes) -> bytes:
     assert len(nonce) == 12 and len(ct) >= 16
     return room_tag.to_bytes(2, "big") + nonce + ct
@@ -110,6 +143,93 @@ def room_ack(room_tag: int, acked_src: int, acked: int, mac: bytes) -> bytes:
     assert len(mac) == 8
     return (room_tag.to_bytes(2, "big") + acked_src.to_bytes(2, "big") + acked.to_bytes(4, "big")
             + mac)
+
+
+def bridged(type_: int, src: int, dst: int, payload: bytes, from_board: bool) -> bytes:
+    assert len(payload) <= MAX_PAYLOAD - 5
+    return bytes([(0x80 if from_board else 0) | type_]) + src.to_bytes(2, "big") + \
+        dst.to_bytes(2, "big") + payload
+
+
+LIST_STEP = 180  # 1e-7 degrees
+
+
+def loc_list_plain(writer: int, sent_at: int, lat: int, lon: int, people) -> bytes:
+    """people: (user_id, lat, lon, age in seconds)."""
+    def steps(d):
+        n = (abs(d) + LIST_STEP // 2) // LIST_STEP
+        assert n <= 2047
+        return (n if d >= 0 else -n) & 0xFFF
+    out = writer.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + i32(lat) + i32(lon)
+    for user, plat, plon, age in people:
+        out += user.to_bytes(4, "big")
+        out += ((steps(plat - lat) << 12) | steps(plon - lon)).to_bytes(3, "big")
+        out += bytes([min(age // 5, 255)])
+    return out
+
+
+def loc_list_vectors(key: bytes):
+    """Location lists (PROTOCOL.md section 3.11)."""
+    lat, lon = e7(33.8003), e7(-117.8827)
+    near = [(0x01020304, lat, lon, 0), (0xCAFEBABE, lat + 89, lon - 90, 14),
+            (0xFFFFFFFF, lat + 2047 * 180, lon - 2047 * 180, 5000)]
+    full = [(0x1000 + i, lat + i * 180, lon - i * 180, i * 5) for i in range(16)]
+    valid = []
+    for name, people in (("three people, rounding and limits", near), ("sixteen people", full)):
+        plain = loc_list_plain(0x01020304, 1767225600, lat, lon, people)
+        nonce = det_bytes("list-nonce:" + name, 12)
+        body = room_tag(key).to_bytes(2, "big") + nonce
+        head = frame(TYPES["LOC_LIST"], 0, 0x2E11, BROADCAST, 0x0B0C0D0E,
+                     body + bytes(len(plain) + 16))
+        raw = frame(TYPES["LOC_LIST"], 0, 0x2E11, BROADCAST, 0x0B0C0D0E,
+                    body + aead_seal(key, nonce, plain, associated_data(head)))
+        valid.append({"name": name, "writer": 0x01020304, "sent_at": 1767225600,
+                      "lat_e7": lat, "lon_e7": lon,
+                      "people": [{"user_id": u, "lat_e7": a, "lon_e7": o, "age_s": s}
+                                 for u, a, o, s in people],
+                      "plain_hex": plain.hex(), "frame_hex": raw.hex()})
+    head, one = bytes.fromhex(valid[0]["plain_hex"])[:16], bytes.fromhex("0102030400000000")
+    invalid = [
+        {"name": "nobody", "hex": head.hex()},
+        {"name": "half a person", "hex": (head + one[:7]).hex()},
+        {"name": "seventeen people", "hex": (head + b"".join(
+            i.to_bytes(4, "big") + bytes(4) for i in range(17))).hex()},
+        {"name": "the same person twice", "hex": (head + one + one).hex()},
+        {"name": "offset -2048", "hex": (head + bytes.fromhex("0102030480000000")).hex()},
+        {"name": "start point unknown", "hex": (head[:8] + i32(POS_UNKNOWN) * 2 + one).hex()},
+        {"name": "start point out of range",
+         "hex": (head[:8] + i32(900000001) + i32(0) + one).hex()},
+        {"name": "person out of range",
+         "hex": (head[:8] + i32(900000000) + i32(0) + bytes.fromhex("0102030400100000")).hex()},
+    ]
+    return {"room_key_hex": key.hex(), "valid": valid, "invalid": invalid}
+
+
+def bridged_vectors():
+    """Envelopes between the two networks (PROTOCOL.md section 3.10)."""
+    inner_dm = dm(user_id(PUBKEY_B), det_bytes("nonce-1", 12), det_bytes("ciphertext-1", 40))
+    cases = [
+        ("DM from a phone", TYPES["DM"], 0x0C0D, 0x1234, inner_dm, False),
+        ("room message from a board", TYPES["ROOM_MSG"], 0x2E11, BROADCAST,
+         room_msg(0xBEEF, det_bytes("nonce-1", 12), det_bytes("ciphertext-1", 40)), True),
+        ("the longest payload", TYPES["ROOM_MSG"], 0x0C0D, BROADCAST, det_bytes("bridge", 182), False),
+    ]
+    return {
+        "valid": [{"name": n, "type": t, "src": s, "dst": d, "from_board": b, "msg_id": 0x0A0B0C0D,
+                   "payload_hex": p.hex(), "hex": bridged(t, s, d, p, b).hex(),
+                   "inner_ad_hex": associated_data(frame(t, 0, s, d, 0x0A0B0C0D, p)).hex(),
+                   "frame_hex": frame(TYPES["BRIDGED"], 3, 0x5A0C, BROADCAST, 0x0A0B0C0D,
+                                      bridged(t, s, d, p, b)).hex()}
+                  for n, t, s, d, p, b in cases],
+        "invalid": [
+            {"name": "4 bytes", "hex": "030c0d12"},
+            {"name": "a reserved bit", "hex": "130c0d1234"},
+            {"name": "an envelope in an envelope", "hex": "0a0c0dffff"},
+            {"name": "a picture", "hex": "070c0d1234"},
+            {"name": "a room ack", "hex": "090c0dffff"},
+        ],
+        "too_long_payload_hex": det_bytes("bridge", 183).hex(),
+    }
 
 
 def img_chunk_count(size: int) -> int:
@@ -223,6 +343,37 @@ def group_sos_body(sos_id, lat, lon, acc, state, type_, note: str) -> bytes:
     return sos_id.to_bytes(4, "big") + i32(lat) + i32(lon) + bytes([acc, state, type_]) + n
 
 
+def place_body(pid, by, at, lat, lon, type_, state, meet_at, name: str) -> bytes:
+    """PROTOCOL.md §3.6.5."""
+    n = name.encode("utf-8")
+    assert len(n) <= 24
+    u32 = lambda v: v.to_bytes(4, "big")
+    return u32(pid) + u32(by) + u32(at) + i32(lat) + i32(lon) + bytes([type_, state]) + u32(meet_at) + n
+
+
+def version_hash(pid, at, by) -> int:
+    h = 0x811C9DC5
+    for b in pid.to_bytes(4, "big") + at.to_bytes(4, "big") + by.to_bytes(4, "big"):
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return (h & 0xFFFFFF) ^ (h >> 24)
+
+
+def msg_code(msg_id: int) -> bytes:
+    return (msg_id & 0xFFFFFF).to_bytes(3, "big")
+
+
+def hist_req_body(oldest_s: int, msg_ids) -> bytes:
+    return oldest_s.to_bytes(2, "big") + b"".join(map(msg_code, msg_ids))
+
+
+def hist_msg_body(from_user: int, msg_id: int, sent_at: int, text: str) -> bytes:
+    return from_user.to_bytes(4, "big") + msg_id.to_bytes(4, "big") + sent_at.to_bytes(4, "big") + text.encode()
+
+
+def photo_info_body(offer: int, salt: bytes, size: int, hash16: bytes, w: int, h: int) -> bytes:
+    return offer.to_bytes(4, "big") + salt + size.to_bytes(3, "big") + hash16 + w.to_bytes(2, "big") + h.to_bytes(2, "big")
+
+
 def ext_vectors(a: int, b: int):
     """Valid EXTENDED bodies (PROTOCOL.md §3.6.3)."""
     def v(name, sender, sent_at, raw, **fields):
@@ -271,6 +422,39 @@ def ext_vectors(a: int, b: int):
           ext="profile", version=4, avatar=0x02050103, pic=9, bio="Front row or nothing ✌"),
         v("profile empty bio, no picture", b, 18, inner_ext(b, 18, 11, bytes([255, 255, 0, 0, 0, 0, 0])),
           ext="profile", version=65535, avatar=0, pic=0, bio=""),
+        v("find request", b, 19, inner_ext(b, 19, 12, a.to_bytes(4, "big")), ext="find", to_user=a),
+        v("place bathroom", a, 1767000000,
+          inner_ext(a, 1767000000, 13, place_body(0xCAFEF00D, a, 1767000000, lat, lon, 1, 1, 0, "")),
+          ext="place", id=0xCAFEF00D, by=a, at=1767000000, lat_e7=lat, lon_e7=lon, type=1, here=True,
+          meet_at=0, label=""),
+        v("place meet-up, a copy from somebody else", b, 1767000900,
+          inner_ext(b, 1767000900, 13, place_body(1, a, 1767000000, -lat, -lon, 5, 1, 1767003600, "By the big tree 🌳")),
+          ext="place", id=1, by=a, at=1767000000, lat_e7=-lat, lon_e7=-lon, type=5, here=True,
+          meet_at=1767003600, label="By the big tree 🌳"),
+        v("place removed, longest name, unknown type", b, 1767000901,
+          inner_ext(b, 1767000901, 13, place_body(0xFFFFFFFF, b, 1767000901, 0, 0, 255, 0, 0, "n" * 24)),
+          ext="place", id=0xFFFFFFFF, by=b, at=1767000901, lat_e7=0, lon_e7=0, type=255, here=False,
+          meet_at=0, label="n" * 24),
+        v("places request, nothing yet", a, 20, inner_ext(a, 20, 14, b""), ext="places_req", versions=[]),
+        v("places request", a, 21,
+          inner_ext(a, 21, 14, b"".join(version_hash(*x).to_bytes(3, "big") for x in
+                                        [(0xCAFEF00D, 1767000000, a), (0xFFFFFFFF, 1767000901, b)])),
+          ext="places_req", versions=[[0xCAFEF00D, 1767000000, a], [0xFFFFFFFF, 1767000901, b]]),
+        v("places request, longest", b, 22,
+          inner_ext(b, 22, 14, b"".join(version_hash(i, 1767000000 + i, a).to_bytes(3, "big") for i in range(1, 46))),
+          ext="places_req", versions=[[i, 1767000000 + i, a] for i in range(1, 46)]),
+        v("history request, nothing yet", a, 23, inner_ext(a, 23, 15, hist_req_body(0, [])),
+          ext="hist_req", oldest_s=0, msg_ids=[]),
+        v("history request, longest", b, 24, inner_ext(b, 24, 15, hist_req_body(21600, range(0xCAFE0000, 0xCAFE0014))),
+          ext="hist_req", oldest_s=21600, msg_ids=list(range(0xCAFE0000, 0xCAFE0014))),
+        v("history message", a, 1767003600,
+          inner_ext(a, 1767003600, 16, hist_msg_body(b, 0x01020304, 1767000000, "gate C at 9 🎤")),
+          ext="hist_msg", from_user=b, msg_id=0x01020304, orig_sent_at=1767000000, body="gate C at 9 🎤"),
+        v("history message, longest", b, 25, inner_ext(b, 25, 16, hist_msg_body(a, 0xFFFFFFFF, 7, "y" * 127 + "…")),
+          ext="hist_msg", from_user=a, msg_id=0xFFFFFFFF, orig_sent_at=7, body="y" * 127 + "…"),
+        v("photo info", a, 26, inner_ext(a, 26, 17, photo_info_body(0x55667788, bytes(range(8)), 307200, bytes(range(16)), 1024, 768)),
+          ext="photo_info", offer_msg_id=0x55667788, key_salt_hex=bytes(range(8)).hex(), size=307200,
+          hash_hex=bytes(range(16)).hex(), width=1024, height=768),
     ]
 
 
@@ -278,9 +462,10 @@ def ext_invalid():
     def v(name, sub, body: bytes):
         return {"name": "ext " + name, "frame_type": "INNER", "hex": inner_ext(1, 2, sub, body).hex()}
     pos = i32(0) + i32(0)
+    who = bytes(4) + bytes(4) + bytes([0, 0, 0, 9])  # place_id, by, at
     return [
         {"name": "ext without sub", "frame_type": "INNER", "hex": (bytes(8) + bytes([KIND_EXT])).hex()},
-        v("sub 0", 0, b"\x00"), v("sub 12", 12, b"\x00"),
+        v("sub 0", 0, b"\x00"), v("sub 18", 18, b"\x00"), v("find 3 bytes", 12, bytes(3)),
         v("rich style 0", 1, b"\x00hi"), v("rich timer 6", 1, b"\x16hi"), v("rich no text", 1, b"\x10"),
         v("rich text 141 bytes", 1, b"\x10" + b"x" * 141), v("rich bad utf8", 1, b"\x10\xc3"),
         v("rich reply short ref", 2, b"\x10\x00\x00\x01"), v("rich reply no text", 2, b"\x10" + bytes(4)),
@@ -303,6 +488,22 @@ def ext_invalid():
         v("profile version 0", 11, bytes(7)), v("profile 6 bytes", 11, b"\x00\x01" + bytes(4)),
         v("profile bio 81 bytes", 11, b"\x00\x01" + bytes(5) + b"b" * 81),
         v("profile bad utf8", 11, b"\x00\x01" + bytes(5) + b"\xc3"),
+        v("place 25 bytes", 13, who + pos + bytes([1, 1]) + bytes(3)),
+        v("place state 2", 13, who + pos + bytes([1, 2]) + bytes(4)),
+        v("place without a time", 13, bytes(12) + pos + bytes([1, 1]) + bytes(4)),
+        v("place name 25 bytes", 13, who + pos + bytes([1, 1]) + bytes(4) + b"n" * 25),
+        v("place bad utf8", 13, who + pos + bytes([1, 1]) + bytes(4) + b"\xc3"),
+        v("place lat out of range", 13, who + i32(900000001) + i32(0) + bytes([1, 1]) + bytes(4)),
+        v("places request 4 bytes", 14, bytes(4)), v("places request 46 versions", 14, bytes(138)),
+        v("history request 1 byte", 15, bytes(1)), v("history request 4 bytes", 15, bytes(4)),
+        v("history request 21 codes", 15, bytes(65)), v("history request over 6 h", 15, (21601).to_bytes(2, "big")),
+        v("history message no text", 16, bytes(12)), v("history message 131 bytes", 16, bytes(12) + b"x" * 131),
+        v("history message bad utf8", 16, bytes(12) + b"\xc3"),
+        v("photo info 34 bytes", 17, photo_info_body(1, bytes(8), 9, bytes(16), 1, 1)[:-1]),
+        v("photo info size 0", 17, photo_info_body(1, bytes(8), 0, bytes(16), 1, 1)),
+        v("photo info over 300 KB", 17, photo_info_body(1, bytes(8), 307201, bytes(16), 1, 1)),
+        v("photo info width 0", 17, photo_info_body(1, bytes(8), 9, bytes(16), 0, 1)),
+        v("photo info height 1025", 17, photo_info_body(1, bytes(8), 9, bytes(16), 1, 1025)),
     ]
 
 
@@ -503,6 +704,14 @@ def payload_vectors():
         {"name": "img inner height 0", "frame_type": "IMG_INNER",
          "hex": inner_with(h=(31, b"\x00")).hex()},
         {"name": "announce no nickname", "frame_type": "ANNOUNCE", "hex": PUBKEY_A.hex()},
+        {"name": "announce signed, no nickname", "frame_type": "ANNOUNCE",
+         "hex": (PUBKEY_A + det_bytes("signed-announce", 102)).hex()},
+        {"name": "announce signed, nickname 17 bytes", "frame_type": "ANNOUNCE",
+         "hex": (PUBKEY_A + det_bytes("signed-announce", 102) + b"a" * 17).hex()},
+        {"name": "inner signed, no body", "frame_type": "INNER",
+         "hex": (inner(uid_a, 1762560000, "") + b"\xfe" + det_bytes("sig", 64)).hex()},
+        {"name": "inner signed twice", "frame_type": "INNER",
+         "hex": (inner(uid_a, 1762560000, "") + (b"\xfe" + det_bytes("sig", 64)) * 2 + b"hi").hex()},
         {"name": "announce nickname 17 bytes", "frame_type": "ANNOUNCE",
          "hex": (PUBKEY_A + b"a" * 17).hex()},
         {"name": "announce bad utf8", "frame_type": "ANNOUNCE", "hex": (PUBKEY_A + b"\xff\xfe").hex()},
@@ -681,6 +890,12 @@ def ble_vectors():
         ble_valid("GET_STATUS", b"\x06", {"kind": "GET_STATUS"}),
         ble_valid("SET_POWER 22 dBm", b"\x07\x16", {"kind": "SET_POWER", "tx_power": 22}),
         ble_valid("SET_POWER 5 dBm", b"\x07\x05", {"kind": "SET_POWER", "tx_power": 5}),
+        ble_valid("SET_NAME", b"\x08" + "Temi's board".encode(), {"kind": "SET_NAME", "name": "Temi's board"}),
+        ble_valid("SET_NAME 20 bytes with emoji", b"\x08" + "Zoë 🎶 board 1234".encode(),
+                  {"kind": "SET_NAME", "name": "Zoë 🎶 board 1234"}),
+        ble_valid("SET_NAME cleared", b"\x08", {"kind": "SET_NAME", "name": ""}),
+        ble_valid("NODE_NAME", b"\x87" + b"Kofi", {"kind": "NODE_NAME", "name": "Kofi"}),
+        ble_valid("NODE_NAME none", b"\x87", {"kind": "NODE_NAME", "name": ""}),
         ble_valid("STATUS with tx stats (fw 0.6)",
                   b"\x85" + bytes([3, 0, 2, 2, 200]) + (318).to_bytes(2, "big") + i8(14)
                   + (123456).to_bytes(4, "big") + (3725).to_bytes(4, "big"),
@@ -714,14 +929,19 @@ def ble_vectors():
         bad("empty", b"", "EMPTY"),
         bad("kind 0x00", b"\x00", "UNKNOWN_KIND"),
         bad("kind 0x7F", b"\x7f", "UNKNOWN_KIND"),
-        bad("kind 0x08", b"\x08", "UNKNOWN_KIND"),
+        bad("kind 0x09", b"\x09", "UNKNOWN_KIND"),
+        bad("SET_NAME 21 bytes", b"\x08" + b"a" * 21, "BAD_LENGTH"),
+        bad("SET_NAME with a line break", b"\x08a\nb", "BAD_FIELD"),
+        bad("SET_NAME with DEL", b"\x08a\x7f", "BAD_FIELD"),
+        bad("NODE_NAME 21 bytes", b"\x87" + b"a" * 21, "BAD_LENGTH"),
+        bad("NODE_NAME with a zero byte", b"\x87a\x00", "BAD_FIELD"),
         bad("SET_POWER empty", b"\x07", "BAD_LENGTH"),
         bad("SET_POWER two bytes", b"\x07\x10\x10", "BAD_LENGTH"),
         bad("SET_POWER 4 dBm", b"\x07\x04", "BAD_FIELD"),
         bad("SET_POWER 23 dBm", b"\x07\x17", "BAD_FIELD"),
         bad("STATUS 15 bytes", b"\x85" + bytes(15), "BAD_LENGTH"),
         bad("STATUS 17 bytes", b"\x85" + bytes(17), "BAD_LENGTH"),
-        bad("kind 0x87", b"\x87\x00", "UNKNOWN_KIND"),
+        bad("kind 0x88", b"\x88\x00", "UNKNOWN_KIND"),
         bad("STORED frame 12 bytes", b"\x86\xa0\x00\x01" + bytes(12), "BAD_LENGTH"),
         bad("STORED frame 201 bytes", b"\x86\xa0\x00\x01" + bytes(201), "BAD_LENGTH"),
         bad("SET_RADIO empty", b"\x05", "BAD_LENGTH"),
@@ -824,10 +1044,10 @@ def sealed_frame(type_, ttl, src, dst, msg_id, key, nonce, inner_pt, prefix: byt
     return frame(type_, ttl, src, dst, msg_id, prefix + nonce + ct), ct
 
 
-def room_ack_mac(key: bytes, acked_src: int, acked: int) -> bytes:
+def room_ack_mac(key: bytes, acker_src: int, acked_src: int, acked: int) -> bytes:
     import hmac
-    return hmac.new(key, b"room-ack" + acked_src.to_bytes(2, "big") + acked.to_bytes(4, "big"),
-                    hashlib.sha256).digest()[:8]
+    return hmac.new(key, b"room-ack" + acker_src.to_bytes(2, "big") + acked_src.to_bytes(2, "big")
+                    + acked.to_bytes(4, "big"), hashlib.sha256).digest()[:8]
 
 
 def img_key(k_dm: bytes, key_salt: bytes) -> bytes:
@@ -880,6 +1100,141 @@ def image_vectors(k_ab, uid_a, uid_b):
             "chunk_frames": chunks, "requests": reqs}
 
 
+def signature_vectors(x_priv: bytes, x_pub: bytes, uid: int, crew: bytes):
+    """Alice's signing key, a signed ANNOUNCE and both kinds of signed SOS (§5.13)."""
+    seed = ed25519_seed(x_priv)
+    mesh = room_key("#mesh", "")
+    lat, lon = e7(51.5074), e7(-0.1278)
+    ann = signed_announce(x_pub, seed, 1762560000, 0x2E11, "alice")
+    # The longest note that fits, in the largest body: exactly one 200-byte frame.
+    sos = inner_sos(uid, 1762560060, lat, lon, 12, 1, "[Medical] by gate C")
+    group = inner_ext(uid, 1762560120, 8,
+                      group_sos_body(0x01020304, lat, lon, 12, 1, 1, "n" * 67))
+    assert 13 + 2 + 12 + len(signed_inner(seed, crew, group)) + 16 == 200
+    return {
+        "private_hex": x_priv.hex(), "seed_hex": seed.hex(), "sign_key_hex": ed25519_pub(seed).hex(),
+        "announce": {"hex": ann.hex(), "public_key_hex": x_pub.hex(), "at": 1762560000,
+                     "node": 0x2E11, "nickname": "alice"},
+        "sos": [{"name": n, "room_key_hex": k.hex(), "plain_hex": p.hex(),
+                 "inner_hex": signed_inner(seed, k, p).hex()}
+                for n, k, p in [("public", mesh, sos), ("group", crew, group)]],
+    }
+
+
+def group_code(room_key_: bytes, sender: int, receiver: int, nonces: bytes) -> bytes:
+    import hmac
+    return hmac.new(room_key_, b"hist" + sender.to_bytes(4, "big") + receiver.to_bytes(4, "big") + nonces,
+                    hashlib.sha256).digest()[:4]
+
+
+def photo_vectors(k_ab: bytes):
+    """A 400-byte photo: 3 pieces, the last one 40 bytes."""
+    import hmac
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    photo, salt, offer = det_bytes("photo-400", 400), det_bytes("photo-salt", 8), 0x55667788
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=b"lorachat-photo-v1").derive(k_ab)
+    pieces = []
+    for i in range(0, 3):
+        n = i.to_bytes(2, "big")
+        data = photo[i * 180:(i + 1) * 180]
+        ct = aead_seal(key, bytes(10) + n, data, b"\x08" + offer.to_bytes(4, "big") + n)
+        pieces.append({"index": i, "data_hex": data.hex(), "hex": (b"\x08" + offer.to_bytes(4, "big") + n + ct).hex()})
+    gets = []
+    for first, bits in [(0, 0xE0000000), (2, 0x80000000), (0, 0)]:
+        body = offer.to_bytes(4, "big") + first.to_bytes(2, "big") + bits.to_bytes(4, "big")
+        mac = hmac.new(key, b"photo-get" + body, hashlib.sha256).digest()[:8]
+        gets.append({"first": first, "bits": bits, "hex": (b"\x07" + body + mac).hex()})
+    return {"photo_hex": photo.hex(), "hash_hex": hashlib.sha256(photo).digest()[:16].hex(), "key_salt_hex": salt.hex(),
+            "offer_msg_id": offer, "photo_key_hex": key.hex(), "pieces": pieces, "gets": gets}
+
+
+# BIP-340 (Schnorr, secp256k1), only to make vectors: slow and not constant time.
+BIP_P = 2**256 - 2**32 - 977
+BIP_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+BIP_G = (0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
+         0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8)
+
+
+def bip_add(a, b):
+    if a is None or b is None:
+        return a or b
+    if a[0] == b[0] and a[1] != b[1]:
+        return None
+    if a == b:
+        m = 3 * a[0] * a[0] * pow(2 * a[1], -1, BIP_P)
+    else:
+        m = (b[1] - a[1]) * pow(b[0] - a[0], -1, BIP_P)
+    x = (m * m - a[0] - b[0]) % BIP_P
+    return x, (m * (a[0] - x) - a[1]) % BIP_P
+
+
+def bip_mul(k: int):
+    out, q = None, BIP_G
+    while k:
+        if k & 1:
+            out = bip_add(out, q)
+        q = bip_add(q, q)
+        k >>= 1
+    return out
+
+
+def bip_hash(tag: str, data: bytes) -> bytes:
+    t = hashlib.sha256(tag.encode()).digest()
+    return hashlib.sha256(t + t + data).digest()
+
+
+def bip_sign(secret: bytes, msg: bytes, aux: bytes):
+    """(public key, signature)."""
+    d = int.from_bytes(secret, "big")
+    x, y = bip_mul(d)
+    d = d if y % 2 == 0 else BIP_N - d
+    pub = x.to_bytes(32, "big")
+    t = (d ^ int.from_bytes(bip_hash("BIP0340/aux", aux), "big")).to_bytes(32, "big")
+    k = int.from_bytes(bip_hash("BIP0340/nonce", t + pub + msg), "big") % BIP_N
+    rx, ry = bip_mul(k)
+    k = k if ry % 2 == 0 else BIP_N - k
+    r = rx.to_bytes(32, "big")
+    e = int.from_bytes(bip_hash("BIP0340/challenge", r + pub + msg), "big") % BIP_N
+    return pub, r + ((k + e * d) % BIP_N).to_bytes(32, "big")
+
+
+NET_KIND = 4117
+
+
+def net_vectors(crew: bytes, k_ab: bytes, uid_b: int, room_frame: bytes, dm_frame: bytes):
+    """Notes for internet relays (PROTOCOL.md section 8)."""
+    import base64
+    import hmac
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    out = []
+    for name, key, to, from_board, at, keep, inner_frame in [
+            ("group message from a board", crew, 0, True, 1767312000, 21600, room_frame),
+            ("direct message to bob", k_ab, uid_b, False, 1767311999, 86400, dm_frame)]:
+        box_key, seal_key = [HKDF(algorithm=hashes.SHA256(), length=32, salt=b"lorachat-net-v1", info=i).derive(key)
+                             for i in (b"box", b"seal")]
+        day = at // 86400
+        box = hmac.new(box_key, to.to_bytes(4, "big") + day.to_bytes(4, "big"), hashlib.sha256).digest()
+        plain = (bytes([1 if from_board else 0]) + at.to_bytes(4, "big") + inner_frame).ljust(205, b"\0")
+        nonce = det_bytes("net-nonce " + name, 12)
+        content = base64.b64encode(nonce + aead_seal(seal_key, nonce, plain, box)).decode()
+        secret, aux = det_bytes("net-secret " + name, 32), det_bytes("net-aux " + name, 32)
+        pub = bip_mul(int.from_bytes(secret, "big"))[0].to_bytes(32, "big")
+        tags = [["t", box.hex()], ["expiration", str(at + keep)]]
+        text = json.dumps([0, pub.hex(), at, NET_KIND, tags, content], separators=(",", ":"))
+        id_ = hashlib.sha256(text.encode()).digest()
+        _, sig = bip_sign(secret, id_, aux)
+        out.append({"name": name, "key_hex": key.hex(), "to": to, "from_board": from_board, "at": at, "day": day,
+                    "keep_s": keep, "frame_hex": inner_frame.hex(), "box_key_hex": box_key.hex(),
+                    "seal_key_hex": seal_key.hex(), "box_hex": box.hex(), "nonce_hex": nonce.hex(),
+                    "plain_hex": plain.hex(), "secret_hex": secret.hex(), "aux_hex": aux.hex(),
+                    "event": {"id": id_.hex(), "pubkey": pub.hex(), "created_at": at, "kind": NET_KIND,
+                              "tags": tags, "content": content, "sig": sig.hex()}})
+    return out
+
+
 def crypto_vectors():
     rooms = []
     for raw_name, password in [("#mesh", ""), ("Crew", "backstage"),
@@ -914,6 +1269,7 @@ def crypto_vectors():
     dm_frame, dm_ct = sealed_frame(TYPES["DM"], 3, 0x2E11, 0x5A0C, 0x11223344, k_ab, dm_nonce,
                                    dm_inner, uid_b.to_bytes(4, "big"))
 
+    n_a, n_b = det_bytes("hist-nonce-a", 8), det_bytes("hist-nonce-b", 8)
     return {
         "argon2id": ARGON2,
         "room_name_regex": ROOM_NAME_RE,
@@ -929,12 +1285,76 @@ def crypto_vectors():
                        "frame_hex": dm_frame.hex()},
         "dm_ack": {"acked_msg_id": 0x11223344, "mac_hex": ack_mac(k_ab, 0x11223344).hex()},
         # Bob (node 0x5A0C) ACKs Alice's #crew message above (room_message).
-        "room_ack": {"room": "#crew", "password": "backstage", "acked_src": 0x2E11,
-                     "acked_msg_id": 0x0A0B0C0D, "mac_hex": room_ack_mac(crew, 0x2E11, 0x0A0B0C0D).hex(),
-                     "frame_hex": frame(TYPES["ROOM_ACK"], 3, 0x5A0C, BROADCAST, 0x0E0F1011,
+        "room_ack": {"room": "#crew", "password": "backstage", "acker_src": 0x5A0C, "acked_src": 0x2E11,
+                     "acked_msg_id": 0x0A0B0C0D,
+                     "mac_hex": room_ack_mac(crew, 0x5A0C, 0x2E11, 0x0A0B0C0D).hex(),
+                     "frame_hex": frame(TYPES["ROOM_ACK"], 0, 0x5A0C, BROADCAST, 0x0E0F1011,
                                         room_ack(room_tag(crew), 0x2E11, 0x0A0B0C0D,
-                                                 room_ack_mac(crew, 0x2E11, 0x0A0B0C0D))).hex()},
+                                                 room_ack_mac(crew, 0x5A0C, 0x2E11, 0x0A0B0C0D))).hex()},
         "image": image_vectors(k_ab, uid_a, uid_b),
+        "signatures": signature_vectors(alice_priv, alice_pub, uid_a, crew),
+        "loc_list": loc_list_vectors(crew),
+        "history": {"alice_nonce_hex": n_a.hex(), "bob_nonce_hex": n_b.hex(),
+                    "alice_to_bob_hex": group_code(crew, uid_a, uid_b, n_a + n_b).hex(),
+                    "bob_to_alice_hex": group_code(crew, uid_b, uid_a, n_b + n_a).hex()},
+        "photo": photo_vectors(k_ab),
+        "net": net_vectors(crew, k_ab, uid_b, room_frame, dm_frame),
+    }
+
+
+def phone_chunks(message: bytes, max_chunk: int, seq: int = 0):
+    room = max_chunk - 1
+    parts = [message[i:i + room] for i in range(0, len(message), room)]
+    return [bytes([(0x80 if i == 0 else 0) | (0x40 if i == len(parts) - 1 else 0) | ((seq + i) & 0x3F)]) + p
+            for i, p in enumerate(parts)]
+
+
+def phone_vectors():
+    """Phone <-> phone Bluetooth messages (PROTOCOL.md section 7)."""
+    full = frame(TYPES["ROOM_MSG"], 3, 0x0C0D, BROADCAST, 0x01020304,
+                 room_msg(0xBEEF, det_bytes("nonce-1", 12), det_bytes("phone-ct", 173)))
+    message = b"\x02" + full
+    return {
+        "phone_ids": [{"user_id": u, "phone_id": min(max(u >> 16, 1), 0xFFFE)}
+                      for u in (0x12345678, 0x00001234, 0xFFFF0001)],
+        "hello": {"user_id": 0xCAFEBABE, "hex": "0101cafebabe"},
+        "frame": {"frame_hex": full.hex(), "hex": message.hex()},
+        "bye": {"hex": "03"},
+        "hist_rooms": [{"nonce_hex": nonce.hex(), "codes": codes,
+                        "hex": (b"\x04" + nonce + b"".join(c.to_bytes(4, "big") for c in codes)).hex()}
+                       for nonce in [det_bytes("hist-nonce", 8)] for codes in ([], [0xDEADBEEF, 1], list(range(20)))],
+        "hist_have": [{"room": 0xDEADBEEF, "oldest_s": o, "msg_ids": ids,
+                       "hex": (b"\x05\xde\xad\xbe\xef" + hist_req_body(o, ids)).hex()}
+                      for o, ids in [(0, []), (60, [0xCAFEF00D]), (21600, list(range(60)))]],
+        "hist_item": [{"from_board": board, "age_s": age, "frame_hex": f.hex(),
+                       "hex": (bytes([6, 1 if board else 0]) + age.to_bytes(2, "big") + f).hex()}
+                      for board, age, f in [(True, 0, full), (False, 21600, full)]],
+        "invalid": [
+            {"name": "empty", "hex": ""},
+            {"name": "unknown kind", "hex": "7f00"},
+            {"name": "HELLO too short", "hex": "0101cafeba"},
+            {"name": "HELLO of another version", "hex": "0102cafebabe"},
+            {"name": "FRAME shorter than a frame", "hex": "02" + "00" * 12},
+            {"name": "FRAME longer than a frame", "hex": "02" + "00" * 201},
+            {"name": "BYE with a body", "hex": "0300"},
+            {"name": "HIST_ROOMS short nonce", "hex": "04" + "00" * 7},
+            {"name": "HIST_ROOMS half a code", "hex": "04" + "00" * 10},
+            {"name": "HIST_ROOMS 21 codes", "hex": "04" + "00" * 92},
+            {"name": "HIST_HAVE no age", "hex": "05" + "00" * 4},
+            {"name": "HIST_HAVE half a code", "hex": "05" + "00" * 8},
+            {"name": "HIST_HAVE 61 codes", "hex": "05" + "00" * 189},
+            {"name": "HIST_HAVE over 6 h", "hex": "05" + "00" * 4 + "5461"},
+            {"name": "HIST_ITEM bits 2", "hex": "06020000" + full.hex()},
+            {"name": "HIST_ITEM over 6 h", "hex": "06005461" + full.hex()},
+            {"name": "HIST_ITEM shorter than a frame", "hex": "06000000" + "00" * 12},
+            {"name": "HIST_ITEM longer than a frame", "hex": "06000000" + "00" * 201},
+            {"name": "PHOTO_GET 17 bytes", "hex": "07" + "00" * 17},
+            {"name": "PHOTO_GET 19 bytes", "hex": "07" + "00" * 19},
+            {"name": "PHOTO_PIECE with no data", "hex": "08" + "00" * 22},
+            {"name": "PHOTO_PIECE too long", "hex": "08" + "00" * 203},
+        ],
+        "chunks": [{"max_chunk": n, "chunks_hex": [c.hex() for c in phone_chunks(message, n)]}
+                   for n in (20, 182, 244)],
     }
 
 
@@ -953,6 +1373,8 @@ def build():
         "ble": ble_vectors(),
         "payloads": payload_vectors(),
         "crypto": crypto_vectors(),
+        "phone": phone_vectors(),
+        "bridged": bridged_vectors(),
     }
 
 

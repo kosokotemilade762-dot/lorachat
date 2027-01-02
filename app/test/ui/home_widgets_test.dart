@@ -56,6 +56,33 @@ void main() {
     await stopApp(tester, s);
   });
 
+  testWidgets('switching message text off clears the Home Screen at once', (
+    tester,
+  ) async {
+    final shown = <String>[];
+    final m = tester.binding.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'update') shown.add(call.arguments as String);
+      return null;
+    });
+    addTearDown(() => m.setMockMethodCallHandler(channel, null));
+    final s = await startApp(tester);
+    s.settings.widgetText = true;
+    final w = HomeWidgets(
+      store: s.store,
+      link: s.link,
+      settings: s.settings,
+      location: s.location,
+    )..start();
+    await tester.pump(const Duration(seconds: 2));
+    expect(shown.last, contains('Ada: hello'));
+    s.settings.widgetText = false;
+    await tester.pump(); // no waiting for the next pause
+    expect(shown.last, isNot(contains('hello')));
+    w.dispose();
+    await stopApp(tester, s);
+  });
+
   testWidgets('tapping a widget opens its place in the app', (tester) async {
     final m = tester.binding.defaultBinaryMessenger;
     m.setMockMethodCallHandler(

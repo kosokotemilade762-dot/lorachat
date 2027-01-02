@@ -28,11 +28,22 @@ abstract class PayloadCipher {
 
   /// 8-byte ROOM_ACK MAC (PROTOCOL.md §5.10) with the room key [keyId], or
   /// null if there's no key.
-  Future<Uint8List?> roomAckMac(String keyId, int ackedSrc, int ackedMsgId);
+  Future<Uint8List?> roomAckMac(
+    String keyId,
+    int ackerSrc,
+    int ackedSrc,
+    int ackedMsgId,
+  );
 
   /// The key for one DM image (PROTOCOL.md §3.8.1), derived from the DM key
   /// [keyId] and the offer's [keySalt]. Null if there's no key for [keyId].
   Future<Uint8List?> imageKey(String keyId, Uint8List keySalt);
+
+  /// The same for a full photo (PROTOCOL.md §5.15).
+  Future<Uint8List?> photoKey(String keyId, Uint8List keySalt);
+
+  /// The keys for notes on internet relays (PROTOCOL.md §8.1).
+  Future<({Uint8List box, Uint8List seal})?> netKeys(String keyId);
 
   /// 8-byte IMG_REQ MAC (PROTOCOL.md §3.8.4), or null if there's no key.
   Future<Uint8List?> imageReqMac(String keyId, int imgId, Uint8List bitmap);

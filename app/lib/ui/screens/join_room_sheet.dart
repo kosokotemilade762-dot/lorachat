@@ -7,6 +7,7 @@ import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/glass.dart';
+import '../widgets/replace_room.dart';
 import '../routes.dart';
 import 'scan_screen.dart';
 import 'thread_screen.dart';
@@ -37,7 +38,11 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
   void initState() {
     super.initState();
     _name.addListener(() => setState(() => _error = null));
+    _password.addListener(() => setState(() {}));
   }
+
+  /// Guesses can be tried on a recording, with no limit (PROTOCOL.md §5.2).
+  bool get _weak => _password.text.isNotEmpty && _password.text.length < 12;
 
   @override
   void dispose() {
@@ -53,7 +58,18 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
     });
     final service = context.read<ChatService>();
     final nav = Navigator.of(context);
-    final (id, error) = await service.joinRoom(_name.text, _password.text);
+    String? id, error;
+    try {
+      final old = await service.replacedByTyped(_name.text, _password.text);
+      if (!mounted) return;
+      if (old != null && !await askReplaceRoom(context, service, old)) {
+        if (mounted) setState(() => _working = false);
+        return;
+      }
+      (id, error) = await service.joinRoom(_name.text, _password.text);
+    } catch (_) {
+      error = "Couldn't save the room's key on this phone. Try again.";
+    }
     if (!mounted) return;
     if (error != null) {
       AppHaptics.failed();
@@ -66,16 +82,14 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
     AppHaptics.selection();
     nav.pop();
     nav.push(
-      MaterialPageRoute<void>(
-        builder: (_) => ThreadScreen(conversationId: id!),
-      ),
+      slideRoute<void>(ThreadScreen(conversationId: id!)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         AppSizes.pagePadding,
         0,
@@ -130,7 +144,12 @@ class _JoinRoomSheetState extends State<_JoinRoomSheet> {
             style: text.titleMedium,
             onSubmitted: (_) => _join(),
             decoration: InputDecoration(
-              hintText: 'Password (empty = public room)',
+              hintText: 'Password',
+              helperText: _weak
+                  ? 'Easy to guess for someone who records the radio. A few '
+                        'random words are safer.'
+                  : null,
+              helperMaxLines: 3,
               prefixIcon: Icon(AppIcons.lock, size: AppSizes.icon),
               suffixIcon: IconButton(
                 tooltip: _showPassword ? 'Hide password' : 'Show password',

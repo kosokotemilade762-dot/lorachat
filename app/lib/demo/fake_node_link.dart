@@ -49,9 +49,11 @@ class FakeNodeLink extends NodeLink {
     Random? random,
     super.now,
     this.demoLocations = false,
-  }) : _rng = random ?? Random();
+  }) : _rng = random ?? Random() {
+    world.now = now;
+  }
 
-  /// The demo people share locations on their own: Kofi pins one in #mesh
+  /// The demo people share locations on their own: Kofi pins one in #crew
   /// and Ada shares her live location with you while walking over.
   /// Off in tests so they control every message.
   final bool demoLocations;
@@ -95,13 +97,15 @@ class FakeNodeLink extends NodeLink {
     );
   }
 
+  String _name = '';
+
   int _txCount = 0;
   int _txAirMs = 0;
 
   @override
   bool get isDemo => true;
 
-  int get _nodeId => int.parse(board!.name.split('-').last, radix: 16);
+  int get _nodeId => int.parse(board!.id.split('-').last, radix: 16);
 
   @override
   Future<void> startScan() async {
@@ -141,6 +145,7 @@ class FakeNodeLink extends NodeLink {
         setDiscovered(const []);
         setState(LinkState.connected);
         _sendInfo();
+        _toPhone(BleNodeName(_name));
         _startWorld();
       }),
     );
@@ -205,7 +210,7 @@ class FakeNodeLink extends NodeLink {
     _worldTimers.add(Timer(delay, () => _hear(f)));
   }
 
-  /// Mia sends an SOS in #mesh, repeated until [simulateSosSafe].
+  /// Mia sends an SOS to everyone, repeated until [simulateSosSafe].
   Future<void> simulateSos() async {
     if (state != LinkState.connected) return;
     final mia = world.peers.firstWhere((p) => p.nickname == 'Mia');
@@ -271,9 +276,12 @@ class FakeNodeLink extends NodeLink {
     );
   }
 
+  /// Ada writes to you.
   Future<void> simulateIncoming() async {
     if (state != LinkState.connected) return;
-    _hear(await world.chatterFrame());
+    final ada = world.peers.firstWhere((p) => p.nickname == 'Ada');
+    final f = await world.dmToPhone(ada, _nodeId, 'where are you standing?');
+    if (f != null) _hear(f);
   }
 
   // ---- the "board" ----
@@ -290,16 +298,20 @@ class FakeNodeLink extends NodeLink {
     switch (msg) {
       case BleGetInfo():
         _sendInfo();
+        _toPhone(BleNodeName(_name));
+      case BleSetName(:final name):
+        _name = name;
+        _toPhone(BleNodeName(_name));
       case BleGetPeers():
         _sendPeers();
-      case BleSetTtl s:
+      case final BleSetTtl s:
         _defaultTtl = s.ttl;
         _sendInfo();
-      case BleSend s:
+      case final BleSend s:
         _transmit(s);
       case BleGetStatus():
         _sendStatus();
-      case BleSetRadio r:
+      case final BleSetRadio r:
         if (r.airRate <= maxAirRateCode) _airRate = r.airRate;
         _sendStatus();
       case BleSetPower():

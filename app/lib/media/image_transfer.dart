@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
-import '../chat/payload_cipher.dart';
+import '../crypto/payload_cipher.dart';
 import '../crypto/mesh_crypto.dart';
 import '../protocol/ble_message.dart';
 import '../protocol/frame.dart';
@@ -49,11 +49,15 @@ class IncomingImage {
     required this.offerMsgId,
     required this.offer,
     required this.imageKey,
+    required this.near,
   }) : assembly = ImageAssembly(
          size: offer.size,
          hash8: offer.hash8,
          chunk0: offer.chunk0,
        );
+
+  /// It came phone to phone, so the rest does too.
+  final bool near;
 
   final int peerUserId;
   int peerNodeId;
@@ -99,7 +103,11 @@ class OutgoingImage {
     required this.imgId,
     required this.sealed,
     required this.lastActivity,
+    required this.near,
   });
+
+  /// Offered phone to phone: only answered there.
+  final bool near;
 
   final int peerUserId;
   int peerNodeId;
@@ -144,6 +152,12 @@ class ImageTransfers {
 
   /// Hands one BLE message to the board.
   final Future<void> Function(BleSend) send;
+
+  /// The same to phones nearby, for pictures offered there.
+  Future<void> Function(BleSend)? sendNear;
+
+  Future<void> _out(BleSend m, {required bool near}) async =>
+      near ? await sendNear?.call(m) : await send(m);
   final int Function() myUserId;
   final DateTime Function() now;
   final Random _rng;
@@ -169,6 +183,10 @@ class ImageTransfers {
 
   final Map<String, IncomingImage> _incoming = {};
   final Map<String, OutgoingImage> _outgoing = {};
+
+  /// (person, image id) of offers still being encrypted.
+  final Set<(int, int)> _reserved = {};
+  bool _disposed = false;
   final List<_QueuedChunk> _queue = [];
   final Map<int, _QueuedChunk> _inFlight = {}; // frame msg_id -> chunk
   Timer? _retryPump;
@@ -211,18 +229,35 @@ class ImageTransfers {
     required int offerMsgId,
     required int sentAt,
     int mime = imageMimeWebp,
+    bool near = false,
   }) async {
     final keySalt = Uint8List.fromList(
       List.generate(imageKeySaltLength, (_) => _rng.nextInt(256)),
     );
     final imageKey = await cipher.imageKey('dm:$peerUserId', keySalt);
     if (imageKey == null) return null;
-    final imgId = _rng.nextInt(0x10000);
+    // Unique among the images this person can still ask for, or a request
+    // could be answered with another image's chunks.
+    int imgId;
+    do {
+      imgId = _rng.nextInt(0x10000);
+    } while (_reserved.contains((peerUserId, imgId)) ||
+        _outgoing.values.any(
+          (o) => o.peerUserId == peerUserId && o.imgId == imgId,
+        ));
+    _reserved.add((peerUserId, imgId));
     final parts = splitImage(thumb.bytes);
     final sealed = <Uint8List?>[null];
-    for (var i = 1; i < parts.length; i++) {
-      sealed.add(await MeshCrypto.sealImageChunk(imageKey, imgId, i, parts[i]));
+    try {
+      for (var i = 1; i < parts.length; i++) {
+        sealed.add(
+          await MeshCrypto.sealImageChunk(imageKey, imgId, i, parts[i]),
+        );
+      }
+    } finally {
+      _reserved.remove((peerUserId, imgId));
     }
+    if (_disposed) return null;
     _outgoing[keyOf(peerUserId, offerMsgId)] = OutgoingImage._(
       peerUserId: peerUserId,
       peerNodeId: peerNodeId,
@@ -230,6 +265,7 @@ class ImageTransfers {
       imgId: imgId,
       sealed: sealed,
       lastActivity: now(),
+      near: near,
     );
     _armSweep();
     return ImageOfferInner(
@@ -247,7 +283,7 @@ class ImageTransfers {
   }
 
   /// An IMG_REQ frame arrived (already checked to be type 8).
-  Future<void> onRequest(Frame f) async {
+  Future<void> onRequest(Frame f, {bool near = false}) async {
     final ImgReqPayload req;
     try {
       req = ImgReqPayload.decode(f.payload);
@@ -256,7 +292,7 @@ class ImageTransfers {
     }
     if (req.toUser != myUserId()) return;
     for (final o in _outgoing.values.toList()) {
-      if (o.imgId != req.imgId) continue;
+      if (o.imgId != req.imgId || o.near != near) continue;
       if (req.bitmap.length != imageBitmapLength(o.chunks)) continue;
       final mac = await cipher.imageReqMac(
         'dm:${o.peerUserId}',
@@ -287,12 +323,15 @@ class ImageTransfers {
   }
 
   void _pump() {
+    if (_disposed) return;
     final pause = _pauseUntil;
     if (pause != null && now().isBefore(pause)) return;
     _pauseUntil = null;
     while (_inFlight.length < maxInFlight && _queue.isNotEmpty) {
       // The board already holds image frames: let it drain first.
-      if ((status?.imgQueued ?? 0) >= maxInFlight && _inFlight.isNotEmpty) {
+      if (!_queue.first.image.near &&
+          (status?.imgQueued ?? 0) >= maxInFlight &&
+          _inFlight.isNotEmpty) {
         return;
       }
       final q = _queue.removeAt(0);
@@ -307,7 +346,7 @@ class ImageTransfers {
         idx: q.idx,
         ciphertext: q.image.sealed[q.idx]!,
       ).encode();
-      send(
+      _out(
         BleSend(
           type: FrameType.imgChunk,
           dst: q.image.peerNodeId,
@@ -315,6 +354,7 @@ class ImageTransfers {
           msgId: msgId,
           payload: payload,
         ),
+        near: q.image.near,
       );
     }
   }
@@ -379,6 +419,7 @@ class ImageTransfers {
     required int peerNodeId,
     required int offerMsgId,
     required ImageOfferInner offer,
+    bool near = false,
   }) async {
     final existing = incoming(peerUserId, offerMsgId);
     if (existing != null) {
@@ -386,13 +427,17 @@ class ImageTransfers {
       return existing;
     }
     final imageKey = await cipher.imageKey('dm:$peerUserId', offer.keySalt);
-    if (imageKey == null) return null;
+    if (imageKey == null || _disposed) return null;
+    // Another copy of this offer was handled during that wait.
+    final raced = incoming(peerUserId, offerMsgId);
+    if (raced != null) return raced;
     final img = IncomingImage._(
       peerUserId: peerUserId,
       peerNodeId: peerNodeId,
       offerMsgId: offerMsgId,
       offer: offer,
       imageKey: imageKey,
+      near: near,
     );
     _incoming[img.key] = img;
     // A tiny image arrives whole inside the offer.
@@ -414,7 +459,7 @@ class ImageTransfers {
   }
 
   /// An IMG_CHUNK frame arrived (already checked to be type 7).
-  Future<void> onChunk(Frame f) async {
+  Future<void> onChunk(Frame f, {bool near = false}) async {
     final ImgChunkPayload p;
     try {
       p = ImgChunkPayload.decode(f.payload);
@@ -422,7 +467,9 @@ class ImageTransfers {
       return;
     }
     for (final img in _incoming.values.toList()) {
-      if (img.isDone || img.offer.imgId != p.imgId) continue;
+      if (img.isDone || img.offer.imgId != p.imgId || img.near != near) {
+        continue;
+      }
       if (p.idx >= img.chunks || img.assembly.has(p.idx)) continue;
       final data = await MeshCrypto.openImageChunk(
         img.imageKey,
@@ -430,7 +477,9 @@ class ImageTransfers {
         p.idx,
         p.ciphertext,
       );
+      if (_disposed) return;
       if (data == null) continue; // another image with the same id
+      if (img.isDone) return;
       if (!img.assembly.add(p.idx, data)) return;
       img.peerNodeId = f.src;
       if (img.assembly.isComplete) {
@@ -455,6 +504,7 @@ class ImageTransfers {
   /// sender needs for the chunks still missing, plus slack.
   void _armStall(IncomingImage img) {
     img._stallTimer?.cancel();
+    if (_disposed || img.state != IncomingImageState.loading) return;
     final wait = chunkGap * img.assembly.missing.length + requestSlack;
     img._stallTimer = Timer(wait, () {
       if (img.state == IncomingImageState.loading) _request(img);
@@ -470,7 +520,10 @@ class ImageTransfers {
 
   Future<void> _finish(IncomingImage img) async {
     img._cancelTimers();
-    final bytes = img.assembly.bytes;
+    var bytes = img.assembly.bytes;
+    // 900 bytes can describe a picture of 16 000 × 16 000: showing that would
+    // crash the phone.
+    if (bytes != null && !isSmallImage(bytes)) bytes = null;
     img.bytes = bytes;
     img.state = bytes == null
         ? IncomingImageState.failed
@@ -489,7 +542,8 @@ class ImageTransfers {
       bitmap,
     );
     if (mac == null) return;
-    await send(
+    await _out(
+      near: img.near,
       BleSend(
         type: FrameType.imgReq,
         dst: img.peerNodeId,
@@ -505,6 +559,18 @@ class ImageTransfers {
     );
   }
 
+  /// Stops loading images of kind [mime] from someone: a newer one replaces
+  /// them.
+  void forgetIncoming(int peerUserId, int mime) {
+    _incoming.removeWhere((_, img) {
+      if (img.peerUserId != peerUserId || img.offer.mime != mime) return false;
+      img
+        .._cancelTimers()
+        ..state = IncomingImageState.failed;
+      return true;
+    });
+  }
+
   /// Restores an incoming image saved before an app restart (chunks received
   /// earlier are lost; the user taps to load again).
   Future<IncomingImage?> restoreIncoming({
@@ -512,7 +578,9 @@ class ImageTransfers {
     required int peerNodeId,
     required int offerMsgId,
     required ImageOfferInner offer,
+    bool near = false,
   }) => onOffer(
+    near: near,
     peerUserId: peerUserId,
     peerNodeId: peerNodeId,
     offerMsgId: offerMsgId,
@@ -529,6 +597,7 @@ class ImageTransfers {
   }
 
   void dispose() {
+    _disposed = true;
     for (final img in _incoming.values) {
       img._cancelTimers();
     }

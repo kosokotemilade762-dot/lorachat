@@ -7,8 +7,10 @@
 // log on|off, rate <code>, power <dBm>, bench ... (air-rate bench test: docs/BENCH_IMAGES.md)
 
 #include <Arduino.h>
+#include <Preferences.h>
 
 #include "battery.h"
+#include "board_pins.h"
 #include "ble_phone.h"
 #if defined(LORACHAT_E220)
 #include "radio_e220.h"
@@ -135,6 +137,7 @@ class ConsoleObserver : public mesh::MeshObserver {
     Serial.printf("[TX]   %-8s %s -> %s  id %08lX  ttl %u  %u B%s\n", typeName(f.type), src, dst,
                   (unsigned long)f.msgId, f.ttl, f.len, relay ? "  (relay)" : "");
   }
+  void onNameChanged(const char* name) override;  // below: needs `phone`
 };
 
 #if defined(LORACHAT_E220)
@@ -147,6 +150,18 @@ EspRng rng;
 ConsoleObserver observer;
 mesh::MeshNode* node = nullptr;
 uint16_t nodeId = 0;
+
+const char* kNamePrefs = "board";
+const char* kNameKey = "name";
+
+void ConsoleObserver::onNameChanged(const char* name) {
+  Preferences prefs;
+  prefs.begin(kNamePrefs, false);
+  prefs.putString(kNameKey, name);
+  prefs.end();
+  phone.setBoardName(name);
+  Serial.printf("[NAME] phones now see this board as \"%s\"\n", phone.advertisedName());
+}
 
 uint16_t readNodeId() {
   // getEfuseMac() packs MAC bytes little-endian: mac[0] in bits 0-7 ... mac[5] in bits 40-47.
@@ -162,6 +177,11 @@ void printHelp() {
       "  info            node id, firmware, ttl, radio config\n"
       "  stats           mesh counters\n"
       "  ble             phone connection, MTU, dropped notifications\n"
+      "  pair            let one more phone pair for 2 minutes (or hold BOOT for 3 s)\n"
+      "  forget          forget all paired phones; the next one to pair owns the board\n"
+      "  lock on|off     off = any phone nearby can use this board (saved)\n"
+      "  name [text]     show or set the board's name, up to 20 letters (saved)\n"
+      "  name reset      back to LoRaChat-XXXX\n"
       "  peers           phones heard announcing (cached for the app)\n"
       "  send <text>     broadcast a DEBUG text message (all nodes print it)\n"
       "  ping [id]       ping all nodes in range, or one node (hex id, e.g. ping 1A2B)\n"
@@ -215,12 +235,20 @@ void printBle() {
                 phone.connected() ? "connected" : "not connected", phone.mtu(),
                 (unsigned long)phone.droppedTooBig(), (unsigned long)phone.droppedFull(),
                 (unsigned long)phone.droppedInbox());
+  Serial.printf("lock %s | paired phones %d | pairing %s | refused %lu\n",
+                phone.locked() ? "on" : "OFF", phone.pairedPhones(),
+                phone.pairingOpen(millis()) ? "open" : "closed", (unsigned long)phone.refused());
   const auto& in = node->inbox();
   Serial.printf("board inbox (kept while no phone): %u waiting | kept %lu, handed over %lu, "
                 "overflow %lu, expired %lu\n",
                 (unsigned)in.size(), (unsigned long)node->stats().inboxKept,
                 (unsigned long)node->stats().inboxHanded, (unsigned long)in.dropped(),
                 (unsigned long)in.expired());
+  const auto& c = node->cache();
+  Serial.printf("relay cache (DMs for boards that are away): %u waiting | kept %lu, sent %lu, "
+                "confirmed %lu\n",
+                (unsigned)c.size(), (unsigned long)c.kept(), (unsigned long)c.sent(),
+                (unsigned long)c.confirmed());
 }
 
 void printPeers() {
@@ -266,6 +294,11 @@ void benchReport() {
 // Sends the next bench frame when the radio is free (called every loop).
 void benchStep(uint32_t now) {
   if (!benchTx.active) return;
+  // Both the end and the gap count from when a frame has really gone out.
+  if (radio.txState() == mesh::TxState::Pending) {
+    benchTx.lastSentMs = now;
+    return;
+  }
   if (benchTx.sent >= benchTx.total) {
     benchTx.active = false;
     Serial.printf("[BENCH TX] sent %u frames in %lu ms\n", benchTx.total,
@@ -312,6 +345,30 @@ bool parseRate(const String& s, uint8_t& code) {
   return true;
 }
 
+void openPairing() {
+  phone.openPairing(millis());
+  Serial.println("[BLE]  one more phone can pair in the next 2 minutes");
+}
+
+// BOOT held for 3 s: whoever holds the board decides who may use it.
+void pollButton(uint32_t now) {
+  static uint32_t downAt = 0;
+  static bool down = false, done = false;
+  if (digitalRead(PIN_USER_BUTTON) == HIGH) {
+    down = done = false;
+  } else if (!down) {
+    down = true;
+    downAt = now;
+  } else if (!done && now - downAt >= 3000) {
+    done = true;
+    openPairing();
+  }
+#if !defined(LORACHAT_E220)
+  // Blinks while another phone can pair. (E220 boards use this pin for M1.)
+  digitalWrite(PIN_STATUS_LED, phone.pairingOpen(now) && (now / 250) % 2 == 0 ? HIGH : LOW);
+#endif
+}
+
 void handleLine(String line) {
   line.trim();
   if (line.length() == 0) return;
@@ -324,6 +381,23 @@ void handleLine(String line) {
     printStats();
   } else if (line == "ble") {
     printBle();
+  } else if (line == "pair") {
+    openPairing();
+  } else if (line == "forget") {
+    phone.forgetPhones();
+    Serial.println("forgot all phones; remove the board in each phone's Bluetooth settings too");
+  } else if (line == "lock on" || line == "lock off") {
+    phone.setLocked(line == "lock on");
+    Serial.println(line == "lock on" ? "only paired phones can use this board"
+                                     : "WARNING: any phone nearby can use this board");
+  } else if (line == "name") {
+    Serial.printf("phones see this board as \"%s\"\n", phone.advertisedName());
+  } else if (line == "name reset") {
+    node->setName("");
+  } else if (line.startsWith("name ")) {
+    String name = line.substring(5);
+    name.trim();
+    if (!node->setName(name.c_str())) Serial.println("at most 20 letters (emoji count as 4)");
   } else if (line == "peers") {
     printPeers();
   } else if (line.startsWith("send ")) {
@@ -424,6 +498,10 @@ void setup() {
   const uint32_t t = millis();
   while (!Serial && millis() - t < 3000) delay(10);  // give USB CDC time to attach
   nodeId = readNodeId();
+  pinMode(PIN_USER_BUTTON, INPUT_PULLUP);
+#if !defined(LORACHAT_E220)
+  pinMode(PIN_STATUS_LED, OUTPUT);
+#endif
 
   char id[5];
   mesh::formatNodeId(nodeId, id);
@@ -435,8 +513,12 @@ void setup() {
   cfg.fwVersion = mesh::kFirmwareVersion;
   node = new mesh::MeshNode(cfg, radio, rng, &phone, &observer);
   node->setBatteryMv(readBatteryMv());
-  phone.begin(nodeId);
-  Serial.printf("Bluetooth: advertising as LoRaChat-%s\n", id);
+  Preferences prefs;
+  prefs.begin(kNamePrefs, false);  // not read-only: that fails until something is saved
+  node->loadName(prefs.getString(kNameKey, "").c_str());
+  prefs.end();
+  phone.begin(nodeId, node->name());
+  Serial.printf("Bluetooth: advertising as %s\n", phone.advertisedName());
   printInfo();
   printHelp();
 }
@@ -458,5 +540,6 @@ void loop() {
     case BlePhone::Event::Disconnected: Serial.println("[BLE]  phone disconnected"); break;
     default: break;
   }
+  pollButton(millis());
   pollConsole();
 }

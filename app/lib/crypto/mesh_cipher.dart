@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../chat/payload_cipher.dart';
+import 'payload_cipher.dart';
 import 'key_ring.dart';
 import 'mesh_crypto.dart';
 
@@ -74,17 +74,32 @@ class MeshCipher implements PayloadCipher {
   @override
   Future<Uint8List?> roomAckMac(
     String keyId,
+    int ackerSrc,
     int ackedSrc,
     int ackedMsgId,
   ) async {
     final k = await _key(keyId);
-    return k == null ? null : MeshCrypto.roomAckMac(k, ackedSrc, ackedMsgId);
+    return k == null
+        ? null
+        : MeshCrypto.roomAckMac(k, ackerSrc, ackedSrc, ackedMsgId);
   }
 
   @override
   Future<Uint8List?> imageKey(String keyId, Uint8List keySalt) async {
     final k = await _key(keyId);
     return k == null ? null : MeshCrypto.imageKey(k, keySalt);
+  }
+
+  @override
+  Future<Uint8List?> photoKey(String keyId, Uint8List keySalt) async {
+    final k = await _key(keyId);
+    return k == null ? null : MeshCrypto.photoKey(k, keySalt);
+  }
+
+  @override
+  Future<({Uint8List box, Uint8List seal})?> netKeys(String keyId) async {
+    final k = await _key(keyId);
+    return k == null ? null : MeshCrypto.netKeys(k);
   }
 
   @override

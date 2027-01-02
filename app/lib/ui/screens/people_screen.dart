@@ -11,6 +11,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../routes.dart';
+import '../widgets/clock_tick.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/glass.dart';
 import '../widgets/mascot_view.dart';
@@ -28,7 +29,7 @@ class PeopleScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<ChatStore>();
-    int rank(Peer p) => p.keyChangedFrom != null && !p.blocked
+    int rank(Peer p) => store.needsKeyCheck(p) && !p.blocked
         ? 0
         : store.isContact(p) && !p.blocked
         ? 1
@@ -105,7 +106,9 @@ class PeopleScreen extends StatelessWidget {
                       const EdgeInsets.symmetric(horizontal: AppSizes.gap),
                   itemCount: people.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 4),
-                  itemBuilder: (context, i) => _PersonTile(peer: people[i]),
+                  itemBuilder: (context, i) => ClockTick(
+                    builder: (_) => _PersonTile(peer: people[i]),
+                  ),
                 ),
     );
   }
@@ -120,7 +123,7 @@ class _PersonTile extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final now = context.watch<NodeLink>().now();
     final reduced = AppMotion.reduced(context);
-    final warn = peer.keyChangedFrom != null;
+    final warn = context.watch<ChatStore>().needsKeyCheck(peer);
     final heard = 'heard ${formatAgo(now.difference(peer.lastSeen))} ago';
     final subtitle = peer.blocked
         ? 'Blocked'
@@ -128,7 +131,7 @@ class _PersonTile extends StatelessWidget {
         ? 'New key · verify before trusting'
         : peer.verified
         ? 'Verified · $heard'
-        : 'Board ${hex4(peer.nodeId)} · $heard';
+        : '${boardLabel(peer.nodeId)} · $heard';
 
     return OpenContainer(
       transitionType: reduced

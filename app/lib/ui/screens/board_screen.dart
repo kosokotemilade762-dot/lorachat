@@ -1,22 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_store.dart';
 import '../../link/ble_node_link.dart';
+import '../../link/board_name.dart';
 import '../../link/node_link.dart';
+import '../../link/phone_mesh_link.dart';
 import '../../link/switchable_node_link.dart';
 import '../../settings/app_settings.dart';
+import '../../protocol/ble_message.dart' show fitBoardName, maxBoardName;
 import '../../theme/app_haptics.dart';
 import '../routes.dart';
+import 'phone_mode_help_screen.dart';
 import 'radio_test_screen.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
+import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../widgets/advanced_section.dart';
 import '../widgets/air_rate_card.dart';
+import '../widgets/clock_tick.dart';
 import '../widgets/tx_power_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/name_dialog.dart';
 import '../widgets/scan_pulse.dart';
 import '../widgets/signal_bars.dart';
 import '../widgets/snap_in.dart';
@@ -28,6 +36,8 @@ class BoardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final link = context.watch<NodeLink>();
+    final phones = phoneLinkOf(link);
+    if (phones != null) return _PhoneMode(phones: phones);
     return switch (link.state) {
       LinkState.idle => _Idle(link: link),
       LinkState.scanning || LinkState.connecting => _Scanning(link: link),
@@ -40,7 +50,10 @@ class BoardScreen extends StatelessWidget {
           onAction: () => link.connect(link.board!),
         ),
       ),
-      LinkState.connected => _Connected(link: link),
+      LinkState.connected => ClockTick(
+        every: AppMotion.uiTick,
+        builder: (_) => _Connected(link: link),
+      ),
     };
   }
 }
@@ -56,6 +69,7 @@ class _Reconnecting extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final name = link.board?.name ?? 'your board';
     final notFound = link.boardNotFound;
+    final notPaired = bleLinkOf(link)?.problem == BleProblem.notPaired;
     return Center(
       child: SingleChildScrollView(
         child: Column(
@@ -63,9 +77,15 @@ class _Reconnecting extends StatelessWidget {
           children: [
             EmptyState(
               illustration: MascotView(
-                pose: notFound ? MascotPose.lost : MascotPose.searching,
+                pose: notFound || notPaired
+                    ? MascotPose.lost
+                    : MascotPose.searching,
               ),
-              title: notFound ? "Can't find $name" : 'Reconnecting to $name…',
+              title: notPaired
+                  ? '$name needs to pair'
+                  : notFound
+                  ? "Can't find $name"
+                  : 'Reconnecting to $name…',
               actionLabel: 'Try now',
               onAction: () => bleLinkOf(link)?.retryNow(),
             ),
@@ -74,9 +94,11 @@ class _Reconnecting extends StatelessWidget {
                 horizontal: AppSizes.pagePadding,
               ),
               child: Text(
-                notFound
+                notPaired
+                    ? _Idle.problemText(BleProblem.notPaired)
+                    : notFound
                     ? 'Is it switched on and within a few metres? LoRaChat '
-                          'keeps trying every 30 seconds. Messages it hears '
+                          'keeps trying by itself. Messages it hears '
                           'meanwhile wait on the board.'
                     : 'Messages the board hears meanwhile wait on it and '
                           'arrive when you reconnect.',
@@ -91,6 +113,7 @@ class _Reconnecting extends StatelessWidget {
               onPressed: link.disconnect,
               child: const Text('Forget this board'),
             ),
+            _PhoneModeSwitch(link: link),
           ],
         ),
       ),
@@ -105,12 +128,12 @@ class _Idle extends StatelessWidget {
 
   static String problemText(BleProblem p) => switch (p) {
     BleProblem.permissionDenied =>
-      'LoRaChat needs Bluetooth permission to find your board.',
+      'LoRaChat needs Bluetooth permission to find boards and phones.',
     BleProblem.permissionBlocked =>
       'Bluetooth permission is off for LoRaChat. Turn it on in Settings.',
     BleProblem.bluetoothOff => 'Bluetooth is off. Turn it on and try again.',
     BleProblem.locationOff =>
-      'Turn on Location: older Android phones need it to scan for boards.',
+      'Turn on Location: older Android phones need it to use Bluetooth.',
     BleProblem.unsupported =>
       'This phone has no Bluetooth LE. You can still try the demo board.',
     BleProblem.notReady => "Bluetooth isn't ready yet. Try again.",
@@ -119,6 +142,11 @@ class _Idle extends StatelessWidget {
           '(Android limits how often apps can scan).',
     BleProblem.connectFailed =>
       "Couldn't connect. Move closer to the board and try again.",
+    BleProblem.notPaired =>
+      'This board only talks to phones it is paired with. Hold its BOOT '
+          'button for 3 seconds, tap Try now, and say yes when your phone '
+          'asks to pair. If it never asks, remove the board in your phone\'s '
+          'Bluetooth settings first.',
     BleProblem.noneFound =>
       'No boards found. Is the board powered on and within a few metres?',
   };
@@ -191,6 +219,7 @@ class _Idle extends StatelessWidget {
           ),
         if (switchable != null) ...[
           const SizedBox(height: AppSizes.gapLarge),
+          _PhoneModeSwitch(link: link),
           SwitchListTile(
             secondary: Icon(AppIcons.loraBoard, size: AppSizes.icon),
             title: Text('Use the demo board', style: text.bodyLarge),
@@ -203,12 +232,104 @@ class _Idle extends StatelessWidget {
             value: switchable.usingDemo,
             onChanged: switchable.demoOnly
                 ? null
-                : (v) {
+                : (v) async {
                     AppHaptics.selection();
-                    settings.setDemoMode(v);
+                    final messenger = ScaffoldMessenger.of(context);
+                    final error = await settings.setDemoMode(v);
+                    if (error == null) return;
+                    messenger.showSnackBar(SnackBar(content: Text(error)));
                   },
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// Turns Bluetooth mode on or off (docs/design/bluetooth-phone-mesh.md).
+/// Hidden where it can't work: the web preview and the demo board.
+class _PhoneModeSwitch extends StatelessWidget {
+  const _PhoneModeSwitch({required this.link});
+  final NodeLink link;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = link;
+    if (l is! SwitchableNodeLink || l.phones == null || l.usingDemo) {
+      return const SizedBox.shrink();
+    }
+    final text = Theme.of(context).textTheme;
+    return SwitchListTile(
+      secondary: Icon(AppIcons.bluetooth, size: AppSizes.icon),
+      title: Text('Bluetooth mode', style: text.bodyLarge),
+      subtitle: Text(
+        'No board? Message LoRaChat phones near you directly',
+        style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
+      ),
+      value: l.usingPhones,
+      onChanged: (v) {
+        AppHaptics.selection();
+        l.setUsePhones(v);
+      },
+    );
+  }
+}
+
+/// The Board tab in Bluetooth mode: who is in reach, and the way back.
+class _PhoneMode extends StatelessWidget {
+  const _PhoneMode({required this.phones});
+  final PhoneMeshLink phones;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final dim = text.bodyMedium?.copyWith(color: AppColors.textSecondary);
+    final problem = phones.problem;
+    final connected = phones.state == LinkState.connected;
+    return ListView(
+      padding: const EdgeInsets.all(AppSizes.pagePadding),
+      children: [
+        const SizedBox(height: AppSizes.gapLarge),
+        EmptyState(
+          illustration: MascotView(
+            pose: problem != null
+                ? MascotPose.lost
+                : (connected ? MascotPose.waiting : MascotPose.searching),
+          ),
+          title: problem != null
+              ? "Bluetooth mode couldn't start"
+              : (connected
+                    ? phonesNearby(phones.nearby)
+                    : 'Looking for LoRaChat phones…'),
+          actionLabel: problem == null ? null : 'Try again',
+          onAction: problem == null ? null : phones.startScan,
+        ),
+        if (problem != null) ...[
+          Text(
+            _Idle.problemText(problem),
+            textAlign: TextAlign.center,
+            style: text.bodyLarge,
+          ),
+          TextButton(
+            onPressed: phones.openSettings,
+            child: const Text('Open settings'),
+          ),
+        ],
+        const SizedBox(height: AppSizes.gap),
+        Text(
+          'Your phone messages nearby LoRaChat phones directly. When your '
+          'board reconnects, LoRaChat goes back to LoRa by itself.',
+          textAlign: TextAlign.center,
+          style: dim,
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(
+            context,
+          ).push(slideRoute<void>(const PhoneModeHelpScreen())),
+          child: const Text('How it works'),
+        ),
+        const SizedBox(height: AppSizes.gapLarge),
+        _PhoneModeSwitch(link: context.read<NodeLink>()),
       ],
     );
   }
@@ -276,6 +397,40 @@ class _Scanning extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Asks for a name and saves it on the board (DECISIONS #115).
+Future<void> _nameBoard(BuildContext context, NodeLink link) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final now = link.nodeName ?? '';
+  final nickname = context.read<ChatStore>().me.nickname;
+  final typed = await askName(
+    context,
+    title: 'Name your board',
+    hint: "Temi's board",
+    initial: now.isNotEmpty ? now : fitBoardName("$nickname's board"),
+    maxBytes: maxBoardName,
+    allowEmpty: now.isNotEmpty,
+    helper: now.isEmpty
+        ? 'Every phone that looks for boards nearby can see this.'
+        : 'Every phone that looks for boards nearby can see this. Leave it '
+              'empty to remove the name.',
+  );
+  final name = typed == null ? null : fitBoardName(typed);
+  if (name == null || name == now) return;
+  final ok = await setBoardName(link, name);
+  if (ok) AppHaptics.delivered();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        !ok
+            ? "The board didn't answer, so its name may not have changed."
+            : name.isEmpty
+            ? 'Name removed'
+            : 'Your board is now called "$name"',
+      ),
+    ),
+  );
 }
 
 class _Connected extends StatelessWidget {
@@ -354,6 +509,14 @@ class _Connected extends StatelessWidget {
           textAlign: TextAlign.center,
           style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
         ),
+        if (link.nodeName case final name?)
+          Center(
+            child: TextButton.icon(
+              icon: Icon(AppIcons.edit, size: AppSizes.iconDense),
+              label: Text(name.isEmpty ? 'Name this board' : 'Rename'),
+              onPressed: () => _nameBoard(context, link),
+            ),
+          ),
         const SizedBox(height: AppSizes.gapLarge),
         Card(
           color: AppColors.surface,

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:cryptography/dart.dart';
 
-import '../chat/user_id.dart';
+import 'user_id.dart';
 import '../protocol/image_payloads.dart';
 
 /// Crypto primitives for LoRaChat. Spec: protocol/PROTOCOL.md §5.
@@ -12,9 +12,9 @@ import '../protocol/image_payloads.dart';
 /// are identical on Android, iOS, web and in tests. No home-made primitives.
 abstract final class MeshCrypto {
   static const _sha256 = DartSha256();
-  static final _x25519 = DartX25519();
+  static final _x25519 = const DartX25519();
   static const _aead = DartChacha20.poly1305Aead();
-  static final _hmac = DartHmac(_sha256);
+  static final _hmac = const DartHmac(_sha256);
   static final _hkdf = DartHkdf(hmac: _hmac, outputLength: 32);
 
   /// Argon2id parameters (PROTOCOL.md §5.2). Part of the protocol: never change casually.
@@ -86,6 +86,50 @@ abstract final class MeshCrypto {
       (await newIdentityFromSeed(privateKey)).$2;
 
   static int userId(List<int> publicKey) => userIdFromPublicKey(publicKey);
+
+  // ---- signatures (§5.13) ----
+
+  static final _ed25519 = DartEd25519();
+
+  /// The Ed25519 seed that belongs to an X25519 private key, so there is
+  /// still only one secret to keep.
+  static Future<Uint8List> signSeed(List<int> privateKey) async {
+    final k = await _hkdf.deriveKey(
+      secretKey: SecretKey(privateKey),
+      nonce: utf8.encode('lorachat-sign-v1'),
+    );
+    return Uint8List.fromList(await k.extractBytes());
+  }
+
+  static Future<Uint8List> signKeyOf(List<int> seed) async {
+    final pair = await _ed25519.newKeyPairFromSeed(seed);
+    return Uint8List.fromList((await pair.extractPublicKey()).bytes);
+  }
+
+  static Future<Uint8List> sign(List<int> seed, List<int> message) async {
+    final pair = await _ed25519.newKeyPairFromSeed(seed);
+    return Uint8List.fromList(
+      (await _ed25519.sign(message, keyPair: pair)).bytes,
+    );
+  }
+
+  static Future<bool> verify(
+    List<int> signKey,
+    List<int> message,
+    List<int> signature,
+  ) async {
+    try {
+      return await _ed25519.verify(
+        message,
+        signature: Signature(
+          signature,
+          publicKey: SimplePublicKey(signKey, type: KeyPairType.ed25519),
+        ),
+      );
+    } catch (_) {
+      return false; // not a valid key or signature
+    }
+  }
 
   // ---- DMs (§5.3) ----
 
@@ -210,17 +254,122 @@ abstract final class MeshCrypto {
     return Uint8List.fromList(mac.bytes.sublist(0, 8));
   }
 
+  // ---- Missed messages and full photos (§5.15) ----
+
+  /// What [sender] calls a group on this link with [receiver]. Both nonces
+  /// are of this link, so a recorded code is worth nothing on another.
+  static Future<int> groupCode(
+    List<int> roomKey, {
+    required int sender,
+    required int receiver,
+    required List<int> senderNonce,
+    required List<int> receiverNonce,
+  }) async {
+    final ids = ByteData(8)
+      ..setUint32(0, sender)
+      ..setUint32(4, receiver);
+    final mac = await _hmac.calculateMac([
+      ...utf8.encode('hist'),
+      ...ids.buffer.asUint8List(),
+      ...senderNonce,
+      ...receiverNonce,
+    ], secretKey: SecretKey(roomKey));
+    return ByteData.sublistView(Uint8List.fromList(mac.bytes)).getUint32(0);
+  }
+
+  static Future<Uint8List> photoKey(List<int> dmKey, List<int> keySalt) async {
+    final k = await _hkdf.deriveKey(
+      secretKey: SecretKey(dmKey),
+      nonce: keySalt,
+      info: utf8.encode('lorachat-photo-v1'),
+    );
+    return Uint8List.fromList(await k.extractBytes());
+  }
+
+  static List<int> _photoNonce(int index) => [
+    ...Uint8List(10),
+    (index >> 8) & 0xFF,
+    index & 0xFF,
+  ];
+
+  static Uint8List _photoAd(int offerMsgId, int index) =>
+      (ByteData(7)
+            ..setUint8(0, 0x08)
+            ..setUint32(1, offerMsgId)
+            ..setUint16(5, index))
+          .buffer
+          .asUint8List();
+
+  static Future<Uint8List> sealPhotoPiece(
+    List<int> photoKey,
+    int offerMsgId,
+    int index,
+    List<int> data,
+  ) => seal(photoKey, _photoNonce(index), data, _photoAd(offerMsgId, index));
+
+  /// Null if the tag doesn't verify.
+  static Future<Uint8List?> openPhotoPiece(
+    List<int> photoKey,
+    int offerMsgId,
+    int index,
+    List<int> sealed,
+  ) => open(photoKey, _photoNonce(index), sealed, _photoAd(offerMsgId, index));
+
+  /// PHOTO_GET's mac, over its [body] (offer_msg_id, first, bits).
+  static Future<Uint8List> photoGetMac(
+    List<int> photoKey,
+    List<int> body,
+  ) async {
+    final mac = await _hmac.calculateMac([
+      ...utf8.encode('photo-get'),
+      ...body,
+    ], secretKey: SecretKey(photoKey));
+    return Uint8List.fromList(mac.bytes.sublist(0, 8));
+  }
+
+  // ---- Internet relays (§8.1) ----
+
+  /// What [key] (a room's or two people's) gives for notes on the internet.
+  static Future<({Uint8List box, Uint8List seal})> netKeys(
+    List<int> key,
+  ) async {
+    Future<Uint8List> derive(String info) async {
+      final k = await _hkdf.deriveKey(
+        secretKey: SecretKey(key),
+        nonce: utf8.encode('lorachat-net-v1'),
+        info: utf8.encode(info),
+      );
+      return Uint8List.fromList(await k.extractBytes());
+    }
+
+    return (box: await derive('box'), seal: await derive('seal'));
+  }
+
+  /// The mailbox of [to] (0: the whole room) on [day].
+  static Future<Uint8List> netBox(List<int> boxKey, int to, int day) async {
+    final b = ByteData(8)
+      ..setUint32(0, to)
+      ..setUint32(4, day);
+    final mac = await _hmac.calculateMac(
+      b.buffer.asUint8List(),
+      secretKey: SecretKey(boxKey),
+    );
+    return Uint8List.fromList(mac.bytes);
+  }
+
   // ---- DM_ACK (§5.5) ----
 
-  /// ROOM_ACK MAC (PROTOCOL.md §5.10).
+  /// ROOM_ACK MAC (PROTOCOL.md §5.10). [ackerSrc] is the node sending it.
   static Future<Uint8List> roomAckMac(
     List<int> roomKey,
+    int ackerSrc,
     int ackedSrc,
     int ackedMsgId,
   ) async {
-    final b = ByteData(6)
-      ..setUint16(0, ackedSrc)
-      ..setUint32(2, ackedMsgId);
+    final b = ByteData(8)
+      ..setUint16(0, ackerSrc)
+      ..setUint16(2, ackedSrc)
+      ..setUint32(4, ackedMsgId);
     final mac = await _hmac.calculateMac([
       ...utf8.encode('room-ack'),
       ...b.buffer.asUint8List(),

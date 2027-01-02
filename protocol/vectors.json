@@ -374,6 +374,46 @@
         }
       },
       {
+        "name": "SET_NAME",
+        "hex": "0854656d69277320626f617264",
+        "msg": {
+          "kind": "SET_NAME",
+          "name": "Temi's board"
+        }
+      },
+      {
+        "name": "SET_NAME 20 bytes with emoji",
+        "hex": "085a6fc3ab20f09f8eb620626f6172642031323334",
+        "msg": {
+          "kind": "SET_NAME",
+          "name": "Zoë 🎶 board 1234"
+        }
+      },
+      {
+        "name": "SET_NAME cleared",
+        "hex": "08",
+        "msg": {
+          "kind": "SET_NAME",
+          "name": ""
+        }
+      },
+      {
+        "name": "NODE_NAME",
+        "hex": "874b6f6669",
+        "msg": {
+          "kind": "NODE_NAME",
+          "name": "Kofi"
+        }
+      },
+      {
+        "name": "NODE_NAME none",
+        "hex": "87",
+        "msg": {
+          "kind": "NODE_NAME",
+          "name": ""
+        }
+      },
+      {
         "name": "STATUS with tx stats (fw 0.6)",
         "hex": "8503000202c8013e0e0001e24000000e8d",
         "msg": {
@@ -479,9 +519,34 @@
         "error": "UNKNOWN_KIND"
       },
       {
-        "name": "kind 0x08",
-        "hex": "08",
+        "name": "kind 0x09",
+        "hex": "09",
         "error": "UNKNOWN_KIND"
+      },
+      {
+        "name": "SET_NAME 21 bytes",
+        "hex": "08616161616161616161616161616161616161616161",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "SET_NAME with a line break",
+        "hex": "08610a62",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "SET_NAME with DEL",
+        "hex": "08617f",
+        "error": "BAD_FIELD"
+      },
+      {
+        "name": "NODE_NAME 21 bytes",
+        "hex": "87616161616161616161616161616161616161616161",
+        "error": "BAD_LENGTH"
+      },
+      {
+        "name": "NODE_NAME with a zero byte",
+        "hex": "876100",
+        "error": "BAD_FIELD"
       },
       {
         "name": "SET_POWER empty",
@@ -514,8 +579,8 @@
         "error": "BAD_LENGTH"
       },
       {
-        "name": "kind 0x87",
-        "hex": "8700",
+        "name": "kind 0x88",
+        "hex": "8800",
         "error": "UNKNOWN_KIND"
       },
       {
@@ -1402,6 +1467,433 @@
           "pic": 0,
           "bio": ""
         }
+      },
+      {
+        "name": "find request",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000013fd0c86bcbc56",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 19,
+          "ext": "find",
+          "to_user": 2260515926
+        }
+      },
+      {
+        "name": "place bathroom",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc56695247c0fd0dcafef00d86bcbc56695247c01849b7f5d3e6aefc010100000000",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1767000000,
+          "ext": "place",
+          "id": 3405705229,
+          "by": 2260515926,
+          "at": 1767000000,
+          "lat_e7": 407484405,
+          "lon_e7": -739856644,
+          "type": 1,
+          "here": true,
+          "meet_at": 0,
+          "label": ""
+        }
+      },
+      {
+        "name": "place meet-up, a copy from somebody else",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d69524b44fd0d0000000186bcbc56695247c0e7b6480b2c1951040501695255d042792074686520626967207472656520f09f8cb3",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 1767000900,
+          "ext": "place",
+          "id": 1,
+          "by": 2260515926,
+          "at": 1767000000,
+          "lat_e7": -407484405,
+          "lon_e7": 739856644,
+          "type": 5,
+          "here": true,
+          "meet_at": 1767003600,
+          "label": "By the big tree 🌳"
+        }
+      },
+      {
+        "name": "place removed, longest name, unknown type",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d69524b45fd0dffffffff4b0eea0d69524b450000000000000000ff00000000006e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 1767000901,
+          "ext": "place",
+          "id": 4294967295,
+          "by": 1259268621,
+          "at": 1767000901,
+          "lat_e7": 0,
+          "lon_e7": 0,
+          "type": 255,
+          "here": false,
+          "meet_at": 0,
+          "label": "nnnnnnnnnnnnnnnnnnnnnnnn"
+        }
+      },
+      {
+        "name": "places request, nothing yet",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc5600000014fd0e",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 20,
+          "ext": "places_req",
+          "versions": []
+        }
+      },
+      {
+        "name": "places request",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc5600000015fd0e1adaa5491203",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 21,
+          "ext": "places_req",
+          "versions": [
+            [
+              3405705229,
+              1767000000,
+              2260515926
+            ],
+            [
+              4294967295,
+              1767000901,
+              1259268621
+            ]
+          ]
+        }
+      },
+      {
+        "name": "places request, longest",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000016fd0ee0c23eb0c1e75e45c7bb078d73341b5f01f8264bc27ff6e5a93622dfa77fa1f84e9cd5694981b0459c51ac15c87c9f666bb16f0762ffb8607ef161de7a097f177f420c150cd604fc50eaa77561f921bd397fa707c3a07d03304c4f3f96da6cfc617ba628d1dab7e72ed3f6e6936147a06463bc69ee27170fc15c343fafcf3148c0c44c15a323eb",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 22,
+          "ext": "places_req",
+          "versions": [
+            [
+              1,
+              1767000001,
+              2260515926
+            ],
+            [
+              2,
+              1767000002,
+              2260515926
+            ],
+            [
+              3,
+              1767000003,
+              2260515926
+            ],
+            [
+              4,
+              1767000004,
+              2260515926
+            ],
+            [
+              5,
+              1767000005,
+              2260515926
+            ],
+            [
+              6,
+              1767000006,
+              2260515926
+            ],
+            [
+              7,
+              1767000007,
+              2260515926
+            ],
+            [
+              8,
+              1767000008,
+              2260515926
+            ],
+            [
+              9,
+              1767000009,
+              2260515926
+            ],
+            [
+              10,
+              1767000010,
+              2260515926
+            ],
+            [
+              11,
+              1767000011,
+              2260515926
+            ],
+            [
+              12,
+              1767000012,
+              2260515926
+            ],
+            [
+              13,
+              1767000013,
+              2260515926
+            ],
+            [
+              14,
+              1767000014,
+              2260515926
+            ],
+            [
+              15,
+              1767000015,
+              2260515926
+            ],
+            [
+              16,
+              1767000016,
+              2260515926
+            ],
+            [
+              17,
+              1767000017,
+              2260515926
+            ],
+            [
+              18,
+              1767000018,
+              2260515926
+            ],
+            [
+              19,
+              1767000019,
+              2260515926
+            ],
+            [
+              20,
+              1767000020,
+              2260515926
+            ],
+            [
+              21,
+              1767000021,
+              2260515926
+            ],
+            [
+              22,
+              1767000022,
+              2260515926
+            ],
+            [
+              23,
+              1767000023,
+              2260515926
+            ],
+            [
+              24,
+              1767000024,
+              2260515926
+            ],
+            [
+              25,
+              1767000025,
+              2260515926
+            ],
+            [
+              26,
+              1767000026,
+              2260515926
+            ],
+            [
+              27,
+              1767000027,
+              2260515926
+            ],
+            [
+              28,
+              1767000028,
+              2260515926
+            ],
+            [
+              29,
+              1767000029,
+              2260515926
+            ],
+            [
+              30,
+              1767000030,
+              2260515926
+            ],
+            [
+              31,
+              1767000031,
+              2260515926
+            ],
+            [
+              32,
+              1767000032,
+              2260515926
+            ],
+            [
+              33,
+              1767000033,
+              2260515926
+            ],
+            [
+              34,
+              1767000034,
+              2260515926
+            ],
+            [
+              35,
+              1767000035,
+              2260515926
+            ],
+            [
+              36,
+              1767000036,
+              2260515926
+            ],
+            [
+              37,
+              1767000037,
+              2260515926
+            ],
+            [
+              38,
+              1767000038,
+              2260515926
+            ],
+            [
+              39,
+              1767000039,
+              2260515926
+            ],
+            [
+              40,
+              1767000040,
+              2260515926
+            ],
+            [
+              41,
+              1767000041,
+              2260515926
+            ],
+            [
+              42,
+              1767000042,
+              2260515926
+            ],
+            [
+              43,
+              1767000043,
+              2260515926
+            ],
+            [
+              44,
+              1767000044,
+              2260515926
+            ],
+            [
+              45,
+              1767000045,
+              2260515926
+            ]
+          ]
+        }
+      },
+      {
+        "name": "history request, nothing yet",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc5600000017fd0f0000",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 23,
+          "ext": "hist_req",
+          "oldest_s": 0,
+          "msg_ids": []
+        }
+      },
+      {
+        "name": "history request, longest",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000018fd0f5460fe0000fe0001fe0002fe0003fe0004fe0005fe0006fe0007fe0008fe0009fe000afe000bfe000cfe000dfe000efe000ffe0010fe0011fe0012fe0013",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 24,
+          "ext": "hist_req",
+          "oldest_s": 21600,
+          "msg_ids": [
+            3405643776,
+            3405643777,
+            3405643778,
+            3405643779,
+            3405643780,
+            3405643781,
+            3405643782,
+            3405643783,
+            3405643784,
+            3405643785,
+            3405643786,
+            3405643787,
+            3405643788,
+            3405643789,
+            3405643790,
+            3405643791,
+            3405643792,
+            3405643793,
+            3405643794,
+            3405643795
+          ]
+        }
+      },
+      {
+        "name": "history message",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc56695255d0fd104b0eea0d01020304695247c0676174652043206174203920f09f8ea4",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 1767003600,
+          "ext": "hist_msg",
+          "from_user": 1259268621,
+          "msg_id": 16909060,
+          "orig_sent_at": 1767000000,
+          "body": "gate C at 9 🎤"
+        }
+      },
+      {
+        "name": "history message, longest",
+        "frame_type": "INNER_EXT",
+        "hex": "4b0eea0d00000019fd1086bcbc56ffffffff0000000779797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979e280a6",
+        "fields": {
+          "sender": 1259268621,
+          "sent_at": 25,
+          "ext": "hist_msg",
+          "from_user": 2260515926,
+          "msg_id": 4294967295,
+          "orig_sent_at": 7,
+          "body": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…"
+        }
+      },
+      {
+        "name": "photo info",
+        "frame_type": "INNER_EXT",
+        "hex": "86bcbc560000001afd1155667788000102030405060704b000000102030405060708090a0b0c0d0e0f04000300",
+        "fields": {
+          "sender": 2260515926,
+          "sent_at": 26,
+          "ext": "photo_info",
+          "offer_msg_id": 1432778632,
+          "key_salt_hex": "0001020304050607",
+          "size": 307200,
+          "hash_hex": "000102030405060708090a0b0c0d0e0f",
+          "width": 1024,
+          "height": 768
+        }
       }
     ],
     "invalid": [
@@ -1499,6 +1991,30 @@
         "name": "announce no nickname",
         "frame_type": "ANNOUNCE",
         "hex": "9655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c65995",
+        "error": "INVALID"
+      },
+      {
+        "name": "announce signed, no nickname",
+        "frame_type": "ANNOUNCE",
+        "hex": "9655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c6599562e1dd6fbedecd80531ee039ff5c1c9a3c58ed0438d38d68f80376c939fbbd3ddeaa7775d07b4702c719168ff01b7c370eae93c915487a86b8821ac5adefe76d246947d7e8d3d77bd14a3457606a014da5ed7b2e7be3c0e523ebdd8d2f21d578db5c29735f9b",
+        "error": "INVALID"
+      },
+      {
+        "name": "announce signed, nickname 17 bytes",
+        "frame_type": "ANNOUNCE",
+        "hex": "9655ecd36bec9bf2d9cc1d86bd6156f3917920d9fe013ea73f436d41b2c6599562e1dd6fbedecd80531ee039ff5c1c9a3c58ed0438d38d68f80376c939fbbd3ddeaa7775d07b4702c719168ff01b7c370eae93c915487a86b8821ac5adefe76d246947d7e8d3d77bd14a3457606a014da5ed7b2e7be3c0e523ebdd8d2f21d578db5c29735f9b6161616161616161616161616161616161",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner signed, no body",
+        "frame_type": "INNER",
+        "hex": "86bcbc56690e8800fe10bb56b8b5e689c55013040f8536dbb2e87f53486d323b88bb3ce149bc427001676cca0bfbb1b07262cab6ef4822ce212caec29f3dd03d0c43b8baba94079abb",
+        "error": "INVALID"
+      },
+      {
+        "name": "inner signed twice",
+        "frame_type": "INNER",
+        "hex": "86bcbc56690e8800fe10bb56b8b5e689c55013040f8536dbb2e87f53486d323b88bb3ce149bc427001676cca0bfbb1b07262cab6ef4822ce212caec29f3dd03d0c43b8baba94079abbfe10bb56b8b5e689c55013040f8536dbb2e87f53486d323b88bb3ce149bc427001676cca0bfbb1b07262cab6ef4822ce212caec29f3dd03d0c43b8baba94079abb6869",
         "error": "INVALID"
       },
       {
@@ -1718,9 +2234,15 @@
         "error": "INVALID"
       },
       {
-        "name": "ext sub 12",
+        "name": "ext sub 18",
         "frame_type": "INNER",
-        "hex": "0000000100000002fd0c00",
+        "hex": "0000000100000002fd1200",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext find 3 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0c000000",
         "error": "INVALID"
       },
       {
@@ -1926,6 +2448,126 @@
         "frame_type": "INNER",
         "hex": "0000000100000002fd0b00010000000000c3",
         "error": "INVALID"
+      },
+      {
+        "name": "ext place 25 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0d00000000000000000000000900000000000000000101000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext place state 2",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0d0000000000000000000000090000000000000000010200000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext place without a time",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0d0000000000000000000000000000000000000000010100000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext place name 25 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0d00000000000000000000000900000000000000000101000000006e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext place bad utf8",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0d0000000000000000000000090000000000000000010100000000c3",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext place lat out of range",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0d00000000000000000000000935a4e90100000000010100000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext places request 4 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0e00000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext places request 46 versions",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext history request 1 byte",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0f00",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext history request 4 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0f00000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext history request 21 codes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext history request over 6 h",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd0f5461",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext history message no text",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd10000000000000000000000000",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext history message 131 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd100000000000000000000000007878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext history message bad utf8",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd10000000000000000000000000c3",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext photo info 34 bytes",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd1100000001000000000000000000000900000000000000000000000000000000000100",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext photo info size 0",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd110000000100000000000000000000000000000000000000000000000000000000010001",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext photo info over 300 KB",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd1100000001000000000000000004b0010000000000000000000000000000000000010001",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext photo info width 0",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd110000000100000000000000000000090000000000000000000000000000000000000001",
+        "error": "INVALID"
+      },
+      {
+        "name": "ext photo info height 1025",
+        "frame_type": "INNER",
+        "hex": "0000000100000002fd110000000100000000000000000000090000000000000000000000000000000000010401",
+        "error": "INVALID"
       }
     ]
   },
@@ -2016,10 +2658,11 @@
     "room_ack": {
       "room": "#crew",
       "password": "backstage",
+      "acker_src": 23052,
       "acked_src": 11793,
       "acked_msg_id": 168496141,
-      "mac_hex": "2833fee8072e9fe7",
-      "frame_hex": "19305a0cffff0e0f10111007eb2e110a0b0c0d2833fee8072e9fe7f94f"
+      "mac_hex": "70722ca0f3504b0e",
+      "frame_hex": "19005a0cffff0e0f10111007eb2e110a0b0c0d70722ca0f3504b0eff72"
     },
     "image": {
       "from": "alice",
@@ -2081,6 +2724,675 @@
           "frame_hex": "18305a0c2e110d0000000fe7978a01123400c3d33fa8f58c0766af6e"
         }
       ]
-    }
+    },
+    "signatures": {
+      "private_hex": "355e2ac9be73e5c9e620808d0043fc94b3082b8842350e35de0fff99ff47958b",
+      "seed_hex": "4d5e0ccae6d77e6ef8f7c4948b8bf0b1d67c3cadd7a3bafd3995d00d6dcc5577",
+      "sign_key_hex": "71600ab16d6c478b46cc14580239c8407c50ee0cf83be3bcdc1a2f20b51a3952",
+      "announce": {
+        "hex": "9af88f2ffc605089c73596335287cb7a1b961e7e1474748b25961ce06b03e12b71600ab16d6c478b46cc14580239c8407c50ee0cf83be3bcdc1a2f20b51a3952690e88002e118cf67ca24283bfda9ce27f27696748e984f0f24c65491ca9b7e01ba729f5b12abc4292010cf6dad70e5351580cd3bd3de47e30281ea07cd2684aa85d2f31b10a616c696365",
+        "public_key_hex": "9af88f2ffc605089c73596335287cb7a1b961e7e1474748b25961ce06b03e12b",
+        "at": 1762560000,
+        "node": 11793,
+        "nickname": "alice"
+      },
+      "sos": [
+        {
+          "name": "public",
+          "room_key_hex": "9dc238831a0649f28f7d10e4b464387f7b47e03fd39892fe65da1a1bce9f90e7",
+          "plain_hex": "e7978a01690e883cfb1eb367d0ffec7fd00c015b4d65646963616c5d20627920676174652043",
+          "inner_hex": "e7978a01690e883cfead62bb32e0dbc99d90170f6315487102e679749cb7debff18cc845c26b301604f813d388c28a085750946115a124ba36c88d06249e2e7aac8e5224485e585703fb1eb367d0ffec7fd00c015b4d65646963616c5d20627920676174652043"
+        },
+        {
+          "name": "group",
+          "room_key_hex": "5c26a857b1a1e325cfd1940572d1d6ad8f9304d665a5185e77ebfda54c1d0ce0",
+          "plain_hex": "e7978a01690e8878fd08010203041eb367d0ffec7fd00c01016e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e",
+          "inner_hex": "e7978a01690e8878fe8380524cb5b676b3fae87f8e6fef86194c32881bb2b69bc558f5bd8bfc6840bde41ea52ea41d45804614bb1d36731d0707bbc5cfb8f0f68fbd7c2e15ab60d202fd08010203041eb367d0ffec7fd00c01016e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e6e"
+        }
+      ]
+    },
+    "loc_list": {
+      "room_key_hex": "5c26a857b1a1e325cfd1940572d1d6ad8f9304d665a5185e77ebfda54c1d0ce0",
+      "valid": [
+        {
+          "name": "three people, rounding and limits",
+          "writer": 16909060,
+          "sent_at": 1767225600,
+          "lat_e7": 338003000,
+          "lon_e7": -1178827000,
+          "people": [
+            {
+              "user_id": 16909060,
+              "lat_e7": 338003000,
+              "lon_e7": -1178827000,
+              "age_s": 0
+            },
+            {
+              "user_id": 3405691582,
+              "lat_e7": 338003089,
+              "lon_e7": -1178827090,
+              "age_s": 14
+            },
+            {
+              "user_id": 4294967295,
+              "lat_e7": 338371460,
+              "lon_e7": -1179195460,
+              "age_s": 5000
+            }
+          ],
+          "plain_hex": "010203046955b90014258438b9bc87080102030400000000cafebabe000fff02ffffffff7ff801ff",
+          "frame_hex": "1b002e11ffff0b0c0d0e4607eb9dc19a31a29dba7a0f9682509cfff63e3f8711c15b9362794f72e80ab62c32ebe0c0e5a18ae068fdba1de9bd8336610964a8b05715c1c268e8b15df48c9281910b81a8cde74e"
+        },
+        {
+          "name": "sixteen people",
+          "writer": 16909060,
+          "sent_at": 1767225600,
+          "lat_e7": 338003000,
+          "lon_e7": -1178827000,
+          "people": [
+            {
+              "user_id": 4096,
+              "lat_e7": 338003000,
+              "lon_e7": -1178827000,
+              "age_s": 0
+            },
+            {
+              "user_id": 4097,
+              "lat_e7": 338003180,
+              "lon_e7": -1178827180,
+              "age_s": 5
+            },
+            {
+              "user_id": 4098,
+              "lat_e7": 338003360,
+              "lon_e7": -1178827360,
+              "age_s": 10
+            },
+            {
+              "user_id": 4099,
+              "lat_e7": 338003540,
+              "lon_e7": -1178827540,
+              "age_s": 15
+            },
+            {
+              "user_id": 4100,
+              "lat_e7": 338003720,
+              "lon_e7": -1178827720,
+              "age_s": 20
+            },
+            {
+              "user_id": 4101,
+              "lat_e7": 338003900,
+              "lon_e7": -1178827900,
+              "age_s": 25
+            },
+            {
+              "user_id": 4102,
+              "lat_e7": 338004080,
+              "lon_e7": -1178828080,
+              "age_s": 30
+            },
+            {
+              "user_id": 4103,
+              "lat_e7": 338004260,
+              "lon_e7": -1178828260,
+              "age_s": 35
+            },
+            {
+              "user_id": 4104,
+              "lat_e7": 338004440,
+              "lon_e7": -1178828440,
+              "age_s": 40
+            },
+            {
+              "user_id": 4105,
+              "lat_e7": 338004620,
+              "lon_e7": -1178828620,
+              "age_s": 45
+            },
+            {
+              "user_id": 4106,
+              "lat_e7": 338004800,
+              "lon_e7": -1178828800,
+              "age_s": 50
+            },
+            {
+              "user_id": 4107,
+              "lat_e7": 338004980,
+              "lon_e7": -1178828980,
+              "age_s": 55
+            },
+            {
+              "user_id": 4108,
+              "lat_e7": 338005160,
+              "lon_e7": -1178829160,
+              "age_s": 60
+            },
+            {
+              "user_id": 4109,
+              "lat_e7": 338005340,
+              "lon_e7": -1178829340,
+              "age_s": 65
+            },
+            {
+              "user_id": 4110,
+              "lat_e7": 338005520,
+              "lon_e7": -1178829520,
+              "age_s": 70
+            },
+            {
+              "user_id": 4111,
+              "lat_e7": 338005700,
+              "lon_e7": -1178829700,
+              "age_s": 75
+            }
+          ],
+          "plain_hex": "010203046955b90014258438b9bc8708000010000000000000001001001fff0100001002002ffe0200001003003ffd0300001004004ffc0400001005005ffb0500001006006ffa0600001007007ff90700001008008ff80800001009009ff7090000100a00aff60a0000100b00bff50b0000100c00cff40c0000100d00dff30d0000100e00eff20e0000100f00fff10f",
+          "frame_hex": "1b002e11ffff0b0c0d0eae07ebf1d88c93deecd8decdb10be3d72f94e07e62d5eb62f3cea65ed4f9e56158d86ea73f2d98b95afa8b896a3f8b061dfd0baed710c3fb580c55144a0e10a6e3a932586f9c54255b365f0a71b3976af414c4b72c0f05a583ef03224e8436c96b3172ac86e6692bcb36b1f3eef8c34b1a667856d60cc7c57e7edb42f4403f305fa1dcaeebc0a57957612dbc2578e3b8b266a6d3f864ac0affbf809320b0ff684348d95936eb070f91c89550dc155b497b"
+        }
+      ],
+      "invalid": [
+        {
+          "name": "nobody",
+          "hex": "010203046955b90014258438b9bc8708"
+        },
+        {
+          "name": "half a person",
+          "hex": "010203046955b90014258438b9bc870801020304000000"
+        },
+        {
+          "name": "seventeen people",
+          "hex": "010203046955b90014258438b9bc870800000000000000000000000100000000000000020000000000000003000000000000000400000000000000050000000000000006000000000000000700000000000000080000000000000009000000000000000a000000000000000b000000000000000c000000000000000d000000000000000e000000000000000f000000000000001000000000"
+        },
+        {
+          "name": "the same person twice",
+          "hex": "010203046955b90014258438b9bc870801020304000000000102030400000000"
+        },
+        {
+          "name": "offset -2048",
+          "hex": "010203046955b90014258438b9bc87080102030480000000"
+        },
+        {
+          "name": "start point unknown",
+          "hex": "010203046955b9007fffffff7fffffff0102030400000000"
+        },
+        {
+          "name": "start point out of range",
+          "hex": "010203046955b90035a4e901000000000102030400000000"
+        },
+        {
+          "name": "person out of range",
+          "hex": "010203046955b90035a4e900000000000102030400100000"
+        }
+      ]
+    },
+    "history": {
+      "alice_nonce_hex": "6cc9aff4ee9eaadf",
+      "bob_nonce_hex": "11c009fbf7e4dcda",
+      "alice_to_bob_hex": "31091bd4",
+      "bob_to_alice_hex": "5a78ba72"
+    },
+    "photo": {
+      "photo_hex": "e78c7702efbbd17e160d441a4bcacefa948d085f7cc4082d75fc9c0c7407c144f9ad62e8a6f3b250ca8317e37a6d05d07a6b0db946f86c2c726b0d831c9827bc91cb0c7e9432c59a739f541028c0ed54e2fa3756d2b5e54aa097f04c790788b182917b61e9ebad7c419e48534338d42076dc6aae1b0d3ee45b5ee716f0c1198799f6664607cfd9506e7940149a922b84ef83842c6a59d6d55e4239ac02e66f74bf059c6e622406dc065a0234dcbd39d5ae8fa3610059330aa3356a5cddf872e736dd05ed3716ada052f85ea2a2f2b1edb2e945715ea071949386eb66843755ec4c9362b7ffc8f0959e2a601a4c6616a63a00cbf4754d3f13a180032fb8df6526efe433f7383ddb92124507cc191425236b8aada65d784dd2e80731126f93933307b8662f056f273a9dd7881db21f5418dc6a68b49ab204428d23a0226bc4f6121a0fa2ca9e9ce6c4a3cd912ecd11692cd382dc4e0925ef7ee77a836b72d19200b8a11006aec4401afbbb1d549151f8f87cf723ce1793eb2107f65c55c16149917e2afa659109126406612c40323c10c5",
+      "hash_hex": "b3d606bc6df1383aab8f9c8e7aa0e047",
+      "key_salt_hex": "e7a5c327b56bea1d",
+      "offer_msg_id": 1432778632,
+      "photo_key_hex": "713b6bc9d6497018978480e8725b24b48cf5beb371ede2fe732e87c875b31e82",
+      "pieces": [
+        {
+          "index": 0,
+          "data_hex": "e78c7702efbbd17e160d441a4bcacefa948d085f7cc4082d75fc9c0c7407c144f9ad62e8a6f3b250ca8317e37a6d05d07a6b0db946f86c2c726b0d831c9827bc91cb0c7e9432c59a739f541028c0ed54e2fa3756d2b5e54aa097f04c790788b182917b61e9ebad7c419e48534338d42076dc6aae1b0d3ee45b5ee716f0c1198799f6664607cfd9506e7940149a922b84ef83842c6a59d6d55e4239ac02e66f74bf059c6e622406dc065a0234dcbd39d5ae8fa361",
+          "hex": "08556677880000857e6e7ff23f33e3f25694eeb0ddf2abecfc4dca662bd47169d5025951774bdfd15b9f400dc053c6bef6967196f7e7d1ad5a4dbf4efbe3f8352245e8b3ed51cf9c6888342141175fbc1f04ae7e09db9841ff33963c991083e382e6b0f4a21ac9e3fe03beff0813c5af72d23cd160d117832b1064a3f79037db01660a3caec0da15a97baa910e4b612f6d8b9dcbc435ed97f0900582ea6cd7d1af8a9819e50dc000806d97a0e15b8ad087f728ee3eb2e514e6c2575e606453b0c1296a4adf9f2a34e4295b"
+        },
+        {
+          "index": 1,
+          "data_hex": "0059330aa3356a5cddf872e736dd05ed3716ada052f85ea2a2f2b1edb2e945715ea071949386eb66843755ec4c9362b7ffc8f0959e2a601a4c6616a63a00cbf4754d3f13a180032fb8df6526efe433f7383ddb92124507cc191425236b8aada65d784dd2e80731126f93933307b8662f056f273a9dd7881db21f5418dc6a68b49ab204428d23a0226bc4f6121a0fa2ca9e9ce6c4a3cd912ecd11692cd382dc4e0925ef7ee77a836b72d19200b8a11006aec4401a",
+          "hex": "08556677880001d1d369b282f88fdb248a2206cb59aca7cd7ed7d0b5e6aed531841477669059fffd5dbf19df8fdfb32fd2f2a2bc8365aa3af48e2a731be29fcf1ef21e7384945e5cf5315ed12a4a1ece8dcd2d0e7c1d047daa99f24d2ff7d986318cdb34312595272df83d2eea2e18c001349fc5a2afe0b332835eb39d88a5627388c281e8ea5c909414cd1f6cdb6552519b183a0f967f28e4301519a10047cdae57adbaef1c7e03dcb96947e40d9fc08669bba0a2c59d06c9afa393f76bbf0c4247f254b515c5c9c21559"
+        },
+        {
+          "index": 2,
+          "data_hex": "fbbb1d549151f8f87cf723ce1793eb2107f65c55c16149917e2afa659109126406612c40323c10c5",
+          "hex": "085566778800021581238b250bf2941ed341d379329eb5d8d9045ea86bb42929753bd44d8ce9885a6bcf6eca4aaf3316e89d7df0e9402089a0d1df880fae2b"
+        }
+      ],
+      "gets": [
+        {
+          "first": 0,
+          "bits": 3758096384,
+          "hex": "07556677880000e0000000c8a0497c28a32871"
+        },
+        {
+          "first": 2,
+          "bits": 2147483648,
+          "hex": "0755667788000280000000e9fc51cc3ee58eac"
+        },
+        {
+          "first": 0,
+          "bits": 0,
+          "hex": "07556677880000000000000165ff2d6598f59c"
+        }
+      ]
+    },
+    "net": [
+      {
+        "name": "group message from a board",
+        "key_hex": "5c26a857b1a1e325cfd1940572d1d6ad8f9304d665a5185e77ebfda54c1d0ce0",
+        "to": 0,
+        "from_board": true,
+        "at": 1767312000,
+        "day": 20455,
+        "keep_s": 21600,
+        "frame_hex": "12202e11ffff0a0b0c0d3a07ebbb52e1408988fd01a39e66a1c204db21581d53d4e4c813e79374672d0d10309aa4ebd07af31cea167425bc02f44daaa452f256769ca2dea9455d",
+        "box_key_hex": "a4cb4c86e86b3ffe5f1a6d7a4f1912a1b03bda046f8eaab65490d304e6336f79",
+        "seal_key_hex": "ec7b3ab63118e15fcc008eba181c6ec16ee6402f159438327653301d0c7211e0",
+        "box_hex": "db7fdbadb0108b4961a400a08f85313dde77abdb49a56c7715c6659294f0f8e8",
+        "nonce_hex": "d8de765ae64c3bd78b8c6c80",
+        "plain_hex": "0169570a8012202e11ffff0a0b0c0d3a07ebbb52e1408988fd01a39e66a1c204db21581d53d4e4c813e79374672d0d10309aa4ebd07af31cea167425bc02f44daaa452f256769ca2dea9455d000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "secret_hex": "c71119b2fca46764e22d5ef4af3e64d6b90ad654adea36dd452120e89039a34f",
+        "aux_hex": "460c74348886e212124bf92a6233ea44727d416594f563db09e320608e5456e1",
+        "event": {
+          "id": "61913c4d6338af1f2c4e6d987a26dbc558b539df292c66f0b4ab5d9a3ecee248",
+          "pubkey": "cc6ee2d2402ce92f0dee1886c2877af0ceb233bae22088a52d3ed499d470434f",
+          "created_at": 1767312000,
+          "kind": 4117,
+          "tags": [
+            [
+              "t",
+              "db7fdbadb0108b4961a400a08f85313dde77abdb49a56c7715c6659294f0f8e8"
+            ],
+            [
+              "expiration",
+              "1767333600"
+            ]
+          ],
+          "content": "2N52WuZMO9eLjGyAfHn8yr+Lc06F8qsYChr22b9TphLmLVl9T8u+gskNqcQhB/r/CxqFnRIVCQaOm79EICLy1ezErcxqn4RuZGURbIBD60Jh3yNxs6DGQsOqURW5ZEKHHfcKAqXbsgC8BhqnOTTeJCQVmJLvCP9DWaYNWID+21T6AX3IYT26rEEYXEXkr+NR0NQFZPN44uFdgB8g03sqvfDwbTirGY8qMfhkxYGjP/E6bObhla4SSPzFcB8O6ichC/rhMNbxePzCoQn42VTKHPaqq+nlgrznCYFHXYaIumDsWYv8isJOvXo=",
+          "sig": "ecad2fb344892df7237414c8cca8c549ab1c2eced6f88988f81d0f3aa69b0172e23465104a27cfc54b32336e0ad3fc54e3b55c4fe9113cfa1706953f1863e864"
+        }
+      },
+      {
+        "name": "direct message to bob",
+        "key_hex": "4c7f6cfb42f2e22faa834b17c8df7356460c4deabe12dc22ef4551628a887df1",
+        "to": 354448957,
+        "from_board": false,
+        "at": 1767311999,
+        "day": 20454,
+        "keep_s": 86400,
+        "frame_hex": "13302e115a0c112233443b1520763dac5cbc56aff30e70f479c1af8beb0e46b7d7f3fde10b931c7817a9afd87bd565c8b14cde2c569096589da1bc2bee7df25bb63beb20100580f3",
+        "box_key_hex": "0ac0fb8d051374d1102b9ed8a7f2fb39ee7a7471a1dadae0d4dd404c110181f8",
+        "seal_key_hex": "727f7a884e3bb8ba05f0dc564857e215eea93d54c06c33988b421630eff1d4f0",
+        "box_hex": "9196b490ac3a61e7b02584f0fbc10fe5f8cefe2e0ef876741730b163a17f957f",
+        "nonce_hex": "c179a197a514aeba84acc6cd",
+        "plain_hex": "0069570a7f13302e115a0c112233443b1520763dac5cbc56aff30e70f479c1af8beb0e46b7d7f3fde10b931c7817a9afd87bd565c8b14cde2c569096589da1bc2bee7df25bb63beb20100580f30000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "secret_hex": "18a12166fce683cc40b2fe52ec7152a2a9827fcead26f0d8bf74232028e74543",
+        "aux_hex": "359b8b3759b2dc50d61244e201f5d196508e9c81e6569e5771a2690e994ecef0",
+        "event": {
+          "id": "bcea8d22516bc616951a049ecebaa9d1d92c66fd44371e2ab9cac5adff33ad74",
+          "pubkey": "3f1bf5c611a79e74c9a64e6b0e6f957ada86511bd36e75df21a1a274cb0f0d92",
+          "created_at": 1767311999,
+          "kind": 4117,
+          "tags": [
+            [
+              "t",
+              "9196b490ac3a61e7b02584f0fbc10fe5f8cefe2e0ef876741730b163a17f957f"
+            ],
+            [
+              "expiration",
+              "1767398399"
+            ]
+          ],
+          "content": "wXmhl6UUrrqErMbNnq3oHzu5q2Ne8s0ATn1flc+lQr6Bc6lq/Zq4xifl73/zWEg674ZDTiNokDCF2fGq7omxr9DYdz8xny36Ljv6Bg4qKOqMknYkfH4EzzUGsyPeUjjpbuvTeZzzKboONWkx0vOUeLecANy+ULdCh+MhlI6PJMT5X5lOWZAYshfIveIghWLqqwc5I8HDVTWCwU3i5c9W95ZzDH9kpHM5EsA+cilh6FGhvD8IF4CRrmLeiF0U5vO+sT0DnEouoGNJo362RsAJ0ogJec03rnlgOgrx/byVRfiad1G0OlpkFVY=",
+          "sig": "6f6e93edbb102de00c7963b7a2d7ad5046b6b38df96e54958df2896d99c8a55b4597e8d8330e32c6aa2290865f0f73ea6a26381ad5219a3e9685706259961fb3"
+        }
+      }
+    ]
+  },
+  "phone": {
+    "phone_ids": [
+      {
+        "user_id": 305419896,
+        "phone_id": 4660
+      },
+      {
+        "user_id": 4660,
+        "phone_id": 1
+      },
+      {
+        "user_id": 4294901761,
+        "phone_id": 65534
+      }
+    ],
+    "hello": {
+      "user_id": 3405691582,
+      "hex": "0101cafebabe"
+    },
+    "frame": {
+      "frame_hex": "12300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84",
+      "hex": "0212300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84"
+    },
+    "bye": {
+      "hex": "03"
+    },
+    "hist_rooms": [
+      {
+        "nonce_hex": "878528212dae37ed",
+        "codes": [],
+        "hex": "04878528212dae37ed"
+      },
+      {
+        "nonce_hex": "878528212dae37ed",
+        "codes": [
+          3735928559,
+          1
+        ],
+        "hex": "04878528212dae37eddeadbeef00000001"
+      },
+      {
+        "nonce_hex": "878528212dae37ed",
+        "codes": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19
+        ],
+        "hex": "04878528212dae37ed000000000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f00000010000000110000001200000013"
+      }
+    ],
+    "hist_have": [
+      {
+        "room": 3735928559,
+        "oldest_s": 0,
+        "msg_ids": [],
+        "hex": "05deadbeef0000"
+      },
+      {
+        "room": 3735928559,
+        "oldest_s": 60,
+        "msg_ids": [
+          3405705229
+        ],
+        "hex": "05deadbeef003cfef00d"
+      },
+      {
+        "room": 3735928559,
+        "oldest_s": 21600,
+        "msg_ids": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59
+        ],
+        "hex": "05deadbeef546000000000000100000200000300000400000500000600000700000800000900000a00000b00000c00000d00000e00000f00001000001100001200001300001400001500001600001700001800001900001a00001b00001c00001d00001e00001f00002000002100002200002300002400002500002600002700002800002900002a00002b00002c00002d00002e00002f00003000003100003200003300003400003500003600003700003800003900003a00003b"
+      }
+    ],
+    "hist_item": [
+      {
+        "from_board": true,
+        "age_s": 0,
+        "frame_hex": "12300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84",
+        "hex": "0601000012300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84"
+      },
+      {
+        "from_board": false,
+        "age_s": 21600,
+        "frame_hex": "12300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84",
+        "hex": "0600546012300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84"
+      }
+    ],
+    "invalid": [
+      {
+        "name": "empty",
+        "hex": ""
+      },
+      {
+        "name": "unknown kind",
+        "hex": "7f00"
+      },
+      {
+        "name": "HELLO too short",
+        "hex": "0101cafeba"
+      },
+      {
+        "name": "HELLO of another version",
+        "hex": "0102cafebabe"
+      },
+      {
+        "name": "FRAME shorter than a frame",
+        "hex": "02000000000000000000000000"
+      },
+      {
+        "name": "FRAME longer than a frame",
+        "hex": "02000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "name": "BYE with a body",
+        "hex": "0300"
+      },
+      {
+        "name": "HIST_ROOMS short nonce",
+        "hex": "0400000000000000"
+      },
+      {
+        "name": "HIST_ROOMS half a code",
+        "hex": "0400000000000000000000"
+      },
+      {
+        "name": "HIST_ROOMS 21 codes",
+        "hex": "040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "name": "HIST_HAVE no age",
+        "hex": "0500000000"
+      },
+      {
+        "name": "HIST_HAVE half a code",
+        "hex": "050000000000000000"
+      },
+      {
+        "name": "HIST_HAVE 61 codes",
+        "hex": "05000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "name": "HIST_HAVE over 6 h",
+        "hex": "05000000005461"
+      },
+      {
+        "name": "HIST_ITEM bits 2",
+        "hex": "0602000012300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84"
+      },
+      {
+        "name": "HIST_ITEM over 6 h",
+        "hex": "0600546112300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84"
+      },
+      {
+        "name": "HIST_ITEM shorter than a frame",
+        "hex": "06000000000000000000000000000000"
+      },
+      {
+        "name": "HIST_ITEM longer than a frame",
+        "hex": "06000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "name": "PHOTO_GET 17 bytes",
+        "hex": "070000000000000000000000000000000000"
+      },
+      {
+        "name": "PHOTO_GET 19 bytes",
+        "hex": "0700000000000000000000000000000000000000"
+      },
+      {
+        "name": "PHOTO_PIECE with no data",
+        "hex": "0800000000000000000000000000000000000000000000"
+      },
+      {
+        "name": "PHOTO_PIECE too long",
+        "hex": "080000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "chunks": [
+      {
+        "max_chunk": 20,
+        "chunks_hex": [
+          "800212300c0dffff01020304bbbeef06ab9fa0d1",
+          "019628874f1e10c7f42434a313dd58821bc8e56b",
+          "020a53b57a2531648fb5a8dc794ae8e4630444f8",
+          "036de0c80a2f9603a5ac3c3286d018a78cd9a3c6",
+          "04c4235d14fa736bb0406fbdcab073725ae9ba65",
+          "05bb15b761653c478a50c6ed46fd06373600d219",
+          "06eefc24d08507d7ce2ec53b98ad2b5c416458a9",
+          "0777bdbe73119ee156af2f1367a7d92dc8dac937",
+          "08f22ed16b0ec3f9aedcb8096852932635d0b9fe",
+          "0977285cd97a48e77dcf26a74f14e1bf4b055558",
+          "4a849c63ab6940516f324e84"
+        ]
+      },
+      {
+        "max_chunk": 182,
+        "chunks_hex": [
+          "800212300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26",
+          "41a74f14e1bf4b055558849c63ab6940516f324e84"
+        ]
+      },
+      {
+        "max_chunk": 244,
+        "chunks_hex": [
+          "c00212300c0dffff01020304bbbeef06ab9fa0d19628874f1e10c7f42434a313dd58821bc8e56b0a53b57a2531648fb5a8dc794ae8e4630444f86de0c80a2f9603a5ac3c3286d018a78cd9a3c6c4235d14fa736bb0406fbdcab073725ae9ba65bb15b761653c478a50c6ed46fd06373600d219eefc24d08507d7ce2ec53b98ad2b5c416458a977bdbe73119ee156af2f1367a7d92dc8dac937f22ed16b0ec3f9aedcb8096852932635d0b9fe77285cd97a48e77dcf26a74f14e1bf4b055558849c63ab6940516f324e84"
+        ]
+      }
+    ]
+  },
+  "bridged": {
+    "valid": [
+      {
+        "name": "DM from a phone",
+        "type": 3,
+        "src": 3085,
+        "dst": 4660,
+        "from_board": false,
+        "msg_id": 168496141,
+        "payload_hex": "4b0eea0d06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da",
+        "hex": "030c0d12344b0eea0d06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da",
+        "inner_ad_hex": "130c0d12340a0b0c0d38",
+        "frame_hex": "1a305a0cffff0a0b0c0d3d030c0d12344b0eea0d06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5dae684"
+      },
+      {
+        "name": "room message from a board",
+        "type": 2,
+        "src": 11793,
+        "dst": 65535,
+        "from_board": true,
+        "msg_id": 168496141,
+        "payload_hex": "beef06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da",
+        "hex": "822e11ffffbeef06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da",
+        "inner_ad_hex": "122e11ffff0a0b0c0d36",
+        "frame_hex": "1a305a0cffff0a0b0c0d3b822e11ffffbeef06ab9fa0d19628874f1e10c7333e27c325bcf14e691971c704ce3e4aef4323465c474d23df64c27656375410ba3a13e7c61ca5da3df6"
+      },
+      {
+        "name": "the longest payload",
+        "type": 2,
+        "src": 3085,
+        "dst": 65535,
+        "from_board": false,
+        "msg_id": 168496141,
+        "payload_hex": "a01a72cab733bb2e42aef4c6b30ede8920b1c3ab0346ddfbdaf6d467485b285cde75e3615726df9f7f45b5d3add331b8974341aff4d97c32cac05c3b29b68d48ffba094be9a79d551bed8ab6351572cd3b24dfebadf0e76a0091a4cce6269606b0d922b441fd65e2ebeacca986ddbb59aed84a59ea678742771ca97c25bc1fcaf300c69a77286d17d9868996c4441151229bb0b089443c7fb7342ba8391687fe882e50077bac32fe23d6c72fb5bfa6c4863bcb0a19f7",
+        "hex": "020c0dffffa01a72cab733bb2e42aef4c6b30ede8920b1c3ab0346ddfbdaf6d467485b285cde75e3615726df9f7f45b5d3add331b8974341aff4d97c32cac05c3b29b68d48ffba094be9a79d551bed8ab6351572cd3b24dfebadf0e76a0091a4cce6269606b0d922b441fd65e2ebeacca986ddbb59aed84a59ea678742771ca97c25bc1fcaf300c69a77286d17d9868996c4441151229bb0b089443c7fb7342ba8391687fe882e50077bac32fe23d6c72fb5bfa6c4863bcb0a19f7",
+        "inner_ad_hex": "120c0dffff0a0b0c0db6",
+        "frame_hex": "1a305a0cffff0a0b0c0dbb020c0dffffa01a72cab733bb2e42aef4c6b30ede8920b1c3ab0346ddfbdaf6d467485b285cde75e3615726df9f7f45b5d3add331b8974341aff4d97c32cac05c3b29b68d48ffba094be9a79d551bed8ab6351572cd3b24dfebadf0e76a0091a4cce6269606b0d922b441fd65e2ebeacca986ddbb59aed84a59ea678742771ca97c25bc1fcaf300c69a77286d17d9868996c4441151229bb0b089443c7fb7342ba8391687fe882e50077bac32fe23d6c72fb5bfa6c4863bcb0a19f7e63f"
+      }
+    ],
+    "invalid": [
+      {
+        "name": "4 bytes",
+        "hex": "030c0d12"
+      },
+      {
+        "name": "a reserved bit",
+        "hex": "130c0d1234"
+      },
+      {
+        "name": "an envelope in an envelope",
+        "hex": "0a0c0dffff"
+      },
+      {
+        "name": "a picture",
+        "hex": "070c0d1234"
+      },
+      {
+        "name": "a room ack",
+        "hex": "090c0dffff"
+      }
+    ],
+    "too_long_payload_hex": "a01a72cab733bb2e42aef4c6b30ede8920b1c3ab0346ddfbdaf6d467485b285cde75e3615726df9f7f45b5d3add331b8974341aff4d97c32cac05c3b29b68d48ffba094be9a79d551bed8ab6351572cd3b24dfebadf0e76a0091a4cce6269606b0d922b441fd65e2ebeacca986ddbb59aed84a59ea678742771ca97c25bc1fcaf300c69a77286d17d9868996c4441151229bb0b089443c7fb7342ba8391687fe882e50077bac32fe23d6c72fb5bfa6c4863bcb0a19f74c"
   }
 }

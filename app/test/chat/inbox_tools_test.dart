@@ -5,11 +5,9 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/chat_search.dart';
-import 'package:lorachat/chat/chat_service.dart';
 import 'package:lorachat/chat/chat_store.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/identity.dart';
-import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/notify/message_notifier.dart';
 import 'package:lorachat/protocol/frame.dart';
@@ -19,8 +17,9 @@ import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/storage/sqlite_chat_repository.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../support/group.dart';
 import 'chat_service_test.dart' show Harness;
-import 'replies_reactions_test.dart' show FakeSink, meshFrame;
+import 'replies_reactions_test.dart' show FakeSink, groupFrame;
 
 Peer peer(int id, String name) => Peer(
   userId: id,
@@ -201,9 +200,12 @@ void main() {
       await db.execute('ALTER TABLE $t DROP COLUMN extra');
     }
     await db.execute('DROP TABLE deleted_messages');
+    await db.execute('DROP TABLE blobs');
     await db.setVersion(7);
     await db.close();
     repo = await open();
+    await repo.setBlob('pic:me', Uint8List(3)); // the table is back
+    expect((await repo.load()).blobs.keys, ['pic:me']);
     await survivesRestart(repo);
     await repo.close();
     await dir.delete(recursive: true);
@@ -212,12 +214,12 @@ void main() {
   group('over the air', () {
     late DemoWorld world;
     late Identity identity;
-    late Uint8List meshKey;
+    late Uint8List crewKey;
     setUp(() async {
       world = await DemoWorld.create(random: Random(1), ackLossRate: 0);
       identity = await IdentityStore(MemorySecretStore())
           .loadOrCreate(random: Random(9));
-      meshKey = await MeshCrypto.roomKey(MeshCrypto.meshRoomName, '');
+      crewKey = await groupKey();
     });
 
     Uint8List inner(DemoPeer p, String s) =>
@@ -225,7 +227,7 @@ void main() {
 
     Frame? hear(FakeAsync fake, Harness h, DemoPeer p, Uint8List body) {
       Frame? f;
-      meshFrame(meshKey, p, body).then((x) => f = x);
+      groupFrame(crewKey, p, body).then((x) => f = x);
       fake.flushMicrotasks();
       h.link.hearFrame(f!);
       fake.flushMicrotasks();
@@ -236,8 +238,9 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
+        joinGroup(fake, h.service);
         final ada = h.peerNamed('Ada');
-        final c = h.store.conversation(ChatService.meshRoomId)!;
+        final c = h.store.conversation(testGroup)!;
         final f = hear(fake, h, ada, inner(ada, 'oops'))!;
         expect(c.messages, hasLength(1));
         h.service.deleteForMe(c.id, c.messages);
@@ -270,8 +273,9 @@ void main() {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
+        joinGroup(fake, h.service);
         final ada = h.peerNamed('Ada');
-        final c = h.store.conversation(ChatService.meshRoomId)!;
+        final c = h.store.conversation(testGroup)!;
         hear(fake, h, ada, inner(ada, 'before'));
         h.store.setBlocked(ada.userId, true);
         expect(h.store.visibleMessages(c), isEmpty);

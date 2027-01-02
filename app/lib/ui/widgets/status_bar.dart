@@ -3,9 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_store.dart';
 import '../../link/node_link.dart';
+import '../../link/phone_offer.dart';
+import '../../link/switchable_node_link.dart';
 import '../../location/location_service.dart';
+import '../../net/internet_link.dart';
 import '../../theme/app_colors.dart';
+import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
@@ -44,12 +49,32 @@ class _StatusBarState extends State<StatusBar> {
     final now = link.now();
     final state = link.state;
     final connected = state == LinkState.connected;
+    final online = context.watch<InternetLink?>()?.online ?? false;
 
+    final phones = phoneLinkOf(link);
+    final bridge = phones?.loraVia;
+    final via = bridge == null
+        ? null
+        : context.read<ChatStore?>()?.peer(bridge)?.displayName ?? 'a friend';
     final (IconData btIcon, Color btColor, String label) = switch (state) {
+      LinkState.connected when phones != null => (
+        AppIcons.bluetoothConnected,
+        AppColors.accent,
+        via == null
+            ? 'Bluetooth mode · ${phonesNearby(phones.nearby)}'
+            : '${phonesNearby(phones.nearby)} · LoRa through $via',
+      ),
+      LinkState.scanning when phones != null => (
+        AppIcons.bluetooth,
+        AppColors.textSecondary,
+        'Bluetooth mode · looking…',
+      ),
       LinkState.connected => (
         AppIcons.bluetoothConnected,
         AppColors.accent,
-        'Board ${hex4(link.nodeInfo?.nodeId ?? 0)}',
+        (link.nodeName ?? '').isNotEmpty
+            ? link.nodeName!
+            : 'Board ${hex4(link.nodeInfo?.nodeId ?? 0)}',
       ),
       LinkState.scanning => (
         AppIcons.bluetooth,
@@ -72,6 +97,11 @@ class _StatusBarState extends State<StatusBar> {
         'Reconnecting…',
       ),
       LinkState.lost => (AppIcons.bluetoothOff, AppColors.error, 'Signal lost'),
+      LinkState.idle when online => (
+        AppIcons.internet,
+        AppColors.accent,
+        'No board · internet',
+      ),
       LinkState.idle => (
         AppIcons.bluetoothOff,
         AppColors.textSecondary,
@@ -94,13 +124,17 @@ class _StatusBarState extends State<StatusBar> {
     } on ProviderNotFoundException {
       live = null; // screens tested without location
     }
+    // The board is gone and you said "Not now": the way in stays here.
+    final offer = context.watch<PhoneOffer?>();
+    final offered = offer != null && offer.declined;
+    final roomy = offered || phones != null;
     final low = pct != null && pct < lowBatteryPercent;
 
     return Semantics(
       container: true,
       label: 'Connection status',
       child: Container(
-        height: AppSizes.statusBarHeight,
+        height: offered ? AppSizes.minTapTarget : AppSizes.statusBarHeight,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           color: AppColors.surface,
@@ -111,6 +145,8 @@ class _StatusBarState extends State<StatusBar> {
             Icon(btIcon, size: AppSizes.iconDense, color: btColor),
             const SizedBox(width: 6),
             Flexible(
+              // Without signal and battery there's room for the whole text.
+              fit: roomy ? FlexFit.tight : FlexFit.loose,
               child: Text(
                 label,
                 overflow: TextOverflow.ellipsis,
@@ -121,6 +157,17 @@ class _StatusBarState extends State<StatusBar> {
               ),
             ),
             if (link.isDemo) ...[const SizedBox(width: 6), const _DemoPill()],
+            if (online && state != LinkState.idle && !link.isDemo) ...[
+              const SizedBox(width: 8),
+              Semantics(
+                label: 'Internet too',
+                child: Icon(
+                  AppIcons.internet,
+                  size: AppSizes.iconDense,
+                  color: AppColors.accent,
+                ),
+              ),
+            ],
             if (live != null) ...[
               const SizedBox(width: 8),
               Semantics(
@@ -134,50 +181,61 @@ class _StatusBarState extends State<StatusBar> {
                 ),
               ),
             ],
-            const Spacer(),
-            Semantics(
-              label: heard == null
-                  ? 'No packets heard yet'
-                  : 'Last packet $ago ago',
-              child: Row(
-                children: [
-                  SignalBars(level: level),
-                  const SizedBox(width: 6),
-                  Text(
-                    ago,
-                    style: text.labelMedium?.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
+            if (!roomy) const Spacer(),
+            if (offered)
+              TextButton(
+                onPressed: () {
+                  AppHaptics.selection();
+                  offer.use();
+                },
+                child: const Text('Use Bluetooth'),
               ),
-            ),
-            const SizedBox(width: 14),
-            Semantics(
-              label: pct == null
-                  ? 'Board battery unknown'
-                  : 'Board battery $pct percent',
-              child: Row(
-                children: [
-                  Icon(
-                    AppIcons.battery(pct),
-                    size: AppSizes.iconDense,
-                    color: low
-                        ? AppColors.error
-                        : (pct == null
-                              ? AppColors.textSecondary
-                              : AppColors.textPrimary),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    pct == null ? '--' : '$pct%',
-                    style: text.labelMedium?.copyWith(
-                      color: low ? AppColors.error : AppColors.textSecondary,
+            // Signal and battery are the board's: nothing to show without it.
+            if (!roomy) ...[
+              Semantics(
+                label: heard == null
+                    ? 'No packets heard yet'
+                    : 'Last packet $ago ago',
+                child: Row(
+                  children: [
+                    SignalBars(level: level),
+                    const SizedBox(width: 6),
+                    Text(
+                      ago,
+                      style: text.labelMedium?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+              const SizedBox(width: 14),
+              Semantics(
+                label: pct == null
+                    ? 'Board battery unknown'
+                    : 'Board battery $pct percent',
+                child: Row(
+                  children: [
+                    Icon(
+                      AppIcons.battery(pct),
+                      size: AppSizes.iconDense,
+                      color: low
+                          ? AppColors.error
+                          : (pct == null
+                                ? AppColors.textSecondary
+                                : AppColors.textPrimary),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      pct == null ? '--' : '$pct%',
+                      style: text.labelMedium?.copyWith(
+                        color: low ? AppColors.error : AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

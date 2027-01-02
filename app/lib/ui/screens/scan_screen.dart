@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../../chat/chat_service.dart';
 import '../../chat/chat_store.dart';
 import '../../chat/room_invite.dart';
+import '../../crypto/identity.dart' show fingerprintTextOf;
+import '../../crypto/user_id.dart';
 import '../../crypto/verify_code.dart';
 import '../../link/switchable_node_link.dart';
 import '../../link/node_link.dart';
@@ -14,7 +16,9 @@ import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/mascot_view.dart';
+import '../widgets/name_dialog.dart';
 import '../widgets/qr_camera_view.dart';
+import '../widgets/replace_room.dart';
 import '../widgets/screen_header.dart';
 import '../routes.dart';
 import 'my_code_screen.dart';
@@ -37,8 +41,10 @@ class _ScanScreenState extends State<ScanScreen> {
   String? _problem;
   String? _lastCode;
   DateTime? _lastCodeAt;
+  bool _asking = false;
 
   void _handle(String code) {
+    if (_asking) return; // one answer per code: the camera keeps reporting it
     // The camera reports the same code ~10x/s. Ignore repeats for a few
     // seconds, then allow a retry.
     final now = DateTime.now();
@@ -51,32 +57,29 @@ class _ScanScreenState extends State<ScanScreen> {
     _lastCode = code;
     _lastCodeAt = now;
     final service = context.read<ChatService>();
-    final store = context.read<ChatStore>();
     final invite = RoomInvite.decode(code);
     if (invite != null && widget.expectUserId == null) {
       _joinInvite(service, invite);
       return;
     }
-    final outcome = service.verifyScanned(
+    _verify(code);
+  }
+
+  void _verify(String code, {bool replaceSignKey = false}) {
+    final store = context.read<ChatStore>();
+    final outcome = context.read<ChatService>().verifyScanned(
       code,
       expectUserId: widget.expectUserId,
+      replaceSignKey: replaceSignKey,
     );
     final expected = widget.expectUserId == null
         ? null
         : store.peer(widget.expectUserId!)?.nickname;
     switch (outcome) {
       case VerifyOutcome.verified:
-        AppHaptics.delivered();
-        final pub = VerifyCode.decode(code)!;
-        final name = store.peers
-            .firstWhere((p) => listEquals(p.publicKey, pub))
-            .displayName;
-        final messenger = ScaffoldMessenger.of(context);
-        final nav = Navigator.of(context)..pop(true);
-        messenger.showSnackBar(
-          _scanned(nav, '$name is verified. Now let them scan yours.'),
-        );
-        return;
+        _done('${_nameIn(store, code)} is verified. Now let them scan yours.');
+      case VerifyOutcome.alreadyContact:
+        _done('${_nameIn(store, code)} is already in your contacts.');
       case VerifyOutcome.mismatch:
         AppHaptics.failed();
         _show(
@@ -84,23 +87,67 @@ class _ScanScreenState extends State<ScanScreen> {
           "else, or the key you know for ${expected ?? 'them'} isn't theirs. "
           "Don't trust it yet.",
         );
+      case VerifyOutcome.otherSignKey:
+        _askSignKey(store, code);
       case VerifyOutcome.savedForLater:
-        AppHaptics.delivered();
-        final messenger = ScaffoldMessenger.of(context);
-        final nav = Navigator.of(context)..pop(true);
-        messenger.showSnackBar(
-          _scanned(
-            nav,
-            "Code saved. They'll show as verified as soon as your board "
-            'hears them.',
-          ),
+        _done("Code saved. They'll show as verified as soon as $_hearer.");
+      case VerifyOutcome.alreadySaved:
+        _done(
+          "You already scanned this code. They'll show up in People as soon "
+          'as $_hearer.',
         );
-        return;
       case VerifyOutcome.yourOwn:
         _show("That's your own code.");
       case VerifyOutcome.notACode:
         _show("That QR code isn't a LoRaChat code.");
     }
+  }
+
+  /// Anybody can put a friend's key in a code with a signature key of their
+  /// own, so only the user can say whose screen this one was on.
+  Future<void> _askSignKey(ChatStore store, String code) async {
+    final read = VerifyCode.read(code)!;
+    final uid = userIdFromPublicKey(read.publicKey);
+    final peer = store.peer(uid);
+    final known = (peer?.signKey ?? store.preSignKey(uid))!;
+    final who = peer?.displayName ?? 'this person';
+    AppHaptics.failed();
+    _asking = true;
+    final yes = await askYesNo(
+      context,
+      title: "Is this $who's own phone?",
+      body:
+          'This code has another signature key than the one you know for $who.\n'
+          '\nKnown: ${fingerprintTextOf(known, groups: 4)}'
+          '\nThis code: ${fingerprintTextOf(read.signKey!, groups: 4)}\n\n'
+          "Only use it if you are scanning it from $who's own screen right "
+          'now. A picture or a print of a code can be a fake, and then a '
+          'stranger could send an SOS in their name.',
+      yes: 'Use this code',
+      no: 'Keep the old one',
+      danger: true,
+    );
+    _asking = false;
+    if (yes && mounted) _verify(code, replaceSignKey: true);
+  }
+
+  static String _nameIn(ChatStore store, String code) {
+    final pub = VerifyCode.decode(code)!;
+    return store.peers
+        .firstWhere((p) => listEquals(p.publicKey, pub))
+        .displayName;
+  }
+
+  String get _hearer => context.read<NodeLink>().isPhones
+      ? 'your phone finds theirs'
+      : 'your board hears them';
+
+  /// Closes the scanner and says what happened.
+  void _done(String message) {
+    AppHaptics.delivered();
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context)..pop(true);
+    messenger.showSnackBar(_scanned(nav, message));
   }
 
   /// Both people have to scan: it offers your code for them.
@@ -116,11 +163,18 @@ class _ScanScreenState extends State<ScanScreen> {
   /// A room invite (PROTOCOL.md §5.12): join and open the room.
   Future<void> _joinInvite(ChatService service, RoomInvite invite) async {
     final nav = Navigator.of(context);
+    final old = service.replacedBy(invite.name, invite.key);
+    if (old != null) {
+      _asking = true;
+      final yes = await askReplaceRoom(context, service, old);
+      _asking = false;
+      if (!yes || !mounted) return;
+    }
     final id = await service.joinInvite(invite);
     if (!mounted) return;
     AppHaptics.delivered();
     nav.pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => ThreadScreen(conversationId: id)),
+      slideRoute<void>(ThreadScreen(conversationId: id)),
     );
   }
 

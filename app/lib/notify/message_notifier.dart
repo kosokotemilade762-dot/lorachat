@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
-import '../ui/format.dart' show sosLine;
 import 'notification_sink.dart';
 import 'urgent_alerts.dart';
 import 'reply_port_stub.dart' if (dart.library.io) 'reply_port_io.dart';
@@ -22,6 +21,7 @@ class MessageAlert {
     this.urgent = false,
     this.sosMsgId,
     this.refresh = false,
+    this.canReply = true,
   });
 
   /// One notification per conversation: a newer message replaces the older one.
@@ -42,6 +42,9 @@ class MessageAlert {
 
   /// An SOS alert that's already showing, sent again to keep it going.
   final bool refresh;
+
+  /// False for something from the app itself, not from a person.
+  final bool canReply;
 }
 
 /// Turns incoming messages and reactions into local notifications, and
@@ -77,8 +80,20 @@ class MessageNotifier with WidgetsBindingObserver {
   final DateTime Function() _now;
 
   /// Settings (AppSettings writes these).
-  bool enabled = true;
-  bool meshEnabled = false;
+  bool get enabled => _enabled;
+  bool _enabled = true;
+  set enabled(bool v) {
+    _enabled = v;
+    _syncMeetUps();
+  }
+
+  /// Notifications say who wrote, not what. An SOS always shows in full.
+  bool get hideText => _hideText;
+  bool _hideText = false;
+  set hideText(bool v) {
+    _hideText = v;
+    _syncMeetUps();
+  }
 
   /// Opens a conversation on screen (set by the UI once it's built).
   void Function(String conversationId)? onOpen;
@@ -93,7 +108,9 @@ class MessageNotifier with WidgetsBindingObserver {
 
   Future<void> start() async {
     _events = store.events.listen(_onEvent);
-    store.addListener(_syncSos);
+    store
+      ..addListener(_syncSos)
+      ..addListener(_syncMeetUps);
     WidgetsBinding.instance.addObserver(this);
     _foreground =
         WidgetsBinding.instance.lifecycleState == null ||
@@ -106,7 +123,9 @@ class MessageNotifier with WidgetsBindingObserver {
       );
     }
     final launch = await sink.init(onResponse: handleResponse);
-    if (launch != null) handleResponse(launch);
+    _started = true;
+    _syncMeetUps();
+    if (launch != null) unawaited(handleResponse(launch));
   }
 
   Future<void> requestPermission() => sink.requestPermission();
@@ -120,6 +139,7 @@ class MessageNotifier with WidgetsBindingObserver {
     if (_foreground && open != null) store.markRead(open, _now());
     // Open: the full-screen alert takes over. Closed: the notification does.
     _syncSos();
+    _syncOffer();
   }
 
   /// Called by the UI once it can navigate (the app may have been launched
@@ -142,16 +162,18 @@ class MessageNotifier with WidgetsBindingObserver {
     final alert = switch (e.kind) {
       ChatEventKind.incoming => _incomingAlert(e),
       ChatEventKind.reaction => _reactionAlert(e),
+      ChatEventKind.meetUp => _meetUpAlert(e),
+      ChatEventKind.missed => _missedAlert(e),
       _ => null,
     };
     if (alert != null) sink.show(alert);
   }
 
-  /// Rules: notifications on; #mesh only if its own switch is on; never for
+  /// Rules: notifications on; never for #mesh (an SOS has its own alarm), nor for
   /// the conversation you're looking at.
   bool shouldNotify(String conversationId) {
     if (!enabled) return false;
-    if (conversationId == ChatService.meshRoomId && !meshEnabled) return false;
+    if (conversationId == ChatService.meshRoomId) return false;
     if (isMuted(conversationId)) return false;
     if (_foreground && store.openConversationId == conversationId) {
       return false;
@@ -179,8 +201,26 @@ class MessageNotifier with WidgetsBindingObserver {
       id: notificationId(c.id),
       conversationId: c.id,
       title: isRoom ? c.title : m.senderName,
-      body: isRoom ? '${m.senderName}: $prefix${m.preview}' : '$prefix${m.preview}',
+      body: hideText
+          ? (isRoom ? 'New message from ${m.senderName}' : 'New message')
+          : isRoom
+          ? '${m.senderName}: $prefix${m.preview}'
+          : '$prefix${m.preview}',
       loud: !_foreground,
+    );
+  }
+
+  /// "12 missed messages", without a sound. Urgent ones don't ring either:
+  /// they were sent a while ago.
+  MessageAlert? _missedAlert(ChatEvent e) {
+    final c = store.conversation(e.conversationId);
+    if (c == null || !shouldNotify(c.id)) return null;
+    return MessageAlert(
+      id: notificationId(c.id),
+      conversationId: c.id,
+      title: c.title,
+      body: e.count == 1 ? '1 missed message' : '${e.count} missed messages',
+      loud: false,
     );
   }
 
@@ -196,10 +236,129 @@ class MessageNotifier with WidgetsBindingObserver {
       id: notificationId(c.id),
       conversationId: c.id,
       title: c.kind == ConversationKind.room ? c.title : who,
-      body:
-          '$who ${Reactions.verbs[r]} "${_short(m.preview)}" ${Reactions.emoji[r]}',
+      body: hideText
+          ? '$who reacted to your message'
+          : '$who ${Reactions.verbs[r]} "${_short(m.preview)}" ${Reactions.emoji[r]}',
       loud: !_foreground,
     );
+  }
+
+  // -------------------------------------------------------------- meet-ups
+
+  /// "Sam set a meet-up: Main gate, 21:30".
+  MessageAlert? _meetUpAlert(ChatEvent e) {
+    final c = store.conversation(e.conversationId);
+    final m = e.message;
+    if (c == null || m == null || !shouldNotify(c.id)) return null;
+    return MessageAlert(
+      id: notificationId('meet-up:${c.id}'),
+      conversationId: c.id,
+      title: c.title,
+      body: hideText ? 'New meet-up from ${m.senderName}' : m.text,
+      loud: !_foreground,
+      canReply: false,
+    );
+  }
+
+  /// How long before a meet-up everyone is reminded.
+  static const remindBefore = Duration(minutes: 10);
+
+  /// Planned reminders by notification id: when, and what they say.
+  final Map<int, (DateTime, String)> _reminders = {};
+  bool _started = false;
+  bool _cleanedUp = false;
+
+  static int reminderId(String conversationId, int placeId) =>
+      notificationId('meet-up:$conversationId:$placeId');
+
+  /// Plans a reminder for every meet-up ahead, yours too, and drops the ones
+  /// for meet-ups that were removed or whose chat is muted.
+  void _syncMeetUps() {
+    if (!_started) return;
+    final now = _now();
+    final want = <int, (DateTime, MessageAlert)>{};
+    if (enabled) {
+      for (final p in store.places) {
+        final meet = p.place.meetTime;
+        if (meet == null || !meet.isAfter(now)) continue;
+        final at = meet.subtract(remindBefore);
+        // Muted until 19:00 is no reason to miss one at 20:50.
+        final c = store.conversation(p.conversationId);
+        if (c == null || c.isMuted(at)) continue;
+        final id = reminderId(p.conversationId, p.place.id);
+        want[id] = (
+          at,
+          MessageAlert(
+            id: id,
+            conversationId: p.conversationId,
+            title: 'Meet-up in ${remindBefore.inMinutes} minutes',
+            body: hideText
+                ? p.groupName
+                : '${p.groupName}: '
+                      '${p.place.name.isEmpty ? 'see the map' : p.place.name}, '
+                      '${p.place.meetText(at)}',
+            loud: true,
+            canReply: false,
+          ),
+        );
+      }
+    }
+    _reminders.removeWhere((id, r) {
+      if (want.containsKey(id)) return false;
+      // Called off or muted: also if it's late, or on screen. Once the time to
+      // meet has passed, it stays until it's read.
+      if (r.$1.add(remindBefore).isAfter(now)) sink.cancel(id);
+      return true;
+    });
+    if (!_cleanedUp) {
+      _cleanedUp = true;
+      // The system may still have some from before the app closed.
+      for (final p in [...store.places, ...store.removedPlaces]) {
+        if (p.place.meetTime == null) continue;
+        final id = reminderId(p.conversationId, p.place.id);
+        if (!want.containsKey(id)) sink.cancel(id);
+      }
+    }
+    want.forEach((id, w) {
+      final (at, alert) = w;
+      final plan = (at, alert.body);
+      if (_reminders[id] == plan || !at.isAfter(now)) return;
+      _reminders[id] = plan;
+      sink.showAt(alert, at);
+    });
+  }
+
+  // -------------------------------------------------------- Bluetooth mode
+
+  bool _offering = false;
+  bool _offerShown = false;
+  static final _offerId = notificationId('app:bluetooth-mode');
+
+  /// The board has been gone for a while: with the app open a card asks, and
+  /// with the phone locked this does. Tapping it opens the app and its card.
+  void offerPhones(bool asking) {
+    _offering = asking;
+    _syncOffer();
+  }
+
+  void _syncOffer() {
+    final show = _offering && enabled && !_foreground;
+    if (show == _offerShown) return;
+    _offerShown = show;
+    if (!show) {
+      sink.cancel(_offerId);
+    } else {
+      sink.show(
+        MessageAlert(
+          id: _offerId,
+          conversationId: '',
+          title: "Your board isn't connected",
+          body: 'Tap to switch to Bluetooth mode and message nearby phones.',
+          loud: true,
+          canReply: false,
+        ),
+      );
+    }
   }
 
   // ------------------------------------------------------------------ SOS
@@ -215,8 +374,8 @@ class MessageNotifier with WidgetsBindingObserver {
 
   /// Someone's SOS you haven't acknowledged rings until you tap "I see it" or
   /// they cancel (DECISIONS #88). With the app open the full-screen alert
-  /// does that, so the notification is only used in the background. Shown
-  /// even when #mesh notifications are off; only the main switch turns it off.
+  /// does that, so the notification is only used in the background. Only the
+  /// main switch turns it off.
   void _syncSos() {
     final want = <int, PersonLocation>{};
     if (enabled && !_foreground) {
@@ -241,8 +400,9 @@ class MessageNotifier with WidgetsBindingObserver {
           conversationId: p.conversationId,
           title: '🆘 ${p.name} needs help',
           body:
-              '${note.isEmpty ? '' : '${sosLine(p.location)}. '}'
+              '${note.isEmpty ? '' : '${p.location.sosLine}. '}'
               '${p.location.sosId == null ? '' : 'Private SOS to ${store.conversation(p.conversationId)?.title}. '}'
+              '${p.location.doubtAbout(p.name) == null ? '' : 'Not confirmed. '}'
               'Tap to find them, or "I see it" to stop the alarm.',
           loud: true,
           sosMsgId: p.message.msgId,
@@ -252,7 +412,7 @@ class MessageNotifier with WidgetsBindingObserver {
     });
   }
 
-  /// An urgent message in a DM or a private room (not #mesh) starts a
+  /// An urgent message in a DM or a group (not #mesh) starts a
   /// repeating alert, unless notifications are off, it's already on screen,
   /// or its sender started one in the last 10 minutes.
   bool _startUrgent(ChatEvent e) {
@@ -265,7 +425,11 @@ class MessageNotifier with WidgetsBindingObserver {
       id: urgentNotificationId(c.id),
       conversationId: c.id,
       title: '‼️ Urgent from ${m.senderName}',
-      body: c.kind == ConversationKind.room ? '${c.title}: ${m.preview}' : m.preview,
+      body: hideText
+          ? 'Open LoRaChat to read it'
+          : c.kind == ConversationKind.room
+          ? '${c.title}: ${m.preview}'
+          : m.preview,
       loud: true,
       urgent: true,
     );
@@ -275,6 +439,8 @@ class MessageNotifier with WidgetsBindingObserver {
   bool _urgentOpened(String conversationId) {
     final c = store.conversation(conversationId);
     if (c == null) return true;
+    // Turned off or muted while it was repeating: stop too.
+    if (!enabled || isMuted(conversationId)) return true;
     return c.unread == 0 ||
         (_foreground && store.openConversationId == conversationId);
   }
@@ -340,7 +506,9 @@ class MessageNotifier with WidgetsBindingObserver {
   void dispose() {
     urgent.dispose();
     _events?.cancel();
-    store.removeListener(_syncSos);
+    store
+      ..removeListener(_syncSos)
+      ..removeListener(_syncMeetUps);
     WidgetsBinding.instance.removeObserver(this);
     _port?.close();
   }

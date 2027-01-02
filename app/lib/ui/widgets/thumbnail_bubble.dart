@@ -10,6 +10,7 @@ import '../../theme/app_motion.dart';
 import '../../theme/app_sizes.dart';
 import '../format.dart';
 import 'bubble_style.dart';
+import 'full_photo.dart';
 
 /// What a thumbnail message shows inside its bubble (DECISIONS #67):
 /// - theirs, not loaded: a tile with "Tap to load" (nothing is sent until
@@ -17,7 +18,9 @@ import 'bubble_style.dart';
 /// - loading: a progress ring of chunks received;
 /// - done: the picture;
 /// - incomplete: what's missing, and "Tap to try again".
-/// Always called a "thumbnail", never a photo: it's 64 pixels across.
+/// Called a "thumbnail", not a photo: it's 64 pixels across. The full photo
+/// (DECISIONS #133) takes its place once it is here, and tells how long it
+/// took.
 ///
 /// A received thumbnail that's complete also gets "Enhance" (DECISIONS #87):
 /// it's upscaled on the phone, offline, and can be switched back to the
@@ -28,6 +31,7 @@ class ThumbnailBubbleContent extends StatelessWidget {
     required this.message,
     this.onLoad,
     this.enhancements,
+    this.photo,
   });
   final ChatMessage message;
 
@@ -36,6 +40,9 @@ class ThumbnailBubbleContent extends StatelessWidget {
 
   /// Ask the sender for the chunks (tap on "load" or "try again").
   final VoidCallback? onLoad;
+
+  /// For a picture that has a full photo.
+  final PhotoActions? photo;
 
   /// The thumbnail is drawn this wide (or this tall, if it's portrait).
   static const displaySide = 168.0;
@@ -51,7 +58,10 @@ class ThumbnailBubbleContent extends StatelessWidget {
 
   Widget _content(BuildContext context, ThumbnailEnhancements enh) {
     final img = message.image!;
+    final full = photo == null ? null : img.photo;
+    final here = full?.state == PhotoState.complete;
     final canEnhance =
+        !here &&
         !message.outgoing &&
         img.state == ImageState.complete &&
         img.bytes != null;
@@ -78,14 +88,22 @@ class ThumbnailBubbleContent extends StatelessWidget {
           layoutBuilder: (current, previous) =>
               Stack(fit: StackFit.expand, children: [...previous, ?current]),
           child: KeyedSubtree(
-            key: ValueKey((img.state, shown != null)),
-            child: _tile(context, img, shown),
+            key: ValueKey((here, img.state, shown != null)),
+            child: here
+                ? SavedPhotoView(
+                    read: photo!.read,
+                    preview: _tile(context, img, shown),
+                    cacheWidth: (w * MediaQuery.devicePixelRatioOf(context))
+                        .round(),
+                  )
+                : _tile(context, img, shown),
           ),
         ),
       ),
     );
 
     final tappable =
+        !here &&
         !message.outgoing &&
         onLoad != null &&
         (img.state == ImageState.offered || img.state == ImageState.incomplete);
@@ -95,7 +113,21 @@ class ThumbnailBubbleContent extends StatelessWidget {
           : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (tappable)
+        if (here)
+          Semantics(
+            button: true,
+            label: 'Photo. Tap to open',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => FullPhotoScreen(read: photo!.read),
+                ),
+              ),
+              child: tile,
+            ),
+          )
+        else if (tappable)
           Semantics(
             button: true,
             label: img.state == ImageState.offered
@@ -111,10 +143,13 @@ class ThumbnailBubbleContent extends StatelessWidget {
           Semantics(image: true, label: _semanticLabel(img), child: tile),
         const SizedBox(height: 4),
         Text(
-          'Thumbnail · ${formatBytes(img.size)}${_enhancedTag(shown)}',
+          here
+              ? 'Photo · ${formatBytes(full!.info.size)}${_took(full)}'
+              : 'Thumbnail · ${formatBytes(img.size)}${_enhancedTag(shown)}',
           style: text.labelMedium?.copyWith(color: BubbleStyle.of(context).text),
         ),
         if (canEnhance) _enhanceAction(context, enh, enhancement),
+        if (full != null) ..._photoStatus(context, full),
       ],
     );
   }
@@ -125,13 +160,37 @@ class ThumbnailBubbleContent extends StatelessWidget {
     null => '',
   };
 
+  /// How long it was on the way, if it came in one go.
+  String _took(SharedPhoto p) =>
+      p.took == null ? '' : ' · ${(p.took!.inMilliseconds / 1000).ceil()} s';
+
+  /// Where the full photo is, and a way to get it.
+  List<Widget> _photoStatus(BuildContext context, SharedPhoto p) {
+    final line = photoLine(p, message.senderName, near: photo!.near);
+    return [
+      if (line != null)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: displaySide),
+          child: Text(
+            line,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: BubbleStyle.of(context).text,
+            ),
+          ),
+        ),
+      if (p.state == PhotoState.offered)
+        _action(context, 'Load full photo', photo!.get)
+      else if (p.state == PhotoState.failed || (photo!.near && p.paused))
+        _action(context, 'Load it again', photo!.get),
+    ];
+  }
+
   /// "Enhance" / "Enhancing…" / "Show original" / "Show enhanced".
   Widget _enhanceAction(
     BuildContext context,
     ThumbnailEnhancements enh,
     ThumbnailEnhancement? e,
   ) {
-    final text = Theme.of(context).textTheme;
     final String label;
     VoidCallback? onTap;
     switch (e?.status) {
@@ -147,8 +206,12 @@ class ThumbnailBubbleContent extends StatelessWidget {
         label = e!.showEnhanced ? 'Show original' : 'Show enhanced';
         onTap = () => enh.toggle(message);
     }
-    final action = onTap;
-    final style = text.labelLarge?.copyWith(
+    return _action(context, label, onTap);
+  }
+
+  /// A line to tap; just the words if [action] is null.
+  Widget _action(BuildContext context, String label, VoidCallback? action) {
+    final style = Theme.of(context).textTheme.labelLarge?.copyWith(
       color: action == null
           ? BubbleStyle.of(context).text
           : BubbleStyle.of(context).accent,
@@ -156,19 +219,30 @@ class ThumbnailBubbleContent extends StatelessWidget {
     if (action == null) {
       return Semantics(liveRegion: true, child: Text(label, style: style));
     }
+    void run() {
+      AppHaptics.selection();
+      action();
+    }
+
     return Semantics(
       button: true,
       label: label,
       excludeSemantics: true,
+      onTap: run,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () {
-          AppHaptics.selection();
-          action();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(label, style: style),
+        onTap: run,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppSizes.minTapTarget,
+            minWidth: AppSizes.minTapTarget,
+          ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(label, style: style),
+          ),
         ),
       ),
     );

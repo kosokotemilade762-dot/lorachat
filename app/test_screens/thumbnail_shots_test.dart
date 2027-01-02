@@ -1,6 +1,7 @@
 // Thumbnail bubbles, the send sheet and the air-rate card to PNG for design
 // review (not run in CI).
 //   flutter test test_screens --dart-define=SHOTS=/some/dir
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -47,19 +48,19 @@ void main() {
     final repo = MemoryChatRepository();
     await repo.setSetting('nickname', 'Zoë');
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: link,
       repo: repo,
       secrets: MemorySecretStore(),
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
     await tester.pumpWidget(framed(buildApp(services)));
     await tester.pump();
 
-    link.startScan();
+    unawaited(link.startScan());
     await tester.pump(const Duration(seconds: 3));
-    link.connect(link.discovered.first);
+    unawaited(link.connect(link.discovered.first));
     await tester.pump(const Duration(seconds: 3));
     await services.service.setAirRate(2); // 9.6 kbps
     await tester.pump(const Duration(seconds: 1));
@@ -126,7 +127,7 @@ void main() {
     // No photo picker in tests: look like a platform without one for the
     // tap, so demo mode offers its sample thumbnail.
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    await tester.tap(find.byTooltip('Send a thumbnail'));
+    await tester.tap(find.byTooltip('Send a picture'));
     debugDefaultTargetPlatformOverride = null;
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 500));

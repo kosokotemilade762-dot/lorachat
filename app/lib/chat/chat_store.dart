@@ -1,13 +1,29 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
 
 import '../storage/chat_repository.dart';
+import '../crypto/mesh_crypto.dart';
+import '../crypto/user_id.dart';
 import '../geo/geo.dart';
-import '../protocol/payloads.dart' show DisappearTimer;
+import '../protocol/payloads.dart'
+    show
+        DisappearTimer,
+        PayloadFormatException,
+        PhotoInfoBody,
+        historyFor,
+        maxPlaces,
+        maxRemovedPlaces;
 import 'models.dart';
-import 'user_id.dart';
+
+part 'store/inbox.dart';
+part 'store/locations.dart';
+part 'store/photos.dart';
+part 'store/places.dart';
+part 'store/polls_and_pins.dart';
+part 'store/recent.dart';
 
 /// Events that drive haptics and notifications (one place, not per-widget).
 enum ChatEventKind {
@@ -28,6 +44,12 @@ enum ChatEventKind {
 
   /// Disappearing messages went away: their notification goes too.
   expired,
+
+  /// Someone set a meet-up on the map; [ChatEvent.message] says so.
+  meetUp,
+
+  /// Another phone brought [ChatEvent.count] messages we missed.
+  missed,
 }
 
 class ChatEvent {
@@ -37,6 +59,7 @@ class ChatEvent {
     this.message,
     this.byUserId,
     this.reaction,
+    this.count = 0,
   });
   final ChatEventKind kind;
   final String conversationId;
@@ -47,12 +70,44 @@ class ChatEvent {
   /// [reaction]: who reacted, and with what (1–6).
   final int? byUserId;
   final int? reaction;
+
+  /// [missed]: how many.
+  final int count;
 }
 
 /// Chat state for the UI. Every change is written through to [repo]
 /// (SQLite on the phone, in-memory in the web preview and tests).
-class ChatStore extends ChangeNotifier {
-  ChatStore({required this._me, ChatRepository? repo})
+class ChatStore extends _ChatStoreCore
+    with
+        _InboxTools,
+        _StoredLocations,
+        _StoredPhotos,
+        _StoredPlaces,
+        _PollsAndPins,
+        _RecentFrames {
+  ChatStore({required super.me, super.repo});
+
+  static const maxPinnedChats = 9;
+
+  static String backgroundKey(String? conversationId) =>
+      'bg:${conversationId ?? 'main'}';
+
+  /// Late copies of a deleted message (a retry, a relay, the board's inbox,
+  /// which keeps frames 1 h) are ignored this long.
+  static const rememberDeletedFor = Duration(hours: 24);
+
+  static const _kSosAcked = 'sos_acked';
+
+  /// Distance helper for widgets that have a position for "me".
+  static double? distanceTo(GeoPoint? me, PersonLocation p) =>
+      me == null || p.location.point == null
+      ? null
+      : Geo.distanceM(me, p.location.point!);
+}
+
+/// Conversations, people and messages, and saving them.
+abstract class _ChatStoreCore extends ChangeNotifier {
+  _ChatStoreCore({required this._me, ChatRepository? repo})
     : repo = repo ?? MemoryChatRepository();
 
   final ChatRepository repo;
@@ -69,9 +124,55 @@ class ChatStore extends ChangeNotifier {
   /// again brings it back).
   final Map<int, String> _preCodes = {};
   void addPreCode(int userId, String code) => _preCodes[userId] = code;
+
+  /// Signing keys from those codes, the same way.
+  final Map<int, Uint8List> _preSignKeys = {};
+
+  /// A second signing key announced for somebody whose key we know: one of the
+  /// two is a stranger's, and we can't tell which (PROTOCOL.md §5.13).
+  final Map<int, Uint8List> _rivalKeys = {};
+
+  /// Contacts you should be warned about because of that, and the ones whose
+  /// warning you put away or settled (until the app closes).
+  final Set<int> _keyDoubts = {};
+  final Set<int> _doubtsSettled = {};
+
+  /// The newest `sent_at` (unix seconds) of each person's live share and SOS
+  /// per chat: an older one is late, or a recording (PROTOCOL.md §3.6.2).
+  final Map<String, int> _sentMarks = {};
+  static const _kSentMarks = 'sent_marks';
+
+  /// Per chat; confirmed ones need a signature, so they get more room.
+  static const _maxSentMarks = 400;
+  static const _maxSureMarks = 2000;
+
   final _events = StreamController<ChatEvent>.broadcast();
   bool _hadFirstSuccess = false;
   Future<void> _writes = Future.value();
+
+  /// Room -> msg_id -> its sealed frame.
+  final Map<String, Map<int, KeptFrame>> _recent = {};
+
+  void _hydratePhotos(List<SavedPhoto> saved);
+
+  void _addRecent(KeptFrame k) {
+    final room = _recent[k.room] ??= {};
+    room[k.msgId] = k;
+    if (room.length <= KeptFrame.maxPerRoom) return;
+    final oldest = room.values.reduce(
+      (a, b) => b.heardAt.isBefore(a.heardAt) ? b : a,
+    );
+    room.remove(oldest.msgId);
+    _persist(() => repo.forgetRecent(oldest));
+  }
+
+  /// It was deleted here: remember it, but don't pass it on.
+  void _dontPassOn(String room, int msgId) {
+    final k = _recent[room]?[msgId];
+    if (k == null || !k.canPassOn) return;
+    final known = _recent[room]![msgId] = k.withoutFrame();
+    _persist(() => repo.saveRecent(known));
+  }
 
   LocalUser get me => _me;
 
@@ -90,6 +191,28 @@ class ChatStore extends ChangeNotifier {
     });
   }
 
+  /// Saved after everything changed before it.
+  void saveSetting(String key, String value) =>
+      _persist(() => repo.setSetting(key, value));
+
+  /// #mesh used to be a public chat. Only its SOS entries stay
+  /// (DECISIONS #125).
+  void _keepOnlySos(Conversation c) {
+    bool isSos(ChatMessage m) => m.location?.kind == LocationKind.sos;
+    final gone = c.messages.where((m) => !isSos(m)).toList();
+    if (gone.isEmpty && c.pins.isEmpty) return;
+    // The last ones to come in are the unread ones.
+    final incoming = c.messages.where((m) => !m.outgoing).toList();
+    final unread = incoming.skip(max(0, incoming.length - c.unread));
+    c.unread = unread.where(isSos).length;
+    c.pins.clear(); // nothing can be unpinned there any more
+    for (final m in gone) {
+      c.messages.remove(m);
+      _persist(() => repo.deleteMessage(c.id, m));
+    }
+    _persist(() => repo.upsertConversation(c));
+  }
+
   /// Loads saved state at startup. Messages that were still in flight when the
   /// app closed can't complete any more, so they become [DeliveryStatus.failed].
   void hydrate(StoredData data) {
@@ -99,18 +222,41 @@ class ChatStore extends ChangeNotifier {
     for (final k in (data.settings[_kPreVerified] ?? '').split(',')) {
       if (k.isEmpty) continue;
       try {
-        final pub = Uint8List.fromList(base64Url.decode(k));
-        if (pub.length == 32) _preVerified[userIdFromPublicKey(pub)] = pub;
+        final [key, ...sign] = k.split('.');
+        final pub = Uint8List.fromList(base64Url.decode(key));
+        if (pub.length != 32) continue;
+        final id = userIdFromPublicKey(pub);
+        _preVerified[id] = pub;
+        if (sign.isNotEmpty) _preSignKeys[id] = base64Url.decode(sign.first);
       } on FormatException {
         continue;
       }
     }
+    for (final e in (data.settings[_kSentMarks] ?? '').split('\n')) {
+      final i = e.lastIndexOf('=');
+      final at = i < 0 ? null : int.tryParse(e.substring(i + 1));
+      if (at != null) _sentMarks[e.substring(0, i)] = at;
+    }
     for (final c in data.conversations) {
+      if (c.id == 'room:${MeshCrypto.meshRoomName}') _keepOnlySos(c);
       for (final m in c.messages) {
+        if (m.outgoing &&
+            (m.carriedBy > 0 || m.onNet) &&
+            (m.status == DeliveryStatus.queued ||
+                m.status == DeliveryStatus.handed)) {
+          // Sent once more, but others were carrying it anyway.
+          m.status = DeliveryStatus.transmitted;
+        }
         final stuck =
             m.outgoing &&
             (m.status == DeliveryStatus.queued ||
+                // Handed to the board, but nobody waits for its answer now.
+                m.status == DeliveryStatus.handed ||
+                // Unless other phones carry it on (PROTOCOL.md §7.7), or it
+                // waits on the internet (§8).
                 (m.status == DeliveryStatus.transmitted &&
+                    m.carriedBy == 0 &&
+                    !m.onNet &&
                     c.kind == ConversationKind.direct));
         if (stuck) {
           m.status = DeliveryStatus.failed;
@@ -135,8 +281,14 @@ class ChatStore extends ChangeNotifier {
     _folders = ChatFolder.decodeAll(data.settings[ChatFolder.settingKey]);
     _deleted.addAll(data.deleted);
     _blobs.addAll(data.blobs);
+    data.recent.forEach(_addRecent);
+    _hydratePhotos(data.photos);
+    final heard = int.tryParse(data.settings[_kHeardAt] ?? '');
+    _heardAt = heard == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(heard);
     _mainStyle = ChatStyle.parse(data.settings[ChatStyle.settingKey]);
-    for (final v in (data.settings[_kSosAcked] ?? '').split(',')) {
+    for (final v in (data.settings[ChatStore._kSosAcked] ?? '').split(',')) {
       final id = int.tryParse(v);
       if (id != null) _ackedSos.add(id);
     }
@@ -165,270 +317,22 @@ class ChatStore extends ChangeNotifier {
 
   // ------------------------------------------- inbox tools (DECISIONS #89)
 
-  /// Chats pinned to the top of the inbox, in your order.
-  List<Conversation> get pinnedConversations =>
-      activeConversations.where((c) => c.pinned).toList()
-        ..sort((a, b) => a.pinOrder!.compareTo(b.pinOrder!));
-
-  static const maxPinnedChats = 9;
-
-  /// Pins or unpins a chat. False when all [maxPinnedChats] places are taken.
-  bool setPinned(String conversationId, bool pinned) {
-    final c = _conversations[conversationId];
-    if (c == null || c.pinned == pinned) return true;
-    if (pinned) {
-      final all = _conversations.values.where((x) => x.pinned);
-      if (all.length >= maxPinnedChats) return false;
-      c.pinOrder = all.fold<int>(-1, (m, x) => x.pinOrder! > m ? x.pinOrder! : m) + 1;
-    } else {
-      c.pinOrder = null;
-    }
-    _saveConversation(c);
-    return true;
-  }
-
-  /// Puts [conversationId] where [beforeId] is now (dragging in the grid).
-  void movePin(String conversationId, String beforeId) {
-    final list = pinnedConversations;
-    final from = list.indexWhere((c) => c.id == conversationId);
-    final to = list.indexWhere((c) => c.id == beforeId);
-    if (from < 0 || to < 0 || from == to) return;
-    list.insert(to, list.removeAt(from));
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].pinOrder == i) continue;
-      list[i].pinOrder = i;
-      _persist(() => repo.upsertConversation(list[i]));
-    }
-    notifyListeners();
-  }
-
-  /// Mutes a chat until [until] ([Conversation.mutedForever] = until you turn
-  /// it back on); null unmutes.
-  void setMuted(String conversationId, DateTime? until) {
-    final c = _conversations[conversationId];
-    if (c == null) return;
-    c.mutedUntil = until;
-    _saveConversation(c);
-  }
-
   void _saveConversation(Conversation c) {
     _persist(() => repo.upsertConversation(c));
     notifyListeners();
   }
 
   List<ChatFolder> _folders = [];
-  List<ChatFolder> get folders => List.unmodifiable(_folders);
-
-  ChatFolder? folder(String? id) {
-    for (final f in _folders) {
-      if (f.id == id) return f;
-    }
-    return null;
-  }
-
-  ChatFolder addFolder(String name) {
-    final f = ChatFolder(
-      id: '${DateTime.now().microsecondsSinceEpoch}-${_folders.length}',
-      name: name.trim(),
-    );
-    _folders.add(f);
-    _saveFolders();
-    return f;
-  }
-
-  void renameFolder(String id, String name) {
-    folder(id)?.name = name.trim();
-    _saveFolders();
-  }
-
-  /// Deletes the folder only; its chats stay.
-  void deleteFolder(String id) {
-    _folders.removeWhere((f) => f.id == id);
-    _saveFolders();
-  }
-
-  /// Moves a folder one place to the left (its tab, and up in the list).
-  void moveFolderUp(String id) {
-    final i = _folders.indexWhere((f) => f.id == id);
-    if (i <= 0) return;
-    _folders.insert(i - 1, _folders.removeAt(i));
-    _saveFolders();
-  }
-
-  void setInFolder(String folderId, String conversationId, bool inFolder) {
-    final f = folder(folderId);
-    if (f == null) return;
-    if (inFolder) {
-      f.chats.add(conversationId);
-    } else {
-      f.chats.remove(conversationId);
-    }
-    _saveFolders();
-  }
-
-  void _saveFolders() {
-    final v = ChatFolder.encodeAll(_folders);
-    _persist(() => repo.setSetting(ChatFolder.settingKey, v));
-    notifyListeners();
-  }
-
-  /// Your own name for someone, only on this phone; null or empty removes it.
-  void setAlias(int userId, String? alias) {
-    final p = _peers[userId];
-    if (p == null) return;
-    final a = alias?.trim() ?? '';
-    p.alias = a.isEmpty || a == p.nickname ? null : a;
-    _applyName(p);
-    _persist(() => repo.upsertPeer(p));
-    notifyListeners();
-  }
-
-  /// Shows [Peer.displayName] on their DM and on messages already here.
-  void _applyName(Peer p) {
-    final dm = _conversations['dm:${p.userId}'];
-    if (dm != null && dm.title != p.displayName) {
-      dm.title = p.displayName;
-      _persist(() => repo.upsertConversation(dm));
-    }
-    for (final c in _conversations.values) {
-      for (final m in c.messages) {
-        if (!m.outgoing && m.senderUserId == p.userId) {
-          m.senderName = p.displayName;
-        }
-      }
-    }
-  }
-
-  bool isBlocked(int? userId) => _peers[userId]?.blocked ?? false;
-  List<Peer> get blockedPeers => peers.where((p) => p.blocked).toList();
-
-  void setBlocked(int userId, bool blocked) {
-    final p = _peers[userId];
-    if (p == null) return;
-    p.blocked = blocked;
-    if (blocked) markRead('dm:$userId');
-    _persist(() => repo.upsertPeer(p));
-    notifyListeners();
-  }
-
-  /// False for messages from people you blocked. An SOS always shows: it
-  /// could be real.
-  bool isVisible(ChatMessage m) =>
-      m.outgoing ||
-      m.location?.kind == LocationKind.sos ||
-      !isBlocked(m.senderUserId);
-
-  /// What a chat shows (all of [Conversation.messages] except blocked people).
-  List<ChatMessage> visibleMessages(Conversation c) =>
-      c.messages.where(isVisible).toList();
-
-  ChatMessage? lastVisible(Conversation c) {
-    for (final m in c.messages.reversed) {
-      if (isVisible(m) && !m.notice) return m;
-    }
-    return null;
-  }
 
   // --------------------------------------------- pictures and chat style
 
   final Map<String, Uint8List> _blobs = {};
 
-  /// A small saved picture: `bg:<conversation>` or `bg:main` (backgrounds).
-  Uint8List? blob(String key) => _blobs[key];
-
-  void setBlob(String key, Uint8List? data) {
-    if (data == null) {
-      if (_blobs.remove(key) == null) return;
-    } else {
-      _blobs[key] = data;
-    }
-    _persist(() => repo.setBlob(key, data));
-    notifyListeners();
-  }
-
   ChatStyle _mainStyle = const ChatStyle();
-
-  /// The look of every chat without its own (DECISIONS #90).
-  ChatStyle get mainStyle => _mainStyle;
-
-  ChatStyle styleOf(Conversation c) => c.style ?? _mainStyle;
-
-  static String backgroundKey(String? conversationId) =>
-      'bg:${conversationId ?? 'main'}';
-
-  /// The photo behind [c], if its style uses one.
-  Uint8List? backgroundPhoto(Conversation c) => styleOf(c).photo
-      ? blob(backgroundKey(c.style == null ? null : c.id))
-      : null;
-
-  /// Saves a look: for one chat, or for all of them ([conversationId] null).
-  /// A null [style] makes that chat follow the main look again.
-  void setStyle(
-    String? conversationId,
-    ChatStyle? style, {
-    Uint8List? photo,
-  }) {
-    final usesPhoto = style?.photo ?? false;
-    setBlob(
-      backgroundKey(conversationId),
-      usesPhoto ? photo ?? blob(backgroundKey(conversationId)) : null,
-    );
-    if (conversationId == null) {
-      _mainStyle = style ?? const ChatStyle();
-      final v = jsonEncode(_mainStyle.toJson());
-      _persist(() => repo.setSetting(ChatStyle.settingKey, v));
-      notifyListeners();
-      return;
-    }
-    final c = _conversations[conversationId];
-    if (c == null) return;
-    c.style = style;
-    _saveConversation(c);
-  }
 
   // ------------------------------------------------------ delete for me only
 
-  /// Late copies of a deleted message (a retry, a relay, the board's inbox,
-  /// which keeps frames 1 h) are ignored this long.
-  static const rememberDeletedFor = Duration(hours: 24);
   final Map<String, DateTime> _deleted = {};
-
-  static String _deletedKey(String conv, int sender, int msgId) =>
-      '$conv|$sender|$msgId';
-
-  bool isDeleted(String conversationId, int senderUserId, int msgId) =>
-      _deleted.containsKey(_deletedKey(conversationId, senderUserId, msgId));
-
-  /// Deletes messages from this phone only. [now] stamps the reminder that
-  /// keeps late copies away.
-  void deleteForMe(
-    String conversationId,
-    Iterable<ChatMessage> gone,
-    DateTime now,
-  ) {
-    final c = _conversations[conversationId];
-    if (c == null) return;
-    for (final m in gone.toList()) {
-      if (!c.messages.remove(m)) continue;
-      _persist(() => repo.deleteMessage(c.id, m));
-      if (m.outgoing) continue;
-      final key = _deletedKey(c.id, m.senderUserId, m.msgId);
-      _deleted[key] = now;
-      _persist(() => repo.addDeleted(key, now));
-    }
-    final incoming = c.messages.where((m) => !m.outgoing).length;
-    if (c.unread > incoming) {
-      c.unread = incoming;
-      _persist(() => repo.upsertConversation(c));
-    }
-    notifyListeners();
-  }
-
-  void forgetOldDeletions(DateTime now) {
-    final cutoff = now.subtract(rememberDeletedFor);
-    _deleted.removeWhere((_, at) => at.isBefore(cutoff));
-    _persist(() => repo.forgetDeletedBefore(cutoff));
-  }
 
   Conversation? conversation(String id) => _conversations[id];
   Iterable<Conversation> get allConversations => _conversations.values;
@@ -468,13 +372,14 @@ class ChatStore extends ChangeNotifier {
 
   void removeConversation(String id) {
     if (_conversations.remove(id) == null) return;
+    _recent.remove(id);
     _persist(() => repo.deleteConversation(id));
     var inFolder = false;
     for (final f in _folders) {
       inFolder = f.chats.remove(id) || inFolder;
     }
     if (inFolder) _saveFolders();
-    setBlob(backgroundKey(id), null);
+    setBlob(ChatStore.backgroundKey(id), null);
     notifyListeners();
   }
 
@@ -494,12 +399,18 @@ class ChatStore extends ChangeNotifier {
 
   void upsertPeer(Peer p) {
     final existing = _peers[p.userId];
+    if (existing != null && !listEquals(existing.publicKey, p.publicKey)) {
+      return; // somebody else whose key gives the same short id
+    }
     final Peer saved;
+    var worthSaving = true;
     if (existing == null) {
       p.profileCode ??= _preCodes.remove(p.userId);
       final pre = _preVerified.remove(p.userId);
+      final sign = _preSignKeys.remove(p.userId);
       if (pre != null) {
         if (listEquals(pre, p.publicKey)) {
+          p.signKey = sign ?? p.signKey;
           p.verified = true;
           p.keyChangedFrom = null; // verified in person: no warning
         }
@@ -507,15 +418,28 @@ class ChatStore extends ChangeNotifier {
       }
       _peers[p.userId] = p;
       saved = p;
+      _dropStrangers(p.userId);
+      _applyName(p); // on what they wrote before we knew them
       if (p.keyChangedFrom != null) {
         _events.add(ChatEvent(ChatEventKind.keyChanged, 'dm:${p.userId}'));
       }
     } else {
+      final sign = p.signKey;
+      final last = _peerSavedAt[p.userId];
+      worthSaving =
+          existing.nickname != p.nickname ||
+          existing.nodeId != p.nodeId ||
+          sign != null && !listEquals(existing.signKey, sign) ||
+          p.provenAt > 0 && p.provenAt != existing.provenAt ||
+          last == null ||
+          p.lastSeen.difference(last).abs() >= heardAgainAfter;
       existing
         ..nickname = p.nickname
         ..nodeId = p.nodeId
         ..lastSeen = p.lastSeen
-        ..rssi = p.rssi ?? existing.rssi;
+        ..rssi = p.rssi ?? existing.rssi
+        ..signKey = p.signKey ?? existing.signKey
+        ..provenAt = p.provenAt > 0 ? p.provenAt : existing.provenAt;
       saved = existing;
       final dm = _conversations['dm:${p.userId}'];
       if (dm != null && dm.title != existing.displayName) {
@@ -523,9 +447,16 @@ class ChatStore extends ChangeNotifier {
         _persist(() => repo.upsertConversation(dm));
       }
     }
+    if (!worthSaving) return;
+    _peerSavedAt[p.userId] = p.lastSeen;
     _persist(() => repo.upsertPeer(saved));
     notifyListeners();
   }
+
+  /// Someone heard again within this time, with nothing new, isn't saved or
+  /// redrawn: a flood of announces must not keep the phone busy.
+  static const heardAgainAfter = Duration(seconds: 10);
+  final Map<int, DateTime> _peerSavedAt = {};
 
   /// A contact = someone you've messaged directly or verified.
   /// Only contacts trigger the key-change warning (nicknames aren't unique).
@@ -535,12 +466,100 @@ class ChatStore extends ChangeNotifier {
     return dm != null && dm.messages.isNotEmpty;
   }
 
+  /// People you have nothing to do with, so far.
+  static const maxStrangers = 200;
+
+  /// Announces cost nothing to make up, so strangers can't fill the phone:
+  /// the ones not heard for longest go (never [keep], who just came).
+  void _dropStrangers(int keep) {
+    final strangers = _peers.values
+        .where(
+          (p) =>
+              p.userId != keep &&
+              !p.blocked &&
+              !p.scannedMe &&
+              p.alias == null &&
+              p.profileCode == null &&
+              !isContact(p),
+        )
+        .toList();
+    if (strangers.length < maxStrangers) return;
+    strangers.sort((a, b) => a.lastSeen.compareTo(b.lastSeen));
+    for (final p in strangers.take(strangers.length - maxStrangers + 1)) {
+      _peers.remove(p.userId);
+      _peerSavedAt.remove(p.userId);
+      _rivalKeys.remove(p.userId);
+      _persist(() => repo.deletePeer(p.userId));
+    }
+  }
+
+  Uint8List? rivalSignKey(int userId) => _rivalKeys[userId];
+
+  /// Two people claim to be this contact.
+  bool hasKeyDoubt(int userId) => _keyDoubts.contains(userId);
+
+  /// Whether [p] needs a warning in the list.
+  bool needsKeyCheck(Peer p) =>
+      p.keyChangedFrom != null || hasKeyDoubt(p.userId);
+
+  /// [key] signed an ANNOUNCE for someone whose key we know to be another one.
+  void addRivalKey(int userId, Uint8List key) {
+    final p = _peers[userId];
+    if (p == null) return;
+    _rivalKeys[userId] = key;
+    if (!isContact(p) ||
+        _doubtsSettled.contains(userId) ||
+        !_keyDoubts.add(userId)) {
+      return;
+    }
+    _events.add(ChatEvent(ChatEventKind.keyChanged, 'dm:$userId'));
+    notifyListeners();
+  }
+
+  void dismissKeyDoubt(int userId) {
+    _doubtsSettled.add(userId);
+    if (_keyDoubts.remove(userId)) notifyListeners();
+  }
+
+  /// [key] is really theirs: you scanned it. What another one signed no longer
+  /// counts as theirs.
+  void settleSignKey(Peer p, Uint8List key) {
+    _rivalKeys.remove(p.userId);
+    if (!listEquals(p.signKey, key)) {
+      for (final c in _conversations.values) {
+        for (final m in c.messages) {
+          final l = m.location;
+          if (m.outgoing || m.senderUserId != p.userId || l == null) continue;
+          if (l.kind != LocationKind.sos || l.ended) continue;
+          if (l.proof == SosProof.confirmed) {
+            l.proof = SosProof.none;
+          } else if (l.proof == SosProof.disputed &&
+              listEquals(l.signedBy, key)) {
+            l.proof = SosProof.confirmed;
+          } else {
+            continue;
+          }
+          _persist(() => repo.upsertMessage(c.id, m));
+        }
+      }
+      p
+        ..signKey = key
+        ..provenAt = 0;
+      _persist(() => repo.upsertPeer(p));
+    }
+    dismissKeyDoubt(p.userId);
+    notifyListeners();
+  }
+
+  /// The signing key from a QR code scanned before we heard them.
+  Uint8List? preSignKey(int userId) => _preSignKeys[userId];
+
   /// The contact that a newly heard key might be replacing (PLAN.md §7.4):
   /// same nickname (ignoring case) or same board, but a different key.
   Peer? keyChangeCandidate({
     required int userId,
     required String nickname,
-    required int nodeId,
+    required int? nodeId,
   }) {
     if (_peers.containsKey(userId)) return null;
     final name = nickname.toLowerCase();
@@ -562,19 +581,29 @@ class ChatStore extends ChangeNotifier {
   }
 
   /// Remembers a scanned key whose owner we haven't heard yet (see [upsertPeer]).
-  void addPreVerified(Uint8List publicKey) {
-    _preVerified[userIdFromPublicKey(publicKey)] = Uint8List.fromList(
-      publicKey,
-    );
+  void addPreVerified(Uint8List publicKey, {Uint8List? signKey}) {
+    final id = userIdFromPublicKey(publicKey);
+    _preVerified[id] = Uint8List.fromList(publicKey);
+    if (signKey != null) _preSignKeys[id] = signKey;
     _savePreVerified();
     notifyListeners();
   }
 
   /// True while a scanned key is waiting for its owner's ANNOUNCE.
   bool isPreVerified(int userId) => _preVerified.containsKey(userId);
+  Iterable<int> get preVerified => _preVerified.keys;
+
+  /// Somebody's key, also if all we have is their code.
+  Uint8List? publicKeyOf(int userId) =>
+      _peers[userId]?.publicKey ?? _preVerified[userId];
 
   void _savePreVerified() {
-    final v = _preVerified.values.map((k) => base64Url.encode(k)).join(',');
+    final v = _preVerified.entries
+        .map((e) {
+          final sign = _preSignKeys[e.key];
+          return [e.value, ?sign].map(base64Url.encode).join('.');
+        })
+        .join(',');
     _persist(() => repo.setSetting(_kPreVerified, v));
   }
 
@@ -611,7 +640,12 @@ class ChatStore extends ChangeNotifier {
     ChatEventKind event = ChatEventKind.incoming,
   }) {
     final c = _conversations[conversationId]!;
-    c.messages.add(m);
+    final missed = m.missedFrom != null;
+    // One we missed goes where it would have been.
+    final after = missed
+        ? c.messages.lastIndexWhere((x) => !x.at.isAfter(m.at)) + 1
+        : c.messages.length;
+    c.messages.insert(after, m);
     _persist(() => repo.upsertMessage(c.id, m));
     if (!m.outgoing) {
       if (!isReading(conversationId)) {
@@ -621,94 +655,46 @@ class ChatStore extends ChangeNotifier {
         m.readAt = m.at;
         _persist(() => repo.upsertMessage(c.id, m));
       }
-      _events.add(ChatEvent(event, conversationId, message: m));
+      if (!missed) {
+        _events.add(ChatEvent(event, conversationId, message: m));
+      }
     }
     notifyListeners();
   }
 
-  // ------------------------------------------------------------- locations
-
-  /// The newest message in [conversationId] from [senderUserId] carrying a
-  /// location of [kind].
-  ChatMessage? _latestLocation(
-    String conversationId,
-    int senderUserId,
-    LocationKind kind,
-  ) {
-    final c = _conversations[conversationId];
-    if (c == null) return null;
-    for (final m in c.messages.reversed) {
-      if (m.senderUserId == senderUserId && m.location?.kind == kind) return m;
-    }
-    return null;
-  }
-
-  /// An incoming location or SOS (PROTOCOL.md §3.6.2). Pins add a bubble.
-  /// Live updates and SOS repeats update the sender's running bubble in place;
-  /// one that starts something new adds a bubble. An end/cancel without a
-  /// running bubble is ignored. [m.location] must be set.
-  void applyIncomingLocation(String conversationId, ChatMessage m) {
-    final loc = m.location!;
-    if (loc.kind == LocationKind.pin) {
-      addMessage(conversationId, m);
-      return;
-    }
-    final running = _latestLocation(conversationId, m.senderUserId, loc.kind);
-    final id = loc.sosId;
-    if (id != null && running?.location!.sosId == id) {
-      if (running!.location!.ended) return; // a late copy of one that's over
-    } else if (id != null && running != null && !running.location!.ended) {
-      // Its cancel never arrived; this is a new private SOS.
-      running.location!.ended = true;
-      _persist(() => repo.upsertMessage(conversationId, running));
-    }
-    if (running != null && !running.location!.ended) {
-      final r = running.location!;
-      if (loc.kind == LocationKind.live &&
-          !(r.liveUntil?.isAfter(loc.updatedAt) ?? false) &&
-          !loc.ended) {
-        // That share ran out without an end message: this is a new one.
-      } else {
-        r
-          ..point = loc.point ?? r.point
-          ..accuracyM = loc.point != null ? loc.accuracyM : r.accuracyM
-          ..ended = loc.ended
-          ..liveUntil = loc.liveUntil ?? r.liveUntil
-          ..untilStopped = loc.kind == LocationKind.live
-              ? loc.untilStopped
-              : r.untilStopped
-          ..updatedAt = loc.updatedAt
-          ..note = loc.kind == LocationKind.sos ? loc.note : r.note
-          ..sosId = loc.sosId ?? r.sosId
-          ..rssi = loc.rssi ?? r.rssi;
-        _persist(() => repo.upsertMessage(conversationId, running));
-        notifyListeners();
-        return;
-      }
-    }
-    if (loc.ended) return;
-    addMessage(
-      conversationId,
-      m,
-      event: loc.kind == LocationKind.sos
-          ? ChatEventKind.sos
-          : ChatEventKind.incoming,
-    );
-  }
-
-  /// Updates one of your own location bubbles (live share / SOS) in place.
-  void updateLocation(
-    String conversationId,
-    int msgId,
-    void Function(SharedLocation l) change,
-  ) {
-    final m = findMessage(conversationId, msgId);
-    final l = m?.location;
-    if (m == null || l == null) return;
-    change(l);
+  /// [m] is the original of a copy we have: same place, reactions kept.
+  void replaceCopy(String conversationId, ChatMessage m) {
+    final list = _conversations[conversationId]?.messages;
+    final i =
+        list?.indexWhere(
+          (x) =>
+              x.copied &&
+              x.msgId == m.msgId &&
+              x.senderUserId == m.senderUserId,
+        ) ??
+        -1;
+    if (i < 0) return;
+    m.reactions.addAll(list![i].reactions);
+    list[i] = m;
     _persist(() => repo.upsertMessage(conversationId, m));
     notifyListeners();
   }
+
+  /// When anybody was last heard, also before a restart.
+  DateTime? get heardAt => _heardAt;
+  DateTime? _heardAt;
+  static const _kHeardAt = 'heard_at';
+  void saveHeardAt(DateTime at) {
+    _heardAt = at;
+    saveSetting(_kHeardAt, '${at.millisecondsSinceEpoch}');
+  }
+
+  /// All that another phone had for us is in: one event, not one each.
+  void notifyMissed(String conversationId, int count) => _events.add(
+    ChatEvent(ChatEventKind.missed, conversationId, count: count),
+  );
+
+  // ------------------------------------------------------------- locations
 
   /// Updates a thumbnail bubble in place (loading progress, finished image).
   /// Only changes worth keeping (the finished image, the end state) are
@@ -727,142 +713,10 @@ class ChatStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Everyone's latest known position (newest update per person, from any
-  /// conversation), excluding you. Positionless SOS are left out.
-  List<PersonLocation> get peopleLocations {
-    final best = <int, PersonLocation>{};
-    for (final c in _conversations.values) {
-      for (final m in c.messages) {
-        final l = m.location;
-        if (m.outgoing || l == null || l.point == null) continue;
-        if (!isVisible(m)) continue;
-        final prev = best[m.senderUserId];
-        if (prev != null && !l.updatedAt.isAfter(prev.location.updatedAt)) {
-          continue;
-        }
-        best[m.senderUserId] = PersonLocation(
-          userId: m.senderUserId,
-          name: _peers[m.senderUserId]?.displayName ?? m.senderName,
-          conversationId: c.id,
-          message: m,
-        );
-      }
-    }
-    return best.values.toList()
-      ..sort((a, b) => b.location.updatedAt.compareTo(a.location.updatedAt));
-  }
-
-  /// SOS from other people that haven't been cancelled, newest first.
-  List<PersonLocation> get activeSos {
-    final out = <PersonLocation>[];
-    for (final c in _conversations.values) {
-      for (final m in c.messages) {
-        final l = m.location;
-        if (m.outgoing || l?.kind != LocationKind.sos || l!.ended) continue;
-        if (_dismissedSos.contains(m.msgId)) continue;
-        out.add(
-          PersonLocation(
-            userId: m.senderUserId,
-            name: _peers[m.senderUserId]?.displayName ?? m.senderName,
-            conversationId: c.id,
-            message: m,
-          ),
-        );
-      }
-    }
-    return out
-      ..sort((a, b) => b.location.updatedAt.compareTo(a.location.updatedAt));
-  }
-
-  /// Latest position for one person (map / Find screen), if any.
-  PersonLocation? locationOf(int userId) {
-    for (final p in peopleLocations) {
-      if (p.userId == userId) return p;
-    }
-    return null;
-  }
-
-  /// Your newest SOS bubble in #mesh if it was never cancelled (the app was
-  /// closed while it was on).
-  (String, ChatMessage)? get unfinishedOwnSos => _unfinishedSos(group: false);
-
-  /// The same for a private SOS in a group chat.
-  (String, ChatMessage)? get unfinishedGroupSos => _unfinishedSos(group: true);
-
-  (String, ChatMessage)? _unfinishedSos({required bool group}) {
-    for (final c in _conversations.values) {
-      for (final m in c.messages.reversed) {
-        final l = m.location;
-        if (!m.outgoing || l?.kind != LocationKind.sos) continue;
-        if ((l!.sosId != null) != group) continue;
-        if (l.ended) break; // the newest one here is over
-        return (c.id, m);
-      }
-    }
-    return null;
-  }
-
-  /// SOS bubbles (msg ids) whose banner you closed. Repeats of the same SOS
-  /// update the same bubble, so they stay hidden; the bubble stays in #mesh.
-  final Set<int> _dismissedSos = {};
-
-  /// Hides an SOS banner without waiting for the sender to cancel.
-  /// Hiding it also counts as having seen it (stops the alarm).
-  void dismissSos(int msgId) {
-    final hid = _dismissedSos.add(msgId);
-    final acked = _ack(msgId);
-    if (hid || acked) notifyListeners();
-  }
-
   /// SOS bubbles (msg ids) you tapped "I see it" on. Until then the SOS
   /// takes over the screen and buzzes (DECISIONS #88). Kept across restarts
   /// so a repeat of an SOS you already saw doesn't alarm again.
   final Set<int> _ackedSos = {};
-  static const _kSosAcked = 'sos_acked';
-  static const _maxAckedSos = 50;
-
-  /// Stops the alarm for this SOS; its banner stays so you can find them.
-  void acknowledgeSos(int msgId) {
-    if (_ack(msgId)) notifyListeners();
-  }
-
-  /// Tells [ChatEventKind.sosSeen] listeners about a private SOS you saw.
-  void _announceSeen(int msgId) {
-    for (final c in _conversations.values) {
-      for (final m in c.messages.reversed) {
-        if (m.msgId != msgId || m.outgoing || m.location?.sosId == null) {
-          continue;
-        }
-        _events.add(ChatEvent(ChatEventKind.sosSeen, c.id, message: m));
-        return;
-      }
-    }
-  }
-
-  bool isSosAcknowledged(int msgId) => _ackedSos.contains(msgId);
-
-  bool _ack(int msgId) {
-    if (!_ackedSos.add(msgId)) return false;
-    _announceSeen(msgId);
-    while (_ackedSos.length > _maxAckedSos) {
-      _ackedSos.remove(_ackedSos.first);
-    }
-    final v = _ackedSos.join(',');
-    _persist(() => repo.setSetting(_kSosAcked, v));
-    return true;
-  }
-
-  /// Active SOS from other people that you haven't acknowledged yet:
-  /// these keep the alarm going. Newest first.
-  List<PersonLocation> get unacknowledgedSos => activeSos
-      .where((p) => !_ackedSos.contains(p.message.msgId))
-      .toList();
-
-  /// Distance helper for widgets that have a position for "me".
-  static double? distanceTo(GeoPoint? me, PersonLocation p) =>
-      me == null || p.location.point == null
-      ? null
-      : Geo.distanceM(me, p.location.point!);
 
   /// The newest message in [conversationId] carrying [msgId], if any.
   ChatMessage? findMessage(String conversationId, int msgId) {
@@ -931,113 +785,6 @@ class ChatStore extends ChangeNotifier {
 
   // ------------------------------------------- effects, timers, pins, polls
 
-  /// The effect played, or a hidden message was tapped open.
-  void setEffectSeen(String conversationId, ChatMessage m) {
-    if (m.effectSeen) return;
-    m.effectSeen = true;
-    _persist(() => repo.upsertMessage(conversationId, m));
-    notifyListeners();
-  }
-
-  /// True while any message here has a disappearing timer.
-  bool get hasTimedMessages => _conversations.values.any(
-    (c) => c.messages.any((m) => m.timer != DisappearTimer.off),
-  );
-
-  /// Messages whose time is up, by conversation.
-  Map<String, List<ChatMessage>> expiredMessages(DateTime now) => {
-    for (final c in _conversations.values)
-      if (c.messages.where((m) => _expired(m, now)).toList() case final gone
-          when gone.isNotEmpty)
-        c.id: gone,
-  };
-
-  static bool _expired(ChatMessage m, DateTime now) {
-    final e = m.expiresAt;
-    return e != null && !e.isAfter(now);
-  }
-
-  void notifyExpired(String conversationId) =>
-      _events.add(ChatEvent(ChatEventKind.expired, conversationId));
-
-  /// The chat's disappearing setting. False if a newer change is known.
-  bool setTimer(String conversationId, DisappearTimer t, int sentAt) {
-    final c = _conversations[conversationId];
-    if (c == null || sentAt < c.timerSetAt) return false;
-    if (sentAt == c.timerSetAt && t == c.timer) return false; // a repeat
-    final changed = t != c.timer;
-    c
-      ..timer = t
-      ..timerSetAt = sentAt;
-    _saveConversation(c);
-    return changed;
-  }
-
-  void setPin(String conversationId, MessagePin p) {
-    final c = _conversations[conversationId];
-    if (c == null) return;
-    final old = c.pins[p.msgId];
-    if (old != null && (p.at < old.at || (p.at == old.at && p.on == old.on))) {
-      return;
-    }
-    c.pins[p.msgId] = p;
-    // Unpinned ones are only kept to outvote late "pin" frames.
-    if (c.pins.length > 40) {
-      final oldest = c.pins.values.where((x) => !x.on).toList()
-        ..sort((a, b) => a.at.compareTo(b.at));
-      if (oldest.isNotEmpty) c.pins.remove(oldest.first.msgId);
-    }
-    _saveConversation(c);
-  }
-
-  /// Counts a vote. False when the poll isn't on this phone (yet).
-  bool addVote(
-    String conversationId,
-    int pollId,
-    int userId,
-    int choice,
-    int sentAt,
-  ) {
-    final m = findMessage(conversationId, pollId);
-    final p = m?.poll;
-    if (m == null || p == null) return false;
-    if (p.closed || choice >= p.choices.length) return true;
-    final old = p.votes[userId];
-    if (old != null && (sentAt < old.$2 || (sentAt == old.$2 && choice == old.$1))) {
-      return true;
-    }
-    p.votes[userId] = (choice, sentAt);
-    _persist(() => repo.upsertMessage(conversationId, m));
-    notifyListeners();
-    return true;
-  }
-
-  /// Only the poll's sender can close it. False when it isn't here (yet).
-  bool closePoll(String conversationId, int pollId, int by, List<int> counts) {
-    final m = findMessage(conversationId, pollId);
-    final p = m?.poll;
-    if (m == null || p == null) return false;
-    if (p.closed || m.senderUserId != by) return true;
-    p.finalCounts = counts.take(p.choices.length).toList();
-    _persist(() => repo.upsertMessage(conversationId, m));
-    notifyListeners();
-    return true;
-  }
-
-  /// [userId] tapped "I see it" on your private SOS [sosId].
-  void addSosSeen(String conversationId, int sosId, int userId) {
-    final c = _conversations[conversationId];
-    if (c == null) return;
-    for (final m in c.messages.reversed) {
-      final l = m.location;
-      if (!m.outgoing || l?.sosId != sosId) continue;
-      if (!l!.seenBy.add(userId)) return;
-      _persist(() => repo.upsertMessage(conversationId, m));
-      notifyListeners();
-      return;
-    }
-  }
-
   /// Saves changes someone made to [p] (profile fields).
   void savePeer(Peer p) {
     _persist(() => repo.upsertPeer(p));
@@ -1062,6 +809,26 @@ class ChatStore extends ChangeNotifier {
   }
 
   /// A room message of yours was ACKed by [count] members (ROOM_ACK).
+  /// [count] phones carry this DM, because nobody confirmed it.
+  void setCarriedBy(int msgId, int count) {
+    final found = findOutgoing(msgId);
+    if (found == null || found.$2.carriedBy == count) return;
+    final (c, m) = found;
+    m.carriedBy = count;
+    _persist(() => repo.upsertMessage(c.id, m));
+    notifyListeners();
+  }
+
+  /// A relay on the internet took it.
+  void setOnNet(int msgId) {
+    final found = findOutgoing(msgId);
+    if (found == null || found.$2.onNet) return;
+    final (c, m) = found;
+    m.onNet = true;
+    _persist(() => repo.upsertMessage(c.id, m));
+    notifyListeners();
+  }
+
   void setHeardBy(int msgId, int count) {
     final found = findOutgoing(msgId);
     if (found == null) return;
@@ -1106,29 +873,6 @@ class ChatStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Deletes the positions in location messages last updated before
-  /// [cutoff] (Settings → Location history, DECISIONS #66). The bubbles stay
-  /// ("Location deleted"); running live shares and SOS are kept. Returns how
-  /// many were deleted.
-  int forgetLocationsBefore(DateTime cutoff, DateTime now) {
-    var n = 0;
-    for (final c in _conversations.values) {
-      for (final m in c.messages) {
-        final l = m.location;
-        if (l == null || l.removed || l.isActive(now)) continue;
-        if (!l.updatedAt.isBefore(cutoff)) continue;
-        l
-          ..point = null
-          ..accuracyM = 0
-          ..removed = true;
-        n++;
-        _persist(() => repo.upsertMessage(c.id, m));
-      }
-    }
-    if (n > 0) notifyListeners();
-    return n;
-  }
-
   void removeMessage(String conversationId, int msgId) {
     final c = _conversations[conversationId];
     if (c == null) return;
@@ -1137,6 +881,7 @@ class ChatStore extends ChangeNotifier {
     for (final m in gone) {
       _persist(() => repo.deleteMessage(c.id, m));
     }
+    _dontPassOn(c.id, msgId);
     notifyListeners();
   }
 
@@ -1145,4 +890,13 @@ class ChatStore extends ChangeNotifier {
     _events.close();
     super.dispose();
   }
+
+  // ------------------------------------------- what the core uses of its parts
+
+  void _saveFolders();
+  void _applyName(Peer p);
+  bool isBlocked(int? userId);
+  bool isVisible(ChatMessage m);
+  ChatMessage? lastVisible(Conversation c);
+  void setBlob(String key, Uint8List? data);
 }

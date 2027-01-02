@@ -10,6 +10,7 @@
 #include "ble_msg.h"
 #include "frame.h"
 #include "phone_inbox.h"
+#include "relay_cache.h"
 #include "radio.h"
 
 namespace mesh {
@@ -27,6 +28,10 @@ class PhoneLink {
   // Room for more right now (subscribed, outgoing buffer not filling up)?
   // The board inbox is handed over only then, a few messages at a time.
   virtual bool canTakeMore() const { return connected(); }
+  // Everything notified so far has left the board.
+  virtual bool drained() const { return true; }
+  // Changes with every new connection, so a quick reconnect is noticed.
+  virtual uint32_t session() const { return 0; }
 };
 
 class Rng {
@@ -43,6 +48,8 @@ class MeshObserver {
   virtual void onHeard(const Frame&, int8_t /*rssi*/, uint32_t /*nowMs*/) {}
   // A frame was handed to the radio. relay = forwarded for someone else.
   virtual void onTransmit(const Frame&, bool /*relay*/, uint32_t /*nowMs*/) {}
+  // The board got another name ("" = none): save and advertise it.
+  virtual void onNameChanged(const char* /*name*/) {}
 };
 
 struct MeshConfig {
@@ -66,7 +73,15 @@ struct MeshConfig {
   // Crowd safety (PROTOCOL.md §6.4, DECISIONS #72).
   uint32_t dedupeExpiryMs = 600000;   // a (src, msg_id) is remembered for 10 min
   uint8_t relayBurst = 8;             // relays per source node: burst of 8 ...
-  uint32_t relayIntervalMs = 5000;    // ... then 1 per 5 s (12/min); DM_ACK exempt
+  uint32_t relayIntervalMs = 5000;    // ... then 1 per 5 s (12/min)
+  // The source id in a frame can be made up (DECISIONS #109). So sources we
+  // don't know yet share one budget, and all relays together have another.
+  uint8_t newSourceBurst = 16;
+  uint32_t newSourceIntervalMs = 4000;
+  uint8_t relayTotalBurst = 30;
+  uint32_t relayTotalIntervalMs = 1000;
+  // A DM_ACK for a DM we heard skips these limits, this often per DM copy.
+  uint8_t acksPerDm = 4;
   // Relay only when we've heard some node other than the frame's source within
   // this time: with two boards alone a relay can't help anyone (0 = always relay).
   uint32_t othersWindowMs = 1800000;
@@ -88,6 +103,11 @@ struct MeshConfig {
   // Relays of IMG_* frames are cancelled after hearing this many copies
   // (text uses suppressAfter).
   uint8_t imageSuppressAfter = 1;
+  // Relay cache (PROTOCOL.md §6.5): DMs kept for boards that are away. At most
+  // one goes out per interval, and none while the channel is busier than this.
+  bool relayCache = true;
+  uint32_t cacheIntervalMs = 5000;
+  uint16_t cacheBusyPermille = 300;
   const char* fwVersion = "";
 };
 
@@ -123,9 +143,6 @@ constexpr uint8_t kTtlCap = 4;
 enum class TxPriority : uint8_t { Image = 0, Other = 1, Room = 2, Dm = 3, Ack = 4 };
 TxPriority priorityOf(uint8_t frameType);
 
-// Phase 7 store-and-forward must not keep image frames (PROTOCOL.md §6.2).
-inline bool storeAndForwardAllowed(uint8_t frameType) { return !isImageType(frameType); }
-
 class MeshNode {
  public:
   static constexpr size_t kQueueCap = 16;   // PLAN §5
@@ -160,6 +177,12 @@ class MeshNode {
   // Battery voltage for NODE_INFO (0 = unknown). A change of 50 mV or more
   // since the phone was last told is pushed to it at once (fix 8).
   void setBatteryMv(uint16_t mv);
+
+  // Board name (PROTOCOL.md §4.1, DECISIONS #115). loadName: the saved one, at
+  // start-up. setName tells the phone and the observer; false = not a valid name.
+  void loadName(const char* name);
+  bool setName(const char* name);
+  const char* name() const { return name_; }
   uint8_t defaultTtl() const { return cfg_.defaultTtl; }
   void setDefaultTtl(uint8_t ttl);
   uint16_t nodeId() const { return cfg_.nodeId; }
@@ -171,6 +194,8 @@ class MeshNode {
   const MeshStats& stats() const { return stats_; }
   // Frames waiting for the phone (board inbox, PROTOCOL.md §4.2).
   const PhoneInbox& inbox() const { return inbox_; }
+  // DMs kept for boards that are away.
+  const RelayCache& cache() const { return cache_; }
   uint32_t randomMsgId();
   // Time a frame of n bytes holds the channel (from the radio's profile).
   uint32_t airtimeMs(size_t n) const { return radio_.airtimeMs(n); }
@@ -202,6 +227,7 @@ class MeshNode {
     uint16_t payloadCrc;
     uint32_t notBeforeMs;
     uint8_t heardCopies;  // duplicates heard while waiting (relays only)
+    bool cached;          // from the relay cache: one copy from elsewhere is enough
     uint32_t seq;         // insertion order
   };
   struct DedupeKey {
@@ -213,12 +239,19 @@ class MeshNode {
     DedupeKey key;
     uint32_t atMs;  // last heard
     bool used;
+    uint8_t acks;  // DM_ACKs relayed for it without a token
+  };
+  struct Bucket {  // tokens as milliseconds, like the origin guard
+    bool init = false;
+    uint32_t budgetMs = 0;
+    uint32_t atMs = 0;
+    bool take(uint8_t burst, uint32_t intervalMs, uint32_t nowMs);
+    void giveBack(uint32_t intervalMs) { budgetMs += intervalMs; }
   };
   struct RelaySource {  // per-source relay token bucket
     bool used = false;
     uint16_t src = 0;
-    uint32_t budgetMs = 0;
-    uint32_t atMs = 0;
+    Bucket bucket;
   };
   struct RecentSource {  // nodes heard lately (for othersWindowMs)
     bool used = false;
@@ -242,12 +275,17 @@ class MeshNode {
   bool seen(const DedupeKey& k, uint32_t nowMs);
   void remember(const DedupeKey& k, uint32_t nowMs);
   bool takeRelayToken(uint16_t src, uint32_t nowMs);
+  bool isAckOfHeardDm(const Frame& f, uint32_t nowMs);
   void noteSource(uint16_t src, uint32_t nowMs);
+  bool announced(uint16_t src) const;  // in the peer cache
   bool othersAround(uint16_t exceptSrc, uint32_t nowMs) const;
   uint8_t textSuppressAfter(uint32_t nowMs) const;
   bool enqueue(const TxItem& item);
+  void sendCached(uint32_t nowMs);
+  void dropConfirmed(const Frame& ack);
   void removeAt(size_t i);
-  int pickNext(uint32_t nowMs) const;
+  int pickNext(uint32_t nowMs);
+  void settleTx();
   void refillTokens(uint32_t nowMs);
   void cachePeer(const uint8_t* data, size_t n, uint16_t src, int8_t rssi, uint32_t nowMs);
   void toPhone(const BleMsg& m);
@@ -261,13 +299,27 @@ class MeshNode {
   PhoneLink* phone_;
   PhoneInbox inbox_;
   void flushInbox(uint32_t nowMs);
+  size_t handing_ = 0;  // oldest inbox frames on their way to the phone
+  uint32_t handingSession_ = 0;
+  RelayCache cache_;
+  bool cacheSent_ = false;  // queued, or tried to
+  uint32_t cacheSentMs_ = 0;
+  bool cacheTx_ = false;  // on the air
+  uint32_t cacheTxMs_ = 0;
+  bool txActive_ = false;  // the radio has a frame it may not have sent yet
+  bool txFromPhone_ = false;
+  uint32_t txMsgId_ = 0;
   MeshObserver* observer_;
   MeshStats stats_;
   uint16_t batteryMv_ = 0;
+  char name_[kMaxBoardName + 1] = {};
+  void sendNodeName();
   uint16_t batteryToldMv_ = 0;  // last value the phone was sent
 
   DedupeEntry dedupe_[kDedupeCap] = {};
   RelaySource relaySources_[kRelaySourceCap];
+  Bucket newSources_;
+  Bucket allRelays_;
   RecentSource recent_[kRecentCap];
 
   TxItem queue_[kQueueCap];

@@ -48,8 +48,9 @@ class TutorialScreen extends StatefulWidget {
       lines: [
         'LoRaChat sends messages between people nearby when there is no mobile '
             'signal, WiFi or internet: at a concert, a festival, a hike.',
-        'No account, no phone number, no servers. It even works in airplane '
-            'mode, as long as Bluetooth is on.',
+        'No account and no phone number. It even works in airplane mode, as '
+            'long as Bluetooth is on. With internet, friends far away get '
+            'your messages too.',
       ],
     ),
     TutorialPage(
@@ -71,16 +72,16 @@ class TutorialScreen extends StatefulWidget {
         'Switch your board on and keep it close, with its antenna attached.',
         'Keep the random name or type your own, then tap Find my board. '
             'Allow Bluetooth when asked.',
-        'Tap your board in the list. You land in #mesh, the open chat for '
-            'everyone nearby. Type a message and send.',
+        'Tap your board in the list. Then pick someone nearby to write to, or '
+            'make a group.',
       ],
     ),
     TutorialPage(
       icon: AppIcons.room,
       title: 'Chats, people and rooms',
       lines: [
-        '#mesh is public: anyone nearby can read it. Don\'t share anything '
-            'private there.',
+        'There is no public chat: you write to a person or to a group. Only an '
+            'SOS goes to everyone nearby.',
         'People shows who your board has heard. Tap someone to send a private '
             'direct message that only they can read.',
         'For a private group, create a room with a password. To invite '
@@ -106,10 +107,13 @@ class TutorialScreen extends StatefulWidget {
     ),
     TutorialPage(
       icon: AppIcons.image,
-      title: 'Thumbnails',
+      title: 'Photos',
       lines: [
-        'In a direct message, the photo button sends a tiny thumbnail, about '
-            '64 pixels across. That is all that fits through a radio.',
+        'In a direct message, a friend close by gets your full photo over '
+            'Bluetooth.',
+        'Farther away they get a tiny thumbnail, about 64 pixels across. That '
+            'is all that fits through a radio. The photo follows once you are '
+            'close.',
         'People who get one see "Tap to load". Nothing is sent until they '
             'tap, so thumbnails never use airtime on their own.',
         'Loading takes anywhere from a few seconds to under a minute. If it '

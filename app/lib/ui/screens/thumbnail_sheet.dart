@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../chat/chat_service.dart';
+import '../../chat/models.dart';
 import '../../demo/demo_image.dart';
 import '../../link/node_link.dart';
 import '../../media/image_shrink.dart';
+import '../../media/photo_encoder.dart';
 import '../../media/thumbnail_encoder_native.dart';
 import '../../protocol/ble_message.dart';
 import '../../protocol/image_payloads.dart';
@@ -16,8 +18,9 @@ import '../../theme/app_sizes.dart';
 import '../widgets/glass.dart';
 import '../format.dart';
 
-/// The composer's thumbnail button (DMs only, DECISIONS #67): pick a photo,
-/// shrink it to a tiny WebP, show what it will cost on the air, send.
+/// The composer's picture button (DMs only, DECISIONS #67): pick a photo,
+/// shrink it to a tiny WebP, show what it will cost on the air, send. The full
+/// photo goes along for when the phones are close (DECISIONS #133).
 ///
 /// Works on Android and iPhone (DECISIONS #68, #84). Demo mode (and the web
 /// preview) offers a sample thumbnail instead of a photo.
@@ -31,11 +34,13 @@ Future<void> showThumbnailSheet(
   final encoder = platformThumbnailEncoder();
 
   Future<Thumbnail?>? make;
+  Future<FullPhoto?>? full;
   if (encoder != null) {
     try {
       final photo = await pickPhoto();
       if (photo == null) return; // cancelled
       make = ImageShrinker(encoder).shrink(photo);
+      full = make.then((_) => PhotoEncoder(encoder).make(photo));
     } on PlatformException {
       messenger.showSnackBar(
         const SnackBar(content: Text('Couldn\'t read that photo')),
@@ -69,7 +74,11 @@ Future<void> showThumbnailSheet(
   await showGlassSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => ThumbnailSheet(conversationId: conversationId, make: make!),
+    builder: (_) => ThumbnailSheet(
+      conversationId: conversationId,
+      make: make!,
+      full: full,
+    ),
   );
 }
 
@@ -79,15 +88,19 @@ class ThumbnailSheet extends StatelessWidget {
     super.key,
     required this.conversationId,
     required this.make,
+    this.full,
   });
   final String conversationId;
   final Future<Thumbnail?> make;
+
+  /// The same photo in full; null if this phone can't make one.
+  final Future<FullPhoto?>? full;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSizes.pagePadding),
         child: FutureBuilder<Thumbnail?>(
           future: make,
@@ -117,13 +130,24 @@ class ThumbnailSheet extends StatelessWidget {
                 'Try a simpler picture.',
               );
             } else {
-              body = _ready(context, snap.data!);
+              body = FutureBuilder<FullPhoto?>(
+                future: full,
+                builder: (context, photo) => _ready(
+                  context,
+                  snap.data!,
+                  photo.data,
+                  busy: photo.connectionState == ConnectionState.waiting,
+                ),
+              );
             }
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Send a thumbnail', style: text.titleLarge),
+                Text(
+                  full == null ? 'Send a thumbnail' : 'Send a photo',
+                  style: text.titleLarge,
+                ),
                 const SizedBox(height: AppSizes.gapLarge),
                 body,
               ],
@@ -152,9 +176,20 @@ class ThumbnailSheet extends StatelessWidget {
     );
   }
 
-  Widget _ready(BuildContext context, Thumbnail t) {
+  Widget _ready(
+    BuildContext context,
+    Thumbnail t,
+    FullPhoto? photo, {
+    required bool busy,
+  }) {
     final text = Theme.of(context).textTheme;
     final service = context.read<ChatService>();
+    context.watch<NodeLink>(); // they may come close, or walk away
+    final conv = service.store.conversation(conversationId);
+    final near =
+        photo != null &&
+        conv?.peerUserId != null &&
+        service.isNear(conv!.peerUserId!);
     final status = service.boardStatus.value;
     final rate = status == null
         ? 'at the board\'s rate'
@@ -172,7 +207,8 @@ class ThumbnailSheet extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(AppSizes.radiusSmall),
             child: Image.memory(
-              t.bytes,
+              photo?.bytes ?? t.bytes,
+              gaplessPlayback: true,
               width: aspect >= 1 ? side : side * aspect,
               height: aspect >= 1 ? side / aspect : side,
               fit: BoxFit.cover,
@@ -182,20 +218,27 @@ class ThumbnailSheet extends StatelessWidget {
         ),
         const SizedBox(height: AppSizes.gapLarge),
         Text(
-          'Thumbnail · ${formatBytes(t.size)} · '
-          '$packets ${packets == 1 ? 'packet' : 'packets'} · '
-          '$time $rate',
+          near
+              ? 'Photo · ${formatBytes(photo.bytes.length)}'
+              : 'Thumbnail · ${formatBytes(t.size)} · '
+                    '$packets ${packets == 1 ? 'packet' : 'packets'} · '
+                    '$time $rate',
           textAlign: TextAlign.center,
           style: text.bodyLarge,
         ),
         const SizedBox(height: 4),
         Text(
-          'A tiny ${t.width}×${t.height} picture. They tap to load it, so it '
-          'only uses airtime if they want it.',
+          near
+              ? 'Goes straight to ${conv.title} over Bluetooth.'
+              : 'A tiny ${t.width}×${t.height} picture. They tap to load it, so '
+                    'it only uses airtime if they want it.'
+                    '${photo == null ? '' : ' The full photo '
+                              '(${formatBytes(photo.bytes.length)}) follows '
+                              'once your phones are close.'}',
           textAlign: TextAlign.center,
           style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
         ),
-        if (status != null && status.airRate == AirRate.kbps2_4) ...[
+        if (!near && status != null && status.airRate == AirRate.kbps2_4) ...[
           const SizedBox(height: AppSizes.gap),
           Text(
             'Your board is on the slowest rate, '
@@ -211,10 +254,22 @@ class ThumbnailSheet extends StatelessWidget {
             minimumSize: const Size.fromHeight(AppSizes.minTapTarget),
           ),
           icon: Icon(AppIcons.send, size: AppSizes.icon),
-          label: const Text('Send thumbnail'),
-          onPressed: () async {
+          label: Text(
+            busy
+                ? 'Making the photo…'
+                : photo == null
+                ? 'Send thumbnail'
+                : 'Send photo',
+          ),
+          onPressed: busy
+              ? null
+              : () async {
             nav.pop();
-            final error = await service.sendImage(conversationId, t);
+            final error = await service.sendImage(
+              conversationId,
+              t,
+              photo: photo,
+            );
             if (error != null) {
               messenger.showSnackBar(SnackBar(content: Text(error)));
             } else {

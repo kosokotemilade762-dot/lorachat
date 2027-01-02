@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../geo/geo.dart';
 import '../../link/node_link.dart';
@@ -9,6 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_haptics.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_sizes.dart';
+import '../widgets/clock_tick.dart';
 import '../widgets/glass.dart';
 import '../format.dart';
 import '../widgets/location_marks.dart';
@@ -50,15 +52,21 @@ String locationWhereLine(SharedLocation l, GeoPoint? me, DateTime now) {
   }
   if (l.point == null) parts.add('position unknown');
   parts.add('updated ${formatLocationAge(l.updatedAt, now)}');
+  if (l.via != null) parts.add('via ${l.via}');
   return parts.join(' · ');
 }
 
 class _PersonSheet extends StatelessWidget {
-  const _PersonSheet(this.p);
-  final PersonLocation p;
+  const _PersonSheet(this.tapped);
+  final PersonLocation tapped;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ClockTick(builder: _content);
+
+  Widget _content(BuildContext context) {
+    // Their newest position, also when it arrives while this is open.
+    final p =
+        context.watch<ChatStore>().locationOf(tapped.userId) ?? tapped;
     final text = Theme.of(context).textTheme;
     final now = context.read<NodeLink>().now();
     final me = context.watch<LocationService>().fix?.point;
@@ -77,11 +85,11 @@ class _PersonSheet extends StatelessWidget {
             Text(
               locationKindLine(l, now),
               style: text.titleMedium?.copyWith(
-                color: sos ? AppColors.sos : AppColors.accent,
+                color: sos ? AppColors.sosText : AppColors.accent,
               ),
             ),
             if (sos && l.note.isNotEmpty)
-              Text(sosLine(l), style: text.bodyLarge),
+              Text(l.sosLine, style: text.bodyLarge),
             const SizedBox(height: 4),
             Text(
               locationWhereLine(l, me, now),
@@ -98,7 +106,7 @@ class _PersonSheet extends StatelessWidget {
                   child: FilledButton.icon(
                     style: sos
                         ? FilledButton.styleFrom(
-                            backgroundColor: AppColors.sos,
+                            backgroundColor: AppColors.sosFill,
                             foregroundColor: AppColors.onSos,
                           )
                         : null,

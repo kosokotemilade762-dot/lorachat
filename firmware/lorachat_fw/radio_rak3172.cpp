@@ -58,7 +58,10 @@ bool RAK3172::readLine(uint32_t timeoutMs) {
 bool RAK3172::handleEvent() {
   if (strncmp(line_, "+EVT:", 5) != 0) return false;
   if (strncmp(line_, "+EVT:TXP2P", 10) == 0) {  // "+EVT:TXP2P DONE": our send finished
-    if (busy_) {
+    const bool done = strstr(line_, "DONE") != nullptr;
+    if (busy_) txFailed_ = !done;
+    if (done) reportsDone_ = true;
+    if (busy_ && done) {
       const uint32_t took = millis() - busySince_;
       timing_.count++;
       timing_.lastWriteMs = took;
@@ -83,6 +86,9 @@ bool RAK3172::handleEvent() {
     overflows_++;
     return true;
   }
+  for (size_t i = 0; i < hexLen; i++) {
+    if (hexNibble(p[i]) < 0) return true;  // garbled line: must not push out a good one
+  }
   if (rxCount_ == kRxSlots) {  // the loop isn't keeping up: drop the oldest
     rxHead_ = (rxHead_ + 1) % kRxSlots;
     rxCount_--;
@@ -92,7 +98,6 @@ bool RAK3172::handleEvent() {
   size_t n = 0;
   for (size_t i = 0; i < hexLen; i += 2) {
     const int hi = hexNibble(p[i]), lo = hexNibble(p[i + 1]);
-    if (hi < 0 || lo < 0) return true;  // garbled line
     slot.data[n++] = static_cast<uint8_t>((hi << 4) | lo);
   }
   slot.n = n;
@@ -105,15 +110,17 @@ bool RAK3172::command(const char* cmd, uint32_t timeoutMs) {
   port_.print(cmd);
   port_.print("\r\n");
   const uint32_t start = millis();
-  while (millis() - start < timeoutMs) {
-    if (!readLine(timeoutMs - (millis() - start))) continue;
+  for (;;) {
+    // One clock reading: two could make the rest of the time negative (huge).
+    const uint32_t gone = millis() - start;
+    if (gone >= timeoutMs) return false;
+    if (!readLine(timeoutMs - gone)) continue;
     if (handleEvent()) continue;
     if (strcmp(line_, "OK") == 0) return true;
     // AT_ERROR, AT_PARAM_ERROR, AT_BUSY_ERROR, AT_TEST_PARAM_OVERFLOW, ...
     if (strncmp(line_, "AT_", 3) == 0) return false;
     // Anything else is an echo or a query answer; queryP2pMode reads it.
   }
-  return false;
 }
 
 bool RAK3172::waitBanner(uint32_t timeoutMs) {
@@ -218,9 +225,24 @@ bool RAK3172::ready() {
   // in case the event was lost.
   if (busy_ && millis() - busySince_ > 2 * profile_.airtimeMs(profile_.maxFrame) + 500) {
     busy_ = false;
-    command(kRxContinuous);
+    // A module that has said "DONE" before and now doesn't: it didn't send.
+    // One that never says it can't be judged by that.
+    txFailed_ = reportsDone_;
+    configOk_ = command(kRxContinuous);
   }
   return !busy_ && configOk_;
+}
+
+mesh::TxState RAK3172::txState() {
+  if (!ready() && busy_) return mesh::TxState::Pending;
+  return txFailed_ ? mesh::TxState::Failed : mesh::TxState::Done;
+}
+
+// Settings are refused while a packet is going out: let it finish first.
+void RAK3172::waitSent() {
+  while (busy_ && !ready()) {
+    if (readLine(20)) handleEvent();
+  }
 }
 
 bool RAK3172::transmit(const uint8_t* data, size_t n) {
@@ -240,6 +262,7 @@ bool RAK3172::transmit(const uint8_t* data, size_t n) {
   // "+EVT:TXP2P DONE": mark busy first so a DONE seen inside command() counts.
   busySince_ = millis();
   busy_ = true;
+  txFailed_ = false;
   if (!command(cmd, 1000)) {  // AT_BUSY_ERROR etc.
     busy_ = false;
     return false;
@@ -249,12 +272,15 @@ bool RAK3172::transmit(const uint8_t* data, size_t n) {
 
 bool RAK3172::setAirRate(uint8_t code) {
   if (code > mesh::kAirRate19k2) return false;
+  waitSent();
   const mesh::RadioProfile old = profile_;
   profile_ = mesh::rak3172Profile(code);
-  if (!applySettings()) {
+  configOk_ = applySettings();
+  if (!configOk_) {
     profile_ = old;
-    applySettings();
-    Serial.println("[RAK]  could not switch preset; old settings kept");
+    configOk_ = applySettings();
+    Serial.println(configOk_ ? "[RAK]  could not switch preset; old settings kept"
+                             : "[RAK]  could not switch preset, and the radio is off");
     return false;
   }
   Preferences prefs;
@@ -271,12 +297,13 @@ bool RAK3172::setTxPower(int8_t dbm) {
   if (dbm < mesh::kRakTxPowerMin || dbm > mesh::kRakTxPowerMax) return false;
   char cmd[16];
   snprintf(cmd, sizeof(cmd), "AT+PTP=%d", dbm);
+  waitSent();
   // Settings are only accepted outside receive: stop, set, receive again.
   bool ok = command("AT+PRECV=0");
   ok = command(cmd) && ok;
-  command(kRxContinuous);
-  if (!ok) return false;
-  txPower_ = dbm;
+  if (ok) txPower_ = dbm;  // the module has it, whatever comes next
+  configOk_ = command(kRxContinuous);
+  if (!ok || !configOk_) return false;
   Preferences prefs;
   prefs.begin(kPrefsNs, false);
   prefs.putChar(kPrefsPower, dbm);
@@ -287,6 +314,15 @@ bool RAK3172::setTxPower(int8_t dbm) {
 
 bool RAK3172::poll(uint8_t* out, size_t& n, int8_t& rssi) {
   while (readLine(0)) handleEvent();  // replies outside a command are ignored
+  // A module that lost its settings (or never got them) can't hear anyone: try
+  // again now and then, with a short question first so a dead one costs little.
+  if (!configOk_ && !busy_ && millis() - retriedAt_ >= kRetryMs) {
+    if (command("AT", 200)) {
+      configOk_ = applySettings();
+      Serial.println(configOk_ ? "[RAK]  radio is back" : "[RAK]  radio still not ready");
+    }
+    retriedAt_ = millis();
+  }
   if (rxCount_ == 0) return false;
   const RxSlot& slot = rx_[rxHead_];
   memcpy(out, slot.data, slot.n);

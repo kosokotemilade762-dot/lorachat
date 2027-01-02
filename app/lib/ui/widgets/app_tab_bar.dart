@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
@@ -8,14 +10,17 @@ import '../../theme/app_sizes.dart';
 import 'glass.dart';
 
 class AppTab {
-  const AppTab({required this.label, required this.icon, this.badge = false});
+  const AppTab({required this.label, required this.icon, this.badge});
   final String label;
   final IconData Function({bool active}) icon;
-  final bool badge;
+
+  /// Shows a dot; the words are for screen readers.
+  final String? badge;
 }
 
-/// Bottom tab bar: selected icon switches light -> fill with a spring bounce
-/// (1.0 -> ~1.15 -> 1.0), plus the tab-change haptic (UI_GUIDELINES.md §1, §3).
+/// Bottom tab bar: a glass pill that floats over the lists, with a bubble that
+/// slides to the selected tab (DECISIONS #98). The selected icon
+/// switches light -> fill with a spring bounce (1.0 -> ~1.15 -> 1.0), plus the tab-change haptic (UI_GUIDELINES.md §1, §3).
 class AppTabBar extends StatelessWidget {
   const AppTabBar({
     super.key,
@@ -27,30 +32,81 @@ class AppTabBar extends StatelessWidget {
   final int index;
   final ValueChanged<int> onSelect;
 
+  /// Space between the pill's edge and the bubble.
+  static const _inset = 4.0;
+
+  /// Clear of the phone's own buttons; an iPhone's home line may be close.
+  static double _below(BuildContext context) {
+    final system = MediaQuery.viewPaddingOf(context).bottom;
+    return Theme.of(context).platform == TargetPlatform.iOS
+        ? max(AppSizes.gap, system - AppSizes.gapLarge)
+        : system + AppSizes.gap;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return GlassSurface(
-      edge: GlassEdge.top,
-      child: SafeArea(
-        top: false,
+    final round = BorderRadius.circular(AppSizes.tabBarHeight / 2);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSizes.tabBarMargin,
+        AppSizes.gap,
+        AppSizes.tabBarMargin,
+        _below(context),
+      ),
+      child: Container(
+        // The glass edge alone can't be seen on a light page.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: round,
+          border: AppColors.palette.isDark
+              ? null
+              : Border.all(color: AppColors.outline),
+        ),
+        child: GlassSurface(
+        borderRadius: round,
         child: SizedBox(
           height: AppSizes.tabBarHeight,
-          child: Row(
-            children: [
-              for (var i = 0; i < tabs.length; i++)
-                Expanded(
-                  child: _TabItem(
-                    tab: tabs[i],
-                    selected: i == index,
-                    onTap: () {
-                      if (i == index) return;
-                      AppHaptics.tabChange();
-                      onSelect(i);
-                    },
+          child: Padding(
+            padding: const EdgeInsets.all(_inset),
+            child: Stack(
+              children: [
+                AnimatedAlign(
+                  alignment: Alignment(-1 + 2 * index / (tabs.length - 1), 0),
+                  duration: AppMotion.reduced(context)
+                      ? Duration.zero
+                      : AppMotion.normal,
+                  curve: AppMotion.standard,
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / tabs.length,
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: AppColors.accent.withValues(alpha: 0.16),
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
                   ),
                 ),
-            ],
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < tabs.length; i++)
+                      Expanded(
+                        child: _TabItem(
+                          tab: tabs[i],
+                          selected: i == index,
+                          onTap: () {
+                            if (i == index) return;
+                            AppHaptics.tabChange();
+                            onSelect(i);
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
+        ),
         ),
       ),
     );
@@ -104,10 +160,12 @@ class _TabItemState extends State<_TabItem>
       selected: widget.selected,
       button: true,
       label: widget.tab.label,
+      value: widget.tab.badge,
       child: InkResponse(
         onTap: widget.onTap,
         containedInkWell: true,
         highlightShape: BoxShape.rectangle,
+        customBorder: const StadiumBorder(),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSizes.minTapTarget),
           child: Column(
@@ -129,7 +187,7 @@ class _TabItemState extends State<_TabItem>
                         color: color,
                       ),
                     ),
-                    if (widget.tab.badge)
+                    if (widget.tab.badge != null)
                       Positioned(
                         right: -2,
                         top: -2,
@@ -146,9 +204,15 @@ class _TabItemState extends State<_TabItem>
                   ],
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 widget.tab.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                // The bar has a fixed height; bigger text would be cut off.
+                textScaler: MediaQuery.textScalerOf(
+                  context,
+                ).clamp(maxScaleFactor: 1.3),
                 style: text.labelMedium?.copyWith(
                   color: color,
                   fontWeight: widget.selected

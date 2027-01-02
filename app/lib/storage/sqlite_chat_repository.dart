@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -6,6 +8,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 import 'package:sqflite_sqlcipher/sqlite_api.dart';
 
 import '../chat/models.dart';
+import '../link/couriers.dart';
 import '../protocol/image_payloads.dart';
 import 'chat_repository.dart';
 
@@ -13,10 +16,13 @@ import 'chat_repository.dart';
 /// with SQLCipher ([openEncrypted], DECISIONS #65); tests use plain SQLite
 /// via sqflite_common_ffi ([open]).
 class SqliteChatRepository implements ChatRepository {
-  SqliteChatRepository._(this._db);
+  SqliteChatRepository._(this._db, {this.plaintextOnDisk = false});
   final Database _db;
 
-  static const _version = 8;
+  @override
+  final bool plaintextOnDisk;
+
+  static const _version = 12;
 
   /// The old, unencrypted file (before DECISIONS #65).
   static const plainFileName = 'lorachat.db';
@@ -47,7 +53,7 @@ class SqliteChatRepository implements ChatRepository {
     final f = factory ?? cipher.databaseFactory;
     final dbPath = path ?? p.join(await f.getDatabasesPath(), plainFileName);
     final db = await f.openDatabase(dbPath, options: _options());
-    return SqliteChatRepository._(db);
+    return SqliteChatRepository._(db, plaintextOnDisk: true);
   }
 
   /// The phone's database, encrypted with [password] (a random key kept in
@@ -60,16 +66,26 @@ class SqliteChatRepository implements ChatRepository {
     final enc = p.join(dir, encryptedFileName);
 
     if (await f.databaseExists(plain)) {
+      final tmp = '$enc.new';
       try {
-        if (!await f.databaseExists(enc)) {
-          await encryptCopy(f, plain, enc, password);
+        // Both files are only here if an earlier start was cut off: the copy
+        // counts as done only if everything is in it.
+        if (!await f.databaseExists(enc) ||
+            !await isFullCopy(f, plain, enc, password)) {
+          await f.deleteDatabase(tmp);
+          await encryptCopy(f, plain, tmp, password);
+          if (!await isFullCopy(f, plain, tmp, password)) {
+            throw StateError('the encrypted copy is incomplete');
+          }
+          await f.deleteDatabase(enc);
+          await File(tmp).rename(enc);
         }
         await f.deleteDatabase(plain);
       } catch (e) {
         // Couldn't convert: keep the history readable for now and try again
         // at the next start, rather than lose it.
         debugPrint('Database encryption failed, using the old file: $e');
-        if (await f.databaseExists(enc)) await f.deleteDatabase(enc);
+        await f.deleteDatabase(tmp);
         return open(factory: f, path: plain);
       }
     }
@@ -87,6 +103,51 @@ class SqliteChatRepository implements ChatRepository {
       return SqliteChatRepository._(
         await f.openDatabase(enc, options: _options(password: password)),
       );
+    }
+  }
+
+  /// True if the encrypted database at [encPath] opens and has every table of
+  /// the plaintext one, with the same version and number of rows.
+  @visibleForTesting
+  static Future<bool> isFullCopy(
+    DatabaseFactory f,
+    String plainPath,
+    String encPath,
+    String password,
+  ) async {
+    Future<Map<String, int>> count(String path, String? key) async {
+      final db = await f.openDatabase(
+        path,
+        options: SqlCipherOpenDatabaseOptions(
+          password: key,
+          singleInstance: false,
+        ),
+      );
+      try {
+        final version = await db.rawQuery('PRAGMA user_version');
+        final tables = await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'table' "
+          "AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
+        );
+        final out = {'': version.first.values.first as int};
+        for (final t in tables) {
+          final name = t['name'] as String;
+          final n = await db.rawQuery('SELECT COUNT(*) FROM "$name"');
+          out[name] = n.first.values.first as int;
+        }
+        return out;
+      } finally {
+        await db.close();
+      }
+    }
+
+    try {
+      return mapEquals(
+        await count(plainPath, ''),
+        await count(encPath, password),
+      );
+    } on DatabaseException {
+      return false; // unreadable: not a copy
     }
   }
 
@@ -161,7 +222,29 @@ class SqliteChatRepository implements ChatRepository {
       'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
     );
     await _createV8Tables(db);
+    await _createV9Tables(db);
+    await _createV11Tables(db);
+    await _createV12Tables(db);
   }
+
+  static Future<void> _createV12Tables(Database db) async {
+    const key =
+        'conversation_id TEXT NOT NULL, sender_user_id INTEGER NOT NULL, msg_id INTEGER NOT NULL';
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS photos($key, info BLOB NOT NULL, state TEXT NOT NULL, told INTEGER NOT NULL, PRIMARY KEY(conversation_id, sender_user_id, msg_id))',
+    );
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS photo_data($key, block INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(conversation_id, sender_user_id, msg_id, block))',
+    );
+  }
+
+  static Future<void> _createV11Tables(Database db) => db.execute(
+    'CREATE TABLE IF NOT EXISTS recent(room TEXT NOT NULL, msg_id INTEGER NOT NULL, heard_ms INTEGER NOT NULL, from_board INTEGER NOT NULL, frame BLOB NOT NULL, PRIMARY KEY(room, msg_id))',
+  );
+
+  static Future<void> _createV9Tables(Database db) => db.execute(
+    'CREATE TABLE IF NOT EXISTS carried(key TEXT PRIMARY KEY, frame BLOB NOT NULL, at_ms INTEGER NOT NULL, board_tries INTEGER NOT NULL, heard_tries INTEGER NOT NULL)',
+  );
 
   static Future<void> _createV8Tables(Database db) async {
     await db.execute(
@@ -217,6 +300,24 @@ class SqliteChatRepository implements ChatRepository {
         await db.execute('ALTER TABLE $t ADD COLUMN extra TEXT');
       }
       await _createV8Tables(db);
+    }
+    if (from < 9) {
+      // v9 (DECISIONS #118): sealed DMs carried for other people.
+      await _createV9Tables(db);
+    }
+    if (from == 9) {
+      // v10: test builds of v9 had no try counters. What was carried only
+      // lasts a day, so start over.
+      await db.execute('DROP TABLE IF EXISTS carried');
+      await _createV9Tables(db);
+    }
+    if (from < 11) {
+      // v11 (DECISIONS #129): sealed group messages of the last 6 hours.
+      await _createV11Tables(db);
+    }
+    if (from < 12) {
+      // v12 (DECISIONS #133): full photos.
+      await _createV12Tables(db);
     }
   }
 
@@ -294,8 +395,50 @@ class SqliteChatRepository implements ChatRepository {
       for (final r in await _db.query('blobs'))
         r['key'] as String: Uint8List.fromList(r['data'] as List<int>),
     };
+    final carried = [
+      for (final r in await _db.query('carried', orderBy: 'at_ms ASC'))
+        (
+          frame: Uint8List.fromList(r['frame'] as List<int>),
+          at: DateTime.fromMillisecondsSinceEpoch(r['at_ms'] as int),
+          boardTries: r['board_tries'] as int,
+          heardTries: r['heard_tries'] as int,
+        ),
+    ];
+    final recent = [
+      for (final r in await _db.query('recent', orderBy: 'heard_ms ASC'))
+        KeptFrame(
+          room: r['room'] as String,
+          msgId: r['msg_id'] as int,
+          heardAt: DateTime.fromMillisecondsSinceEpoch(r['heard_ms'] as int),
+          fromBoard: r['from_board'] == 1,
+          frame: Uint8List.fromList(r['frame'] as List<int>),
+        ),
+    ];
+    final blocks = <(String, int, int), Set<int>>{};
+    for (final r in await _db.query(
+      'photo_data',
+      columns: ['conversation_id', 'sender_user_id', 'msg_id', 'block'],
+      where: 'block >= 0',
+    )) {
+      (blocks[_photoKey(r)] ??= {}).add(r['block'] as int);
+    }
+    final photos = [
+      for (final r in await _db.query('photos'))
+        SavedPhoto(
+          conversationId: r['conversation_id'] as String,
+          sender: r['sender_user_id'] as int,
+          msgId: r['msg_id'] as int,
+          info: Uint8List.fromList(r['info'] as List<int>),
+          state: PhotoState.values.byName(r['state'] as String),
+          told: r['told'] == 1,
+          blocks: blocks[_photoKey(r)] ?? {},
+        ),
+    ];
     return StoredData(
+      photos: photos,
+      recent: recent,
       blobs: blobs,
+      carried: carried,
       conversations: convs,
       peers: peers,
       settings: settings,
@@ -317,7 +460,7 @@ class SqliteChatRepository implements ChatRepository {
     replyTo: r['reply_to'] as int?,
     reactions: _decodeReactions(r['reactions'] as String?),
     location: _decodeLocation(r['location'] as String?),
-    image: _decodeImage(r['image_offer'], r['image_bytes']),
+    image: _decodeImage(r['image_offer'], r['image_bytes'], near: x.imageNear),
     sentAt: r['sent_at_ms'] == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(r['sent_at_ms'] as int),
@@ -329,12 +472,21 @@ class SqliteChatRepository implements ChatRepository {
     readAt: x.readAt,
     poll: x.poll,
     notice: x.notice,
+    otherBoard: x.otherBoard,
+    missedFrom: x.missedFrom,
+    copied: x.copied,
+    carriedBy: x.carriedBy,
+    onNet: x.onNet,
   );
   }
 
   /// A thumbnail from its stored offer (null when missing or unreadable).
   /// Without the bytes it comes back as "tap to load".
-  static SharedImage? _decodeImage(Object? offer, Object? bytes) {
+  static SharedImage? _decodeImage(
+    Object? offer,
+    Object? bytes, {
+    required bool near,
+  }) {
     if (offer is! List<int>) return null;
     try {
       final inner = ImageOfferInner.decode(Uint8List.fromList(offer));
@@ -345,6 +497,7 @@ class SqliteChatRepository implements ChatRepository {
         size: inner.size,
         chunks: inner.chunks,
         bytes: bytes is List<int> ? Uint8List.fromList(bytes) : null,
+        near: near,
       );
     } catch (_) {
       return null;
@@ -363,6 +516,123 @@ class SqliteChatRepository implements ChatRepository {
   }
 
   @override
+  Future<void> saveCarried(String key, SavedCarried c) =>
+      _db.insert('carried', {
+        'key': key,
+        'frame': c.frame,
+        'at_ms': c.at.millisecondsSinceEpoch,
+        'board_tries': c.boardTries,
+        'heard_tries': c.heardTries,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> removeCarried(String key) =>
+      _db.delete('carried', where: 'key = ?', whereArgs: [key]);
+
+  @override
+  Future<void> forgetCarriedBefore(DateTime cutoff) => _db.delete(
+    'carried',
+    where: 'at_ms < ?',
+    whereArgs: [cutoff.millisecondsSinceEpoch],
+  );
+
+  static (String, int, int) _photoKey(Map<String, Object?> r) => (
+    r['conversation_id'] as String,
+    r['sender_user_id'] as int,
+    r['msg_id'] as int,
+  );
+
+  static const _oneMessage =
+      'conversation_id = ? AND sender_user_id = ? AND msg_id = ?';
+
+  @override
+  Future<void> savePhoto(SavedPhoto p, {Uint8List? data}) =>
+      _db.transaction((t) async {
+        await t.insert('photos', {
+          'conversation_id': p.conversationId,
+          'sender_user_id': p.sender,
+          'msg_id': p.msgId,
+          'info': p.info,
+          'state': p.state.name,
+          'told': p.told ? 1 : 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        if (data == null) return;
+        await t.delete(
+          'photo_data',
+          where: _oneMessage,
+          whereArgs: [p.conversationId, p.sender, p.msgId],
+        );
+        if (data.isEmpty) return;
+        await t.insert('photo_data', {
+          'conversation_id': p.conversationId,
+          'sender_user_id': p.sender,
+          'msg_id': p.msgId,
+          'block': -1,
+          'data': data,
+        });
+      });
+
+  @override
+  Future<void> savePhotoBlock(
+    String conversationId,
+    int sender,
+    int msgId,
+    int block,
+    Uint8List data,
+  ) => _db.insert('photo_data', {
+    'conversation_id': conversationId,
+    'sender_user_id': sender,
+    'msg_id': msgId,
+    'block': block,
+    'data': data,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<Uint8List?> loadPhoto(
+    String conversationId,
+    int sender,
+    int msgId, {
+    bool blocks = false,
+  }) async {
+    final rows = await _db.query(
+      'photo_data',
+      columns: ['data'],
+      where: '$_oneMessage AND block ${blocks ? '>= 0' : '= -1'}',
+      whereArgs: [conversationId, sender, msgId],
+      orderBy: 'block ASC',
+    );
+    if (rows.isEmpty) return null;
+    final out = BytesBuilder();
+    for (final r in rows) {
+      out.add(r['data'] as List<int>);
+    }
+    return out.toBytes();
+  }
+
+  @override
+  Future<void> saveRecent(KeptFrame k) => _db.insert('recent', {
+    'room': k.room,
+    'msg_id': k.msgId,
+    'heard_ms': k.heardAt.millisecondsSinceEpoch,
+    'from_board': k.fromBoard ? 1 : 0,
+    'frame': k.frame,
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> forgetRecent(KeptFrame k) => _db.delete(
+    'recent',
+    where: 'room = ? AND msg_id = ?',
+    whereArgs: [k.room, k.msgId],
+  );
+
+  @override
+  Future<void> forgetRecentBefore(DateTime cutoff) => _db.delete(
+    'recent',
+    where: 'heard_ms < ?',
+    whereArgs: [cutoff.millisecondsSinceEpoch],
+  );
+
+  @override
   Future<void> upsertConversation(Conversation c) =>
       _db.insert('conversations', {
         'id': c.id,
@@ -377,10 +647,13 @@ class SqliteChatRepository implements ChatRepository {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
   @override
-  Future<void> deleteConversation(String id) async {
-    await _db.delete('messages', where: 'conversation_id = ?', whereArgs: [id]);
-    await _db.delete('conversations', where: 'id = ?', whereArgs: [id]);
-  }
+  Future<void> deleteConversation(String id) => _db.transaction((t) async {
+    await t.delete('recent', where: 'room = ?', whereArgs: [id]);
+    for (final table in ['messages', 'photos', 'photo_data']) {
+      await t.delete(table, where: 'conversation_id = ?', whereArgs: [id]);
+    }
+    await t.delete('conversations', where: 'id = ?', whereArgs: [id]);
+  });
 
   @override
   Future<void> upsertMessage(String conversationId, ChatMessage m) =>
@@ -411,11 +684,15 @@ class SqliteChatRepository implements ChatRepository {
 
   @override
   Future<void> deleteMessage(String conversationId, ChatMessage m) =>
-      _db.delete(
-        'messages',
-        where: 'conversation_id = ? AND sender_user_id = ? AND msg_id = ?',
-        whereArgs: [conversationId, m.senderUserId, m.msgId],
-      );
+      _db.transaction((t) async {
+        for (final table in ['messages', 'photos', 'photo_data']) {
+          await t.delete(
+            table,
+            where: _oneMessage,
+            whereArgs: [conversationId, m.senderUserId, m.msgId],
+          );
+        }
+      });
 
   @override
   Future<void> upsertPeer(Peer peer) => _db.insert('peers', {
@@ -429,6 +706,10 @@ class SqliteChatRepository implements ChatRepository {
     'key_changed_from': peer.keyChangedFrom,
     'extra': peer.encodeExtra(),
   }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  @override
+  Future<void> deletePeer(int userId) =>
+      _db.delete('peers', where: 'user_id = ?', whereArgs: [userId]);
 
   @override
   Future<void> setSetting(String key, String value) => _db.insert('settings', {

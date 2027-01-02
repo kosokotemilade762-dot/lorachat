@@ -3,6 +3,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import '../../chat/chat_service.dart';
 import '../../chat/models.dart';
+import '../../protocol/payloads.dart' show PlaceType;
 import '../../theme/app_colors.dart';
 import '../../theme/app_icons.dart';
 import '../../theme/app_motion.dart';
@@ -69,6 +70,46 @@ class PersonMarker extends StatelessWidget {
         child: SizedBox.square(
           dimension: AppSizes.minTapTarget,
           child: Center(child: dot),
+        ),
+      ),
+    );
+  }
+}
+
+/// A place on the map or radar: its icon on a rounded square, so it doesn't
+/// look like a person. A meet-up is filled in: it's the one to go to.
+class PlaceMarker extends StatelessWidget {
+  const PlaceMarker({super.key, required this.place, this.onTap});
+  final Place place;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final meet = place.kind == PlaceType.meetUp;
+    return Semantics(
+      button: onTap != null,
+      label: 'Place: ${place.label}',
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox.square(
+          dimension: AppSizes.minTapTarget,
+          child: Center(
+            child: Container(
+              width: AppSizes.mapMarker - 8,
+              height: AppSizes.mapMarker - 8,
+              decoration: BoxDecoration(
+                color: meet ? AppColors.accent : AppColors.surfaceRaised,
+                borderRadius: BorderRadius.circular(AppSizes.radiusSmall),
+                border: Border.all(color: AppColors.accent, width: 2),
+              ),
+              child: Icon(
+                AppIcons.place(place.kind),
+                size: AppSizes.iconDense,
+                color: meet ? AppColors.textOnAccent : AppColors.textPrimary,
+              ),
+            ),
+          ),
         ),
       ),
     );

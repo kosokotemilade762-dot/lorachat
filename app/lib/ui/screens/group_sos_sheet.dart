@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../chat/chat_service.dart';
+import '../../chat/chat_store.dart';
 import '../../chat/models.dart';
 import '../../link/node_link.dart';
 import '../../location/location_service.dart';
+import '../../net/internet_link.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_sizes.dart';
 import '../routes.dart';
@@ -49,7 +52,11 @@ Future<void> _start(
     isScrollControlled: true,
     builder: (sheet) {
       final text = Theme.of(sheet).textTheme;
-      final connected = sheet.watch<NodeLink>().state == LinkState.connected;
+      final group = sheet.read<ChatStore>().conversation(groupId ?? '');
+      sheet.watch<InternetLink?>();
+      final connected =
+          sheet.watch<NodeLink>().state == LinkState.connected ||
+          group != null && sheet.read<ChatService>().worksOnline(group);
       return SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: AppSizes.pagePadding),

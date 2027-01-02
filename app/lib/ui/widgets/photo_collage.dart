@@ -12,6 +12,8 @@ import '../../theme/app_sizes.dart';
 import '../format.dart';
 import '../routes.dart';
 import 'avatar_art.dart';
+import 'empty_state.dart';
+import 'mascot_view.dart';
 
 /// Every loaded photo in your chat with [userId], both directions, newest
 /// first. Deleted and disappeared ones are gone from here too.
@@ -128,7 +130,7 @@ class PhotoCollage extends StatelessWidget {
     label: 'Photo ${i + 1} of ${photos.length}. Tap to view',
     child: GestureDetector(
       onTap: () => Navigator.of(context).push(
-        slideRoute<void>(PhotoViewer(photos: photos, start: i)),
+        slideRoute<void>(PhotoViewer(userId: userId, photos: photos, start: i)),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppSizes.radiusSmall),
@@ -150,7 +152,13 @@ class PhotoCollage extends StatelessWidget {
 
 /// One photo at a time, swipe for the next.
 class PhotoViewer extends StatefulWidget {
-  const PhotoViewer({super.key, required this.photos, required this.start});
+  const PhotoViewer({
+    super.key,
+    required this.userId,
+    required this.photos,
+    required this.start,
+  });
+  final int userId;
   final List<ChatMessage> photos;
   final int start;
 
@@ -170,7 +178,25 @@ class _PhotoViewerState extends State<PhotoViewer> {
 
   @override
   Widget build(BuildContext context) {
-    final m = widget.photos[_at];
+    // A disappearing photo leaves an open viewer too.
+    final here = photosWith(context.watch<ChatStore>(), widget.userId);
+    final photos = widget.photos.where(here.contains).toList();
+    if (photos.isEmpty) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: EmptyState(
+              illustration: const MascotView(pose: MascotPose.waiting),
+              title: 'This photo is gone',
+              actionLabel: 'Close',
+              onAction: () => Navigator.of(context).maybePop(),
+            ),
+          ),
+        ),
+      );
+    }
+    final at = _at.clamp(0, photos.length - 1);
+    final m = photos[at];
     final text = Theme.of(context).textTheme;
     return Scaffold(
       body: SafeArea(
@@ -195,12 +221,12 @@ class _PhotoViewerState extends State<PhotoViewer> {
             Expanded(
               child: PageView.builder(
                 controller: _pages,
-                itemCount: widget.photos.length,
+                itemCount: photos.length,
                 onPageChanged: (i) => setState(() => _at = i),
                 itemBuilder: (_, i) => InteractiveViewer(
                   child: Center(
                     child: Image(
-                      image: photoImage(widget.photos[i]),
+                      image: photoImage(photos[i]),
                       width: double.infinity,
                       fit: BoxFit.contain,
                       filterQuality: FilterQuality.medium,
@@ -213,7 +239,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
               padding: const EdgeInsets.all(AppSizes.pagePadding),
               child: Text(
                 '${m.outgoing ? 'You' : m.senderName} · ${formatDay(m.at)} '
-                '${formatTime(m.at)} · ${_at + 1} of ${widget.photos.length}',
+                '${formatTime(m.at)} · ${at + 1} of ${photos.length}',
                 style: text.bodyMedium,
               ),
             ),

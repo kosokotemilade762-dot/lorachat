@@ -58,7 +58,19 @@ class HomeWidgets {
     for (final l in <Listenable>[store, link, settings, location]) {
       l.addListener(_later);
     }
+    _text = settings.widgetText;
+    settings.addListener(_textSwitched);
     _later();
+  }
+
+  bool _text = false;
+
+  /// Message text switched off: take it off the Home Screen now, not after
+  /// the next pause. The app may be closed before that.
+  void _textSwitched() {
+    final had = _text;
+    _text = settings.widgetText;
+    if (had && !_text) _push();
   }
 
   void _later() => _timer ??= Timer(_settle, () {
@@ -71,12 +83,12 @@ class HomeWidgets {
     final data = snapshot(now);
     final json = jsonEncode(data);
     if (json == _last) return; // nothing a widget shows has changed
-    _last = json;
     try {
       await _channel.invokeMethod<void>(
         'update',
         jsonEncode({...data, 'updated': formatTime(now)}),
       );
+      _last = json; // only now: a failed update is tried again
     } on MissingPluginException {
       // No widgets here.
     } on PlatformException catch (e) {
@@ -89,7 +101,7 @@ class HomeWidgets {
     final unread = store.activeConversations
         .where((c) => c.unread > 0 && !c.isMuted(now))
         .toList();
-    final connected = link.state == LinkState.connected;
+    final connected = link.state == LinkState.connected && !link.isPhones;
     final battery = batteryPercent(link.batteryMv);
     final near = store.peers
         .where((p) => !p.blocked && now.difference(p.lastSeen) < _nearby)
@@ -113,8 +125,8 @@ class HomeWidgets {
         for (final c in store.pinnedConversations.take(4))
           {
             'id': c.id,
-            'letter': _letter(c.title),
-            'line': c.unread > 0 ? '${c.title} · ${c.unread}' : c.title,
+            'letter': _letter(c.name),
+            'line': c.unread > 0 ? '${c.name} · ${c.unread}' : c.name,
           },
       ],
       'sos': location.sos != null,
@@ -129,7 +141,7 @@ class HomeWidgets {
         m != null &&
         !m.concealed &&
         m.timer == DisappearTimer.off;
-    return showText ? '${c.title}: ${m.text}' : '${c.title} · ${c.unread} new';
+    return showText ? '${c.name}: ${m.text}' : '${c.name} · ${c.unread} new';
   }
 
   /// In words, by signal bars: a number would change with every packet.
@@ -148,6 +160,7 @@ class HomeWidgets {
 
   void dispose() {
     _timer?.cancel();
+    settings.removeListener(_textSwitched);
     for (final l in <Listenable>[store, link, settings, location]) {
       l.removeListener(_later);
     }

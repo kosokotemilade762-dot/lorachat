@@ -137,6 +137,7 @@ class _ChatStyleScreenState extends State<ChatStyleScreen> {
       selected: selected,
       label: name,
       excludeSemantics: true,
+      onTap: onTap,
       child: InkResponse(
         onTap: onTap,
         radius: AppSizes.minTapTarget / 2 + 4,
@@ -164,7 +165,7 @@ class _ChatStyleScreenState extends State<ChatStyleScreen> {
           children: [
             ScreenHeader(
               title: 'Chat style',
-              subtitle: chat == null ? 'For every chat' : 'Only ${chat.title}',
+              subtitle: chat == null ? 'For every chat' : 'Only ${chat.name}',
             ),
             Expanded(
               child: ListView(
@@ -275,7 +276,7 @@ class _ChatStyleScreenState extends State<ChatStyleScreen> {
                           selected: bubble == c.toARGB32(),
                           fill: c,
                           onTap: () => _change(
-                            _style.copyWith(bubble: () => c.toARGB32()),
+                            _style.copyWith(bubble: c.toARGB32),
                           ),
                         ),
                     ],

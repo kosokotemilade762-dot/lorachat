@@ -16,6 +16,7 @@ import 'package:lorachat/protocol/frame.dart';
 import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/secret_store.dart';
 
+import '../support/group.dart';
 import 'chat_service_test.dart' show Harness;
 import 'replies_reactions_test.dart' show FakeSink, openLastSend;
 
@@ -160,7 +161,7 @@ void main() {
       });
     });
 
-    test('urgent in #mesh is an ordinary message (no repeating alert)', () {
+    test('with "Hide message text" on, no notification says what it is', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         final sink = FakeSink();
@@ -169,7 +170,37 @@ void main() {
           service: h.service,
           sink: sink,
         )..start();
-        n.meshEnabled = true;
+        n.hideText = true;
+        fake.flushMicrotasks();
+        h.connect(fake);
+        joinGroup(fake, h.service);
+        sink.shown.clear();
+        final ada = h.peerNamed('Ada');
+        final dm = h.service.openDirect(h.store.peer(ada.userId)!);
+        h.store.addMessage(dm, incoming(1, ada.userId, 'Ada'));
+        h.store.addMessage(
+          testGroup,
+          incoming(2, ada.userId, 'Ada'),
+        );
+        fake.flushMicrotasks();
+        expect(sink.shown.length, greaterThanOrEqualTo(2));
+        for (final a in sink.shown) {
+          expect('${a.title} ${a.body}', isNot(contains('call me now')));
+        }
+        expect(sink.shown.first.title, contains('Ada'));
+        n.dispose();
+      });
+    });
+
+    test('nothing in #mesh alerts, urgent or not', () {
+      fakeAsync((fake) {
+        final h = Harness(fake, world, identity);
+        final sink = FakeSink();
+        final n = MessageNotifier(
+          store: h.store,
+          service: h.service,
+          sink: sink,
+        )..start();
         fake.flushMicrotasks();
         final ada = h.peerNamed('Ada');
         h.store.addMessage(
@@ -177,14 +208,13 @@ void main() {
           incoming(3, ada.userId, 'Ada'),
         );
         fake.flushMicrotasks();
-        expect(sink.shown.single.urgent, isFalse);
         fake.elapse(const Duration(minutes: 2));
-        expect(sink.shown, hasLength(1));
+        expect(sink.shown, isEmpty);
         n.dispose();
       });
     });
 
-    test('long-press send: the DM goes out as URGENT; #mesh says no', () {
+    test('long-press send: the DM goes out as URGENT', () {
       fakeAsync((fake) {
         final h = Harness(fake, world, identity);
         h.connect(fake);
@@ -210,12 +240,6 @@ void main() {
         fake.flushMicrotasks();
         expect(inner!.urgent, isTrue);
         expect(inner!.text, 'come to gate B');
-
-        h.service
-            .sendText(ChatService.meshRoomId, 'hey', urgent: true)
-            .then((e) => err = e);
-        fake.flushMicrotasks();
-        expect(err, contains('direct messages and private rooms'));
         h.link.disconnect();
         h.service.dispose();
       });

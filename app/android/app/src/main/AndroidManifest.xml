@@ -7,8 +7,10 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Bluetooth mode: lets other LoRaChat phones find this one (DECISIONS #104). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
-    <!-- Phase 6c: map tiles download over the internet (when there is any). -->
+    <!-- Messages over internet relays (DECISIONS #135), and the map download (Phase 6c). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- QR scanning (DECISIONS #82): camera only. The camera plugin also asks for the
          microphone and old-style storage; a QR scanner needs neither. -->
@@ -23,6 +25,10 @@
          until it's acknowledged (DECISIONS #88). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Keeps the board connected with the screen off (DECISIONS #117). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
@@ -56,10 +62,20 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Swiping the app away stops it too: the Bluetooth link lives in the app. -->
+        <service
+            android:name=".BoardLinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
+            android:stopWithTask="true" />
         <!-- flutter_local_notifications: handles the notification Reply action. -->
         <receiver
             android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
+        <!-- The same: meet-up reminders while the app is closed (DECISIONS #122). -->
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <!-- Home Screen widgets (DECISIONS #94), HomeWidgets.kt. -->
         <receiver
             android:exported="false"

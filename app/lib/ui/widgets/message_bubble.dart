@@ -17,6 +17,7 @@ import 'location_bubble.dart';
 import 'thumbnail_bubble.dart';
 import 'message_effects.dart';
 import 'message_extras.dart';
+import 'full_photo.dart';
 import 'person_avatar.dart';
 import 'poll_bubble.dart';
 
@@ -36,6 +37,7 @@ class MessageBubble extends StatefulWidget {
     this.animateIn = false,
     this.onRetry,
     this.onLoadImage,
+    this.photo,
     this.hasQuote = false,
     this.quoted,
     this.myUserId = 0,
@@ -59,6 +61,9 @@ class MessageBubble extends StatefulWidget {
 
   /// Thumbnails: tap to load / try again.
   final VoidCallback? onLoadImage;
+
+  /// The full photo behind a picture, if there is one.
+  final PhotoActions? photo;
 
   /// True for replies: [quoted] is the original, or null if it isn't on this phone.
   final bool hasQuote;
@@ -112,6 +117,7 @@ class _MessageBubbleState extends State<MessageBubble>
       return ThumbnailBubbleContent(
         message: m,
         onLoad: m.outgoing ? null : widget.onLoadImage,
+        photo: widget.photo,
       );
     }
     if (m.location != null) return LocationBubbleContent(message: m);
@@ -162,11 +168,16 @@ class _MessageBubbleState extends State<MessageBubble>
           button: true,
           label: 'Replay ${m.effect.label}',
           excludeSemantics: true,
+          onTap: () => setState(() => _replay++),
           child: InkResponse(
             radius: AppSizes.minTapTarget / 2,
             onTap: () => setState(() => _replay++),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Container(
+              constraints: const BoxConstraints(
+                minHeight: AppSizes.minTapTarget,
+                minWidth: AppSizes.minTapTarget,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -336,6 +347,28 @@ class _MessageBubbleState extends State<MessageBubble>
                 ),
               ),
             ),
+          if (m.missedFrom != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                m.copied
+                    ? 'Passed on by ${m.missedFrom}'
+                    : m.missedFrom == ChatMessage.fromNet
+                    ? 'Missed · from the internet'
+                    : "Missed · from ${m.missedFrom}'s phone",
+                style: text.labelMedium?.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          if (m.otherBoard)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                "Not from ${m.senderName}'s own board: may be someone else",
+                style: text.labelMedium?.copyWith(color: AppColors.warning),
+              ),
+            ),
           if (widget.hasQuote)
             QuoteBlock(quoted: widget.quoted),
           _body(context),
@@ -406,10 +439,13 @@ class _MessageBubbleState extends State<MessageBubble>
                 ),
                 const SizedBox(width: AppSizes.gap),
               ] else
-                Text(
-                  formatOutgoingTimes(m),
-                  style: text.labelMedium?.copyWith(
-                    color: BubbleStyle.of(context).text,
+                // Wraps: "carried by 2 phones" is long for a narrow bubble.
+                Flexible(
+                  child: Text(
+                    formatOutgoingTimes(m),
+                    style: text.labelMedium?.copyWith(
+                      color: BubbleStyle.of(context).text,
+                    ),
                   ),
                 ),
               ..._tail(context),

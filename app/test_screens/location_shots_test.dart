@@ -1,11 +1,12 @@
 // Map / Find / SOS screens to PNG for design review (not run in CI).
 //   flutter test test_screens --dart-define=SHOTS=/some/dir
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lorachat/chat/chat_service.dart';
+import 'package:http/http.dart' as http;
 import 'package:lorachat/crypto/mesh_crypto.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
@@ -13,6 +14,7 @@ import 'package:lorachat/geo/geo.dart';
 import 'package:lorachat/main.dart';
 import 'package:lorachat/map/tile_store.dart';
 import 'package:lorachat/notify/notification_sink.dart';
+import 'package:lorachat/protocol/payloads.dart';
 import 'package:lorachat/storage/chat_repository.dart';
 import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/ui/screens/find_screen.dart';
@@ -23,13 +25,14 @@ import '../test/chat/location_test.dart' show FakePositions, here, fixAt;
 import '../test/ui/map_flow_test.dart' show FakeHeadings;
 import 'screenshots_test.dart' show framed, loadFonts, outDir, shot;
 
-/// No internet or path_provider in tests: tiles fail quietly, no cache.
+/// No internet or path_provider in tests: an empty map.
 class _NoTiles implements TileStore {
   @override
-  final TileProvider provider = NetworkTileProvider(
-    silenceExceptions: true,
-    cachingProvider: const DisabledMapCachingProvider(),
-  );
+  final sources = const vt.TileProviders({});
+  @override
+  int get version => 0;
+  @override
+  bool get hasTiles => false;
   @override
   bool get canDownload => true;
   @override
@@ -41,7 +44,8 @@ class _NoTiles implements TileStore {
   @override
   bool hasArea(GeoPoint p) => false;
   @override
-  Stream<TileProgress> download(GeoPoint center) => const Stream.empty();
+  Stream<TileProgress> download(GeoPoint center, {http.Client? client}) =>
+      const Stream.empty();
   @override
   Future<void> clear() async {}
 }
@@ -78,7 +82,7 @@ void main() {
     final positions = FakePositions();
     final headings = FakeHeadings();
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: link,
       repo: repo,
@@ -86,14 +90,14 @@ void main() {
       positions: positions,
       headings: headings,
       tiles: _NoTiles(),
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
     await tester.pumpWidget(framed(buildApp(services)));
     await tester.pump();
 
-    link.startScan();
+    unawaited(link.startScan());
     await tester.pump(const Duration(seconds: 3));
-    link.connect(link.discovered.first);
+    unawaited(link.connect(link.discovered.first));
     await tester.pump(const Duration(seconds: 3));
     await services.location.start();
     positions.emit(fixAt(here));
@@ -103,6 +107,11 @@ void main() {
     }
     await link.simulateSos();
     await tester.pump(const Duration(milliseconds: 600));
+    // Or its full-screen alert would be in every picture.
+    for (final p in services.store.unacknowledgedSos.toList()) {
+      services.store.acknowledgeSos(p.message.msgId);
+    }
+    await settle(tester);
 
     await tester.tap(find.text('Map'));
     await settle(tester);
@@ -132,11 +141,67 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await shot(tester, '34_map_street');
 
+    // Places (DECISIONS #122).
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    // With its key, or nothing could be sent there.
+    await tester.runAsync(
+      () => services.service.joinRoom(
+        DemoWorld.crewRoom,
+        DemoWorld.crewPassword,
+      ),
+    );
+    for (final (i, (type, name, north, east)) in [
+      (PlaceType.bathroom, '', 14000, 4000),
+      (PlaceType.water, '', -9000, 14000),
+      (PlaceType.food, 'Taco truck', 4000, -19000),
+      (PlaceType.firstAid, '', -16000, -9000),
+      (PlaceType.parking, 'Row 12', 26000, -14000),
+      (PlaceType.exit, '', 24000, 17000),
+      (PlaceType.meetUp, 'By the big tree', -4000, 6000),
+    ].indexed) {
+      services.store.applyPlace(
+        'room:#crew',
+        PlaceBody(
+          id: i + 1,
+          by: ada.userId,
+          at: now - 600 - i,
+          latE7: here.latE7 + north,
+          lonE7: here.lonE7 + east,
+          type: type.code,
+          here: true,
+          name: name,
+          meetAt: type == PlaceType.meetUp ? now + 3600 : 0,
+        ),
+      );
+    }
+    await settle(tester);
+    await shot(tester, '40_places_street');
+    await tester.tap(find.bySemanticsLabel('Place: By the big tree'));
+    await settle(tester);
+    await shot(tester, '41_place_sheet');
+    await tester.tapAt(const Offset(20, 100));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Places'));
+    await settle(tester);
+    await shot(tester, '42_places_list');
+    await tester.tap(find.text('Mark where I am'));
+    await settle(tester);
+    await tester.tap(find.text('Meet-up').last);
+    await settle(tester);
+    await shot(tester, '43_add_place');
+    await tester.tapAt(const Offset(20, 60));
+    await settle(tester);
+    services.settings.mapRadar = true;
+    await settle(tester);
+    await shot(tester, '44_places_radar');
+    services.settings.mapRadar = false;
+    await settle(tester);
+
     // Thread with location bubbles + the share sheet.
     final nav = Navigator.of(tester.element(find.byType(Scaffold).first));
     nav.push(
       slideRoute<void>(
-        const ThreadScreen(conversationId: ChatService.meshRoomId),
+        const ThreadScreen(conversationId: 'room:#crew'),
       ),
     );
     await settle(tester);
@@ -146,7 +211,7 @@ void main() {
     await tester.tap(find.text('Share live for 1 hour'));
     await settle(tester);
     await tester.pump(const Duration(seconds: 2));
-    await shot(tester, '36_thread_mesh_sos_live');
+    await shot(tester, '36_thread_live');
     nav.pop();
     await settle(tester);
     nav.push(

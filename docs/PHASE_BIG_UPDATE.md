@@ -12,7 +12,8 @@ Branch `feature/big-update`, app 0.6.0. DECISIONS #88–#94.
   "iOS app (unsigned)" → `LoRaChat-ipa`.
 - **The database is upgraded on first start.** To go back to an older version you have to
   uninstall the app, which deletes your chats. Try it on a test phone first.
-- The firmware didn't change. You don't have to flash the boards.
+- **Flash both boards too** (changed on 2026-12-22, #99). From Actions → "Firmware":
+  `lorachat-fw-rak3172` (board v2) or `lorachat-fw-e220` (board v1), offset 0x0.
 - No second phone? Use **Board → Use the demo board**. The demo people vote, answer an SOS and
   have profiles. Room `#crew`, password `backstage`.
 
@@ -65,7 +66,17 @@ Branch `feature/big-update`, app 0.6.0. DECISIONS #88–#94.
 | 26 | Android: Settings → **Home Screen widgets** → add all four | They show names and counts. Tapping opens the right place. The SOS widget only opens the hold button. |
 | 27 | Turn the board off | The board widget changes within a few seconds while the app runs. |
 
-**Pass overall:** 1–27. The ones that matter most: **1** (no lost chats), **13–14**
+### After the code review (2026-12-22)
+
+| # | Do this | Pass looks like |
+|---|---|---|
+| 28 | Android: lock phone B with a PIN, send an SOS from A, tap **I see it** on B | B goes back to its lock screen. You can't reach the chats without the PIN. |
+| 29 | Map → find a friend, turn the phone on its side | The arrow keeps pointing at the friend (Android and iPhone). |
+| 30 | Android: turn message text on the widgets off | The text leaves the Home Screen at once. |
+| 31 | RAK3172 boards: send 10 messages | None says "failed" if it arrived on the other phone. |
+| 32 | Save a map on WiFi, turn on airplane mode, open the map | Streets and street names still show. |
+
+**Pass overall:** 1–32. The ones that matter most: **1** (no lost chats), **13–14**
 (messages really go away) and **17–21** (SOS).
 
 ## iPhone widget test (separate)

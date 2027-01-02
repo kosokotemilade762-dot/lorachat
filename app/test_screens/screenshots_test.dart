@@ -1,5 +1,6 @@
 // Renders key screens to PNG for design review (not run in CI).
 //   flutter test test_screens --dart-define=SHOTS=/some/dir
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
@@ -78,7 +79,7 @@ void main() {
       return DemoWorld.create(random: Random(5), ackLossRate: 0);
     }))!;
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: FakeNodeLink(
         world: world,
@@ -91,28 +92,21 @@ void main() {
       repo: MemoryChatRepository(),
       secrets: MemorySecretStore(),
       ackWaits: const [Duration(seconds: 6)],
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
     final link = services.link as FakeNodeLink;
     final store = services.store;
     await tester.pumpWidget(framed(buildApp(services)));
     await tester.pump();
+    await tester.tap(find.text('Skip')); // the tutorial of a first start
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     await shot(tester, '00_onboarding');
     await tester.enterText(find.byType(TextField), 'Zoë');
     await tester.pump();
-    await tester.tap(find.text('Get on the air'));
+    await tester.tap(find.text('Find my board')); // starts scanning by itself
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump();
-    await tester.pump();
-    await shot(tester, '01_no_board');
-
-    await tester.tap(find.text('Pair board'));
-    for (var i = 0; i < 3; i++) {
-      await tester.pump(const Duration(milliseconds: 300));
-    }
-    await tester.tap(find.text('Pair board'));
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 2500));
     await tester.pump(const Duration(milliseconds: 500));
     await shot(tester, '02_scanning');
@@ -131,13 +125,21 @@ void main() {
     store.ensureDirect(ada);
     store.ensureDirect(sam);
 
-    await tester.tap(find.text('Chats'));
+    // The first board asks who to write to.
+    await tester.tapAt(const Offset(20, 60));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.text('Chats').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
     await shot(tester, '04_chats_list');
 
-    await tester.tap(find.text('#mesh'));
+    // No chat yet: a button in the middle instead of the round one.
+    await tester.tap(find.text('New message').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.text('Ada').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
@@ -157,6 +159,10 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pump();
     await shot(tester, '07_thread_after');
+    // A late receipt celebrates now, over the whole screen.
+    for (var i = 0; i < 20 && find.text("You're on the air").evaluate().isNotEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
 
     // Back to chats, join #crew via the sheet.
     await tester.tap(find.byTooltip('Back'));
@@ -174,10 +180,14 @@ void main() {
     await tester.pump();
     await shot(tester, '09_join_room');
     await tester.tap(find.text('Join room'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
-    await tester.pump();
+    // The room key is made on another isolate, in real time.
+    for (var i = 0; i < 100 && find.byTooltip('Back').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     await tester.pump(const Duration(seconds: 20));
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
@@ -185,7 +195,7 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.text('Settings'));
+    await tester.tap(find.text('Settings').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
@@ -198,12 +208,14 @@ void main() {
       await tester.pump();
     }
 
-    await tester.tap(find.text('People'));
+    await tester.tap(find.text('People').last);
     await go();
     await shot(tester, '12_people');
     await tester.tap(find.text('Ada'));
     await go();
     await shot(tester, '13_contact');
+    await tester.ensureVisible(find.text('Compare fingerprints instead'));
+    await go();
     await tester.tap(find.text('Compare fingerprints instead'));
     await go();
     await shot(tester, '14_compare_dialog');
@@ -211,11 +223,13 @@ void main() {
     await go();
     await tester.tap(find.byTooltip('Back'));
     await go();
-    link.simulateKeyChange();
+    unawaited(link.simulateKeyChange());
     await tester.pump(const Duration(milliseconds: 300));
     await go();
     await shot(tester, '15_people_key_change');
-    await tester.tap(find.text('New key · verify before trusting'));
+    await tester.ensureVisible(find.text('New key · verify before trusting').first);
+    await go();
+    await tester.tap(find.text('New key · verify before trusting').first);
     await go();
     await shot(tester, '16_contact_key_change');
     await tester.tap(find.byTooltip('Back'));
@@ -224,9 +238,13 @@ void main() {
     await go();
     await shot(tester, '17_my_code');
     ScanScreen.useCamera = false; // no camera plugin in tests
-    await tester.tap(find.text("Scan someone's code"));
+    await tester.ensureVisible(find.text("Scan someone's code").first);
     await go();
-    await tester.tap(find.text("Kofi's code"));
+    await tester.tap(find.text("Scan someone's code").first);
+    await go();
+    await tester.ensureVisible(find.text("Kofi's code").first);
+    await go();
+    await tester.tap(find.text("Kofi's code").first);
     await go();
     await shot(tester, '18_after_scan');
 

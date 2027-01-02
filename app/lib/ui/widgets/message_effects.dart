@@ -52,9 +52,7 @@ class _BubbleEffectState extends State<BubbleEffect>
     super.initState();
     if (!widget.play || widget.effect == MessageEffect.hidden) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _start();
-      widget.onPlayed?.call();
+      if (mounted) _start(onStarted: widget.onPlayed);
     });
   }
 
@@ -67,13 +65,21 @@ class _BubbleEffectState extends State<BubbleEffect>
     });
   }
 
-  void _start() {
-    AppHaptics.effect(widget.effect);
-    if (widget.effect.fullScreen) {
-      showScreenEffect(context, widget.effect);
-    } else {
+  /// [onStarted] runs once it really plays: it may have to wait its turn.
+  void _start({VoidCallback? onStarted}) {
+    if (!widget.effect.fullScreen) {
       _c.forward(from: 0);
+    } else if (!showScreenEffect(context, widget.effect)) {
+      if (_waiting.length >= _maxWaiting) return; // plays next time instead
+      _waiting.add(() {
+        if (!mounted) return false;
+        _start(onStarted: onStarted);
+        return true;
+      });
+      return;
     }
+    AppHaptics.effect(widget.effect);
+    onStarted?.call();
   }
 
   @override
@@ -191,12 +197,19 @@ class HiddenText extends StatelessWidget {
 
 OverlayEntry? _screenEffect;
 
+/// Effects that wait for the running one; each says whether it started.
+final List<bool Function()> _waiting = [];
+const _maxWaiting = 2;
+
 /// Confetti, fireworks or lasers over the whole screen. Touches go through it.
-/// One at a time; with reduced motion the screen only tints and fades.
-void showScreenEffect(BuildContext context, MessageEffect effect) {
-  if (_screenEffect != null) return;
+/// One at a time: returns false when another one is still running. With reduced
+/// motion the screen only tints and fades.
+bool showScreenEffect(BuildContext context, MessageEffect effect) {
+  if (_screenEffect != null) return false;
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
-  if (overlay == null) return;
+  if (overlay == null) return true;
+  // Read now: the chat may be closed while it still plays.
+  final reduced = AppMotion.reduced(context);
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => Positioned.fill(
@@ -204,11 +217,12 @@ void showScreenEffect(BuildContext context, MessageEffect effect) {
         child: ExcludeSemantics(
           child: _ScreenEffect(
             effect: effect,
-            reduced: AppMotion.reduced(context),
+            reduced: reduced,
             onDone: () {
               if (_screenEffect != entry) return;
               _screenEffect = null;
               entry.remove();
+              while (_waiting.isNotEmpty && !_waiting.removeAt(0)()) {}
             },
           ),
         ),
@@ -217,6 +231,7 @@ void showScreenEffect(BuildContext context, MessageEffect effect) {
   );
   _screenEffect = entry;
   overlay.insert(entry);
+  return true;
 }
 
 class _ScreenEffect extends StatefulWidget {

@@ -21,18 +21,27 @@ import '../widgets/empty_state.dart';
 import '../widgets/location_marks.dart';
 import '../widgets/mascot_view.dart';
 import '../widgets/screen_header.dart';
+import 'places_sheet.dart';
 import 'thread_screen.dart';
 
 /// Opens the compass that leads you to [userId]'s last shared position.
 Future<void> openFind(BuildContext context, int userId) =>
     Navigator.of(context).push(slideRoute<void>(FindScreen(userId: userId)));
 
-/// A big arrow that points at the person, plus distance and direction.
+/// The same for a place on the map.
+Future<void> openFindPlace(BuildContext context, GroupPlace p) =>
+    Navigator.of(context).push(slideRoute<void>(FindScreen.place(p)));
+
+/// A big arrow that points at the person or place, plus distance and direction.
 /// Uses the phone's compass; without one, the arrow is drawn relative to
 /// north and the dial says so.
 class FindScreen extends StatefulWidget {
-  const FindScreen({super.key, required this.userId});
-  final int userId;
+  const FindScreen({super.key, required int this.userId}) : place = null;
+  const FindScreen.place(GroupPlace this.place, {super.key}) : userId = null;
+
+  /// Who to find, or null for a [place].
+  final int? userId;
+  final GroupPlace? place;
 
   @override
   State<FindScreen> createState() => _FindScreenState();
@@ -67,8 +76,17 @@ class _FindScreenState extends State<FindScreen> {
     });
     // Keeps "updated 2 min ago" fresh.
     _tick = Timer.periodic(AppMotion.locationTick, (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      _askThem(loc);
+      setState(() {});
     });
+    _askThem(loc);
+  }
+
+  /// Asks a person for newer positions. A place doesn't move.
+  void _askThem(LocationService loc) {
+    final id = widget.userId;
+    if (id != null) loc.find(id);
   }
 
   @override
@@ -89,32 +107,65 @@ class _FindScreenState extends State<FindScreen> {
     final store = context.watch<ChatStore>();
     final loc = context.watch<LocationService>();
     final now = context.read<NodeLink>().now();
-    final target = store.locationOf(widget.userId);
-    final name =
-        target?.name ?? store.peer(widget.userId)?.displayName ?? 'Someone';
+    final String name;
+    final String? chat;
+    final SharedLocation? target;
+    String? about;
+    final tapped = widget.place;
+    if (tapped != null && store.conversation(tapped.conversationId) == null) {
+      // You left the group meanwhile.
+      (name, chat, target) = (tapped.place.label, null, null);
+    } else if (tapped != null) {
+      final p =
+          store.place(tapped.conversationId, tapped.place.id) ?? tapped;
+      name = p.place.label;
+      chat = p.conversationId;
+      target = SharedLocation(
+        kind: LocationKind.pin,
+        updatedAt: now,
+        point: p.place.point,
+      );
+      about = p.place.here
+          ? placeLine(p, null, now)
+          : placeByLine(store, p.place, now);
+    } else {
+      final person = store.locationOf(widget.userId!);
+      name =
+          person?.name ?? store.peer(widget.userId!)?.displayName ?? 'Someone';
+      chat = person?.conversationId;
+      target = person?.location;
+    }
 
     Widget body;
     if (target == null) {
-      body = const EmptyState(
-        illustration: MascotView(pose: MascotPose.waiting),
-        title: "They haven't shared a location",
+      body = EmptyState(
+        illustration: const MascotView(pose: MascotPose.waiting),
+        title: widget.place == null
+            ? "They haven't shared a location"
+            : 'You left the group this place belongs to',
       );
     } else if (loc.fix == null) {
       final denied = loc.access != null && loc.access != LocationAccess.granted;
       body = EmptyState(
         illustration: const MascotView(pose: MascotPose.searching),
         title: denied
-            ? 'Allow location to find people'
+            ? 'Allow location to find your way'
             : 'Finding your position…',
         actionLabel: denied ? 'Open settings' : null,
         onAction: denied ? loc.openSettings : null,
       );
     } else {
-      body = _compass(context, loc.fix!, target, now, loc.usingDemoPosition);
+      body = _compass(
+        context,
+        loc.fix!,
+        target,
+        now,
+        loc.usingDemoPosition,
+        about,
+      );
     }
 
-    final sos =
-        target?.location.kind == LocationKind.sos && !target!.location.ended;
+    final sos = target?.kind == LocationKind.sos && !target!.ended;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -123,12 +174,12 @@ class _FindScreenState extends State<FindScreen> {
               title: 'Find $name',
               subtitle: sos ? 'Needs help' : null,
               actions: [
-                if (target != null)
+                if (chat != null)
                   IconButton(
                     tooltip: 'Message',
                     onPressed: () => Navigator.of(context).push(
                       slideRoute<void>(
-                        ThreadScreen(conversationId: target.conversationId),
+                        ThreadScreen(conversationId: chat!),
                       ),
                     ),
                     icon: Icon(
@@ -151,12 +202,12 @@ class _FindScreenState extends State<FindScreen> {
   Widget _compass(
     BuildContext context,
     GeoFix me,
-    PersonLocation target,
+    SharedLocation l,
     DateTime now,
     bool demoPosition,
+    String? about,
   ) {
     final text = Theme.of(context).textTheme;
-    final l = target.location;
     final there = l.point!;
     final distance = Geo.distanceM(me.point, there);
     final bearing = Geo.bearingDeg(me.point, there);
@@ -203,6 +254,7 @@ class _FindScreenState extends State<FindScreen> {
       else if (l.accuracyM > 0)
         '±${l.accuracyM} m',
       if (l.kind == LocationKind.live && l.isActive(now)) 'live',
+      if (l.via != null) 'via ${l.via}',
     ].join(' · ');
 
     return Padding(
@@ -255,7 +307,8 @@ class _FindScreenState extends State<FindScreen> {
           ),
           const SizedBox(height: AppSizes.gap),
           Text(
-            details,
+            about ?? details,
+            textAlign: TextAlign.center,
             style: text.bodyMedium?.copyWith(color: AppColors.textSecondary),
           ),
           if (l.rssi != null) ...[
@@ -270,9 +323,9 @@ class _FindScreenState extends State<FindScreen> {
           if (l.kind == LocationKind.sos && l.note.isNotEmpty) ...[
             const SizedBox(height: AppSizes.gap),
             Text(
-              sosLine(l),
+              l.sosLine,
               textAlign: TextAlign.center,
-              style: text.bodyLarge?.copyWith(color: AppColors.sos),
+              style: text.bodyLarge?.copyWith(color: AppColors.sosText),
             ),
           ],
           if (age > AppMotion.locationStaleAfter)
@@ -281,6 +334,13 @@ class _FindScreenState extends State<FindScreen> {
               AppIcons.timer,
               'This position is ${formatLocationAge(l.updatedAt, now)}. '
               'They may have moved.',
+            ),
+          if (now.difference(me.at) > AppMotion.locationStaleAfter)
+            _note(
+              context,
+              AppIcons.gps,
+              'Your own position is from ${formatLocationAge(me.at, now)}. If '
+              'you moved since, the arrow is off until GPS catches up.',
             ),
           if (_noCompass)
             _note(

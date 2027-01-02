@@ -91,12 +91,12 @@ class _RadioTestScreenState extends State<RadioTestScreen> {
     final now = context.read<NodeLink>().now();
     setState(() {
       switch (m) {
-        case BleTxDone t when t.msgId == _pingId:
+        case final BleTxDone t when t.msgId == _pingId:
           _pingStatus = t.status == TxStatus.sent
               ? 'Sent over LoRa. Waiting for answers…'
               : 'Board refused it (${_statusName(t.status)}). Try again.';
           _addLog('TX_DONE ping: ${_statusName(t.status)}');
-        case BleRecv r:
+        case final BleRecv r:
           Frame f;
           try {
             f = Frame.decode(r.frame);
@@ -139,7 +139,7 @@ class _RadioTestScreenState extends State<RadioTestScreen> {
       _pongs.clear();
       _addLog('PING sent, id ${id.toRadixString(16).padLeft(8, '0')}');
     });
-    await link.send(
+    final ok = await link.submit(
       BleSend(
         type: FrameType.ping,
         dst: broadcastId,
@@ -148,6 +148,12 @@ class _RadioTestScreenState extends State<RadioTestScreen> {
         payload: const PingPayload().encode(),
       ),
     );
+    if (ok || !mounted || _pingId != id) return;
+    AppHaptics.failed();
+    setState(() {
+      _pingStatus = 'Your board did not take it. Try again.';
+      _addLog('PING not sent');
+    });
   }
 
   @override

@@ -50,8 +50,9 @@ abstract class BleTransport {
   /// Boards advertising the LoRaChat service.
   Stream<BleDevice> scan();
 
-  /// Connects; cancelling the subscription disconnects.
-  Stream<BleConnState> connect(String id, {required Duration timeout});
+  /// Connects; cancelling the subscription disconnects. Without a [timeout] it
+  /// waits until the device is in range.
+  Stream<BleConnState> connect(String id, {required Duration? timeout});
 
   Future<int> requestMtu(String id, int mtu);
 

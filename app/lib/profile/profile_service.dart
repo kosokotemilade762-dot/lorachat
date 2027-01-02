@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -8,6 +7,7 @@ import '../chat/chat_service.dart';
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
 import '../media/image_shrink.dart';
+import '../protocol/image_payloads.dart';
 import '../protocol/payloads.dart';
 import 'avatar_code.dart';
 
@@ -24,7 +24,7 @@ class ProfileService extends ChangeNotifier {
       ..onProfile = _onProfile
       ..onPeerHeard = _onPeerHeard
       ..onProfilePicture = _onPicture
-      ..wantsProfileFrom = ((p) => p.profileCode != null && !p.blocked);
+      ..wantsProfileFrom = _wantsPicture;
   }
 
   final ChatStore store;
@@ -78,17 +78,17 @@ class ProfileService extends ChangeNotifier {
   );
 
   void _save() {
-    unawaited(
-      store.repo.setSetting(
-        settingKey,
-        jsonEncode({
-          if (_avatar != null) 'a': _avatar!.code,
-          'b': _bio,
-          'p': _pic,
-          'v': _version,
-          'c': base64Encode(_code),
-        }),
-      ),
+    // In order with the people saved before it: if the app dies halfway
+    // through [resetCode], the old code is still the one in use.
+    store.saveSetting(
+      settingKey,
+      jsonEncode({
+        if (_avatar != null) 'a': _avatar!.code,
+        'b': _bio,
+        'p': _pic,
+        'v': _version,
+        'c': base64Encode(_code),
+      }),
     );
   }
 
@@ -191,8 +191,18 @@ class ProfileService extends ChangeNotifier {
     }
   }
 
+  /// An older profile than the one we have was recorded and sent again. Counts
+  /// go 1–65535 and start over, so "newer" is less than half a round ahead.
+  static bool _isOld(int version, int have) =>
+      have != 0 && (version - have) % 0xFFFF > 0xFFFF ~/ 2;
+
   void _onProfile(Peer p, ProfileBody b) {
     if (p.profileCode == null || p.blocked) return; // you never scanned them
+    if (_isOld(b.version, p.profileVersion)) return;
+    if (p.pic != 0 && p.pic != b.pic) {
+      // Still loading the old picture: it must not end up as the new one.
+      service.images.forgetIncoming(p.userId, imageMimeProfile);
+    }
     p
       ..avatar = b.avatar
       ..bio = b.bio
@@ -212,6 +222,21 @@ class ProfileService extends ChangeNotifier {
         (last == null || service.link.now().difference(last) >= askEvery)) {
       _onPeerHeard(p);
     }
+  }
+
+  /// A picture written longer than this before we asked is a recording. Loose,
+  /// because it compares two phones' clocks.
+  static const _pictureSlack = Duration(hours: 1);
+
+  /// Pictures only ever come because we asked, and the offer doesn't say which
+  /// one it holds: an old one must not pass for the one we are waiting for.
+  bool _wantsPicture(Peer p, DateTime? written) {
+    final asked = _asked[p.userId];
+    return p.profileCode != null &&
+        !p.blocked &&
+        _missing(p) &&
+        asked != null &&
+        !(written?.isBefore(asked.subtract(_pictureSlack)) ?? false);
   }
 
   void _onPicture(int userId, Uint8List bytes) {

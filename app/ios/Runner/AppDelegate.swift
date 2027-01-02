@@ -68,17 +68,45 @@ final class HeadingStreamHandler: NSObject, FlutterStreamHandler, CLLocationMana
     sink = events
     manager.delegate = self
     manager.headingFilter = 1
+    // True north needs a position from this same manager; a rough one will do.
+    manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
+    let access = manager.authorizationStatus
+    if access == .authorizedWhenInUse || access == .authorizedAlways {
+      manager.startUpdatingLocation()
+    }
+    followScreen()
     manager.startUpdatingHeading()
     return nil
   }
 
   func onCancel(withArguments arguments: Any?) -> FlutterError? {
     manager.stopUpdatingHeading()
+    manager.stopUpdatingLocation()
     sink = nil
     return nil
   }
 
+  /// Measures from the top of the screen, also with the phone on its side.
+  /// (Left and right are swapped between the two orientation types.)
+  private func followScreen() {
+    let screen = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .first?.interfaceOrientation
+    let wanted: CLDeviceOrientation
+    switch screen {
+    case .landscapeLeft: wanted = .landscapeRight
+    case .landscapeRight: wanted = .landscapeLeft
+    case .portraitUpsideDown: wanted = .portraitUpsideDown
+    default: wanted = .portrait
+    }
+    if manager.headingOrientation != wanted { manager.headingOrientation = wanted }
+  }
+
+  // Core Location stops the app if nobody takes its errors.
+  func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+
   func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+    followScreen()
     let h = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
     sink?(h)
   }

@@ -113,6 +113,17 @@ class MyCodeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSizes.gap),
                   FingerprintText(publicKey: identity.publicKey),
+                  if (identity.loadedSignKey case final signKey?) ...[
+                    const SizedBox(height: AppSizes.gapLarge),
+                    Text(
+                      'Your signature key',
+                      style: text.labelLarge?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSizes.gap),
+                    FingerprintText(publicKey: signKey),
+                  ],
                   const SizedBox(height: AppSizes.gapLarge + AppSizes.gap),
                   OutlinedButton.icon(
                     onPressed: () => Navigator.of(context)

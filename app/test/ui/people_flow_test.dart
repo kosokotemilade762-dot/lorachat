@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -5,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/models.dart';
 import 'package:lorachat/crypto/mesh_crypto.dart';
+import 'package:lorachat/crypto/user_id.dart';
+import 'package:lorachat/crypto/verify_code.dart';
 import 'package:lorachat/demo/demo_world.dart';
 import 'package:lorachat/demo/fake_node_link.dart';
 import 'package:lorachat/notify/notification_sink.dart';
@@ -14,6 +17,8 @@ import 'package:lorachat/storage/secret_store.dart';
 import 'package:lorachat/ui/widgets/verified_badge.dart';
 
 import 'app_flow_test.dart' show settle;
+import 'inbox_flow_test.dart' show startApp, stopApp;
+import 'rooms_flow_test.dart' show scan;
 
 /// A tall phone, so a whole profile page is on screen.
 void tallPhone(WidgetTester tester) {
@@ -37,21 +42,21 @@ void main() {
       timings: const DemoTimings(chatterMin: Duration(hours: 1)),
     );
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: link,
       repo: MemoryChatRepository(),
       secrets: MemorySecretStore(),
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
-    services.settings.setNickname('Zoë');
+    unawaited(services.settings.setNickname('Zoë'));
     await tester.pump();
     await tester.pumpWidget(buildApp(services));
     await tester.pump();
 
-    link.startScan();
+    unawaited(link.startScan());
     await tester.pump(const Duration(seconds: 3));
-    link.connect(link.discovered.first);
+    unawaited(link.connect(link.discovered.first));
     await tester.pump(const Duration(seconds: 4)); // announces arrive
 
     await tester.tap(find.text('People'));
@@ -75,7 +80,7 @@ void main() {
     await settle(tester);
 
     // Ada reinstalls: same name and board, new key -> warning, listed first.
-    link.simulateKeyChange();
+    unawaited(link.simulateKeyChange());
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
     expect(find.text('Ada'), findsNWidgets(2));
@@ -94,6 +99,55 @@ void main() {
     services.dispose();
   });
 
+  testWidgets('a code with another signature key asks first', (tester) async {
+    tallPhone(tester);
+    final s = await startApp(tester);
+    final key = Uint8List(32)..fillRange(0, 32, 7);
+    final known = Uint8List(32)..fillRange(0, 32, 1);
+    final other = Uint8List(32)..fillRange(0, 32, 2);
+    final id = userIdFromPublicKey(key);
+    s.store.upsertPeer(
+      Peer(
+        userId: id,
+        nickname: 'Bea',
+        nodeId: 0x2222,
+        publicKey: key,
+        lastSeen: DateTime.now(),
+        signKey: known,
+      ),
+    );
+    s.store.setVerified(id, true);
+    s.store.addRivalKey(id, other);
+    await tester.pump();
+    await tester.tap(find.text('People'));
+    await settle(tester);
+    await tester.tap(find.text('New key · verify before trusting'));
+    await settle(tester);
+    expect(find.text('Someone else says they are Bea'), findsOneWidget);
+    await tester.tap(find.text('Scan their code').first);
+    await settle(tester);
+
+    String code(int profile) => VerifyCode.encode(
+      key,
+      signKey: other,
+      profileCode: Uint8List(8)..[0] = profile,
+    );
+    await scan(tester, code(1));
+    expect(find.text("Is this Bea's own phone?"), findsOneWidget);
+    await tester.tap(find.text('Keep the old one'));
+    await settle(tester);
+    expect(s.store.peer(id)!.signKey, known);
+    expect(s.store.hasKeyDoubt(id), isTrue);
+
+    await scan(tester, code(2));
+    await tester.tap(find.text('Use this code'));
+    await settle(tester);
+    expect(s.store.peer(id)!.signKey, other);
+    expect(s.store.hasKeyDoubt(id), isFalse);
+    expect(find.text('Someone else says they are Bea'), findsNothing);
+    await stopApp(tester, s);
+  });
+
   testWidgets('People: 60 people in one group, the list scrolls to the last', (
     tester,
   ) async {
@@ -108,14 +162,14 @@ void main() {
       timings: const DemoTimings(chatterMin: Duration(hours: 1)),
     );
     late final AppServices services;
-    createServices(
+    unawaited(createServices(
       notifications: NoNotifications(),
       link: link,
       repo: MemoryChatRepository(),
       secrets: MemorySecretStore(),
-    ).then((s) => services = s);
+    ).then((s) => services = s));
     await tester.pump();
-    services.settings.setNickname('Zoë');
+    unawaited(services.settings.setNickname('Zoë'));
     await tester.pump();
     for (var i = 0; i < 60; i++) {
       services.store.upsertPeer(

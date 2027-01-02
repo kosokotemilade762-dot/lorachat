@@ -1,4 +1,6 @@
 // The big update's screens to PNG for a design check (screenshots.yml).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lorachat/chat/models.dart';
@@ -51,7 +53,7 @@ void main() {
         ..setPinned(crew, true)
         ..setPinned('dm:10', true)
         ..setPinned('dm:17', true)
-        ..setPin(crew, const MessagePin(msgId: 900, at: 1, on: true, by: 2))
+        ..setPin(crew, const MessagePin(msgId: 900, at: 1, on: true, by: 2), now: 1)
         ..addMessage(
           crew,
           ChatMessage(
@@ -163,11 +165,11 @@ void main() {
       await back();
       await page('08_my_profile', const MyProfileScreen());
       await back();
-      s.location.startSos(groupId: crew);
+      unawaited(s.location.startSos(groupId: crew));
       await settle(tester);
       await page('09_group_sos', const SosScreen(groupId: crew));
       await back();
-      s.location.cancelSos(groupId: crew);
+      unawaited(s.location.cancelSos(groupId: crew));
       await stopApp(tester, s);
     });
   }

@@ -174,7 +174,12 @@ class _SwipeToReplyState extends State<SwipeToReply>
       onHorizontalDragUpdate: _update,
       onHorizontalDragEnd: _end,
       onHorizontalDragCancel: _end,
-      child: Stack(
+      child: Listener(
+        behavior: HitTestBehavior.translucent, // beside the bubble too
+        // The system took the touch away (a call, a gesture): that also ends
+        // the drag, but it isn't you letting go.
+        onPointerCancel: (_) => _armed = false,
+        child: Stack(
         alignment: Alignment.centerLeft,
         children: [
           Opacity(
@@ -190,6 +195,7 @@ class _SwipeToReplyState extends State<SwipeToReply>
           ),
           Transform.translate(offset: Offset(_dx, 0), child: widget.child),
         ],
+      ),
       ),
     );
   }
