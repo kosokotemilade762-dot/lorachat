@@ -346,6 +346,66 @@ void main() {
     });
   });
 
+  test('the end of a live share stays off it too', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], :net) = scene(fake);
+      LoraAir().give(ada, 0x0101);
+      fake.elapse(const Duration(seconds: 40));
+      int? id;
+      ada.chat
+          .sendLive(
+            testGroup,
+            fixAt(here),
+            until: ada.link.now().add(const Duration(hours: 1)),
+          )
+          .then((r) => id = r.$1);
+      fake.elapse(const Duration(seconds: 30));
+      final before = net.notes.length;
+      ada.chat.endLive(testGroup, id!);
+      fake.elapse(const Duration(seconds: 50));
+      expect(net.notes.length - before, lessThanOrEqualTo(2)); // hellos
+      expect(room(sam), isEmpty);
+    });
+  });
+
+  test('a reaction made without internet goes later too', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], :net) = scene(fake);
+      LoraAir().give(ada, 0x0101);
+      sam.chat.sendText(testGroup, 'hi');
+      fake.elapse(const Duration(minutes: 1));
+      net.setOnline('Ada', false);
+      fake.elapse(const Duration(seconds: 5));
+      ada.chat.react(testGroup, room(ada).single.msgId, 2);
+      fake.elapse(const Duration(minutes: 2));
+      expect(room(sam).single.reactions, isEmpty);
+      net.setOnline('Ada', true);
+      fake.elapse(const Duration(minutes: 4));
+      expect(room(sam).single.reactions, {ada.userId: 2});
+    });
+  });
+
+  test('a board that could not send a group SOS, and a relay that did', () {
+    fakeAsync((fake) {
+      final (apps: [ada, sam], net: _) = scene(fake);
+      LoraAir().give(ada, 0x0101);
+      fake.elapse(const Duration(seconds: 40));
+      ada.board.failWrites = true;
+      final steps = <(SendStep, Set<int>?)>[];
+      ada.chat.sendSos(
+        active: true,
+        fix: fixAt(here),
+        groupId: testGroup,
+        sosId: 5,
+        onResult: (step, {phones}) => steps.add((step, phones)),
+      );
+      fake.elapse(const Duration(seconds: 10));
+      expect(sam.store.activeSos.single.userId, ada.userId);
+      expect(steps.last.$1, SendStep.sent);
+      expect(steps.last.$2, isNotNull, reason: 'not over LoRa');
+    });
+  });
+
   test('a chat that was not read online starts from the beginning', () {
     fakeAsync((fake) {
       final (apps: [ada, sam, mia], net: _) = scene(fake, people: 3);

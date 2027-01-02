@@ -105,8 +105,12 @@ mixin _Internet on _ChatServiceCore {
           ext is GroupSosBody ||
           ext is SosSeenBody;
     }
-    return inner.sos == null && inner.location?.mode != LocationMode.live;
+    return inner.sos == null && _noLive(inner);
   }
+
+  /// The end of a live share has a position in it too.
+  static bool _noLive(InnerPlaintext i) =>
+      i.location == null || i.location!.mode == LocationMode.pin;
 
   List<NetBox> _boxes() {
     if (link.isDemo) return const [];
@@ -166,7 +170,12 @@ mixin _Internet on _ChatServiceCore {
     ]..sort((a, b) => last(b).compareTo(last(a)));
   }
 
-  final Map<int, (_Pending, Conversation, DateTime)> _later = {};
+  /// [bubble]: it is a message of yours that shows how far it got.
+  final Map<
+    int,
+    ({_Pending p, Conversation conv, DateTime at, bool bubble})
+  >
+  _later = {};
   final Map<String, DateTime> _helloKeptAt = {};
 
   @override
@@ -183,7 +192,14 @@ mixin _Internet on _ChatServiceCore {
       return Future.value(false);
     }
     if (!n.online) {
-      if (!p.onNet) _later[msgId] = (p, conv, link.now());
+      if (!p.onNet) {
+        _later[msgId] = (
+          p: p,
+          conv: conv,
+          at: link.now(),
+          bubble: store.findOutgoing(p.bubbleId) != null,
+        );
+      }
       if (_later.length > _maxLater) _later.remove(_later.keys.first);
       return Future.value(false);
     }
@@ -202,10 +218,11 @@ mixin _Internet on _ChatServiceCore {
     // Nobody answered: somebody in a group you share may bring it to them.
     final wide = peer != null && (p.netTries > 0 || !isOnline(peer.userId));
     final boxes = [
-      if (!p.onNet)
-        peer == null
-            ? NetBox.room(conv.id, conv.roomTag!)
-            : NetBox.dm(peer.userId),
+      // A DM again on every try: maybe only the receipt got lost.
+      if (peer != null)
+        NetBox.dm(peer.userId)
+      else if (!p.onNet)
+        NetBox.room(conv.id, conv.roomTag!),
       if (wide)
         for (final g in _sharedGroups(peer.userId).take(3))
           NetBox.room(g.id, g.roomTag!),
@@ -226,8 +243,8 @@ mixin _Internet on _ChatServiceCore {
       _knownOnNet(f);
       _keepOwn(route, conv, s, p.inner);
       final took = await Future.wait(boxes.map((b) => n.put(b, f)));
-      if (!p.onNet && took.first) p.onNet = true;
       if (!took.contains(true)) return p.onNet;
+      p.onNet = true;
     } catch (e) {
       debugPrint('Internet: not sent: $e');
       return p.onNet;
@@ -281,10 +298,10 @@ mixin _Internet on _ChatServiceCore {
     final since = link.now().subtract(laterFor);
     final waiting = _later.entries.toList();
     _later.clear();
-    for (final MapEntry(key: msgId, value: (p, conv, at)) in waiting) {
+    for (final MapEntry(key: msgId, value: (:p, :conv, :at, :bubble))
+        in waiting) {
       // Deleted, sent again by hand, or there already.
       final m = store.findOutgoing(p.bubbleId)?.$2;
-      final bubble = msgId == p.bubbleId;
       if (at.isBefore(since) ||
           bubble && (m == null || m.status == DeliveryStatus.delivered) ||
           !identical(store.conversation(conv.id), conv)) {
@@ -477,7 +494,7 @@ mixin _Internet on _ChatServiceCore {
     final sos = ext is GroupSosBody;
     final worth = ext != null
         ? sos || ext is PlaceBody || ext is TimerBody
-        : !inner.isReaction && inner.location?.mode != LocationMode.live;
+        : !inner.isReaction && _noLive(inner);
     if (!worth) return;
     void go() {
       if (_messagesOnAir.contains('${inner.sender}:${f.msgId}')) return;
@@ -715,6 +732,6 @@ mixin _Internet on _ChatServiceCore {
       payload: payload,
     );
     _knownOnNet(f);
-    unawaited(_net?.put(note.box, f));
+    unawaited(_up(note.box, f, fromBoard: false));
   }
 }

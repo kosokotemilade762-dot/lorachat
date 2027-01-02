@@ -419,6 +419,7 @@ abstract class _ChatStoreCore extends ChangeNotifier {
       _peers[p.userId] = p;
       saved = p;
       _dropStrangers(p.userId);
+      _applyName(p); // on what they wrote before we knew them
       if (p.keyChangedFrom != null) {
         _events.add(ChatEvent(ChatEventKind.keyChanged, 'dm:${p.userId}'));
       }
