@@ -201,7 +201,8 @@ mixin _Images on _ChatServiceCore {
         // from someone whose code you scanned.
         await _sendAck(peer, f, viaPhones: viaPhones, bridged: false);
         if (offer.size > thumbnailBudget) return;
-        if (!(wantsProfileFrom?.call(peer) ?? false)) return;
+        final written = ChatService._sentAt(offer.sentAt);
+        if (!(wantsProfileFrom?.call(peer, written) ?? false)) return;
         await images.onOffer(
           peerUserId: peer.userId,
           peerNodeId: f.src,

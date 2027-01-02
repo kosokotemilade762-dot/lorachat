@@ -165,6 +165,7 @@ class ContactScreen extends StatelessWidget {
         : store.peer(peer.keyChangedFrom!);
     final replacement = store.replacementFor(userId);
     return [
+      if (store.hasKeyDoubt(userId)) keyDoubtBanner(context, peer),
       if (peer.keyChangedFrom != null)
         KeyChangeBanner(
           title: 'New key for "${peer.nickname}"',
@@ -391,10 +392,35 @@ String keyChangeExplanation(Peer peer, Peer? old) {
       'Verify in person before trusting it.';
 }
 
+/// Two signing keys claim to be [peer] (shared with the DM thread).
+Widget keyDoubtBanner(BuildContext context, Peer peer) => KeyChangeBanner(
+  title: 'Someone else says they are ${peer.nickname}',
+  body:
+      'Two phones announced themselves as ${peer.nickname}, each with its own '
+      'signature key. One of them is pretending, and an SOS could come from '
+      "either. Scan the code on ${peer.nickname}'s own phone to settle it. "
+      'Your private messages are not affected.',
+  actions: [
+    TextButton(
+      onPressed: () =>
+          context.read<ChatStore>().dismissKeyDoubt(peer.userId),
+      child: const Text('Dismiss'),
+    ),
+    TextButton(
+      onPressed: () => Navigator.of(
+        context,
+      ).push(slideRoute<void>(ScanScreen(expectUserId: peer.userId))),
+      child: const Text('Scan their code'),
+    ),
+  ],
+);
+
 /// In-person check without a camera: read the 16 groups to each other.
 Future<void> compareFingerprints(BuildContext context, Peer peer) async {
   final store = context.read<ChatStore>();
-  final mine = context.read<KeyRing>().identity.publicKey;
+  final me = context.read<KeyRing>().identity;
+  final theirSignKey = peer.signKey;
+  final mySignKey = me.loadedSignKey;
   final text = Theme.of(context).textTheme;
   final match = await showDialog<bool>(
     context: context,
@@ -413,13 +439,23 @@ Future<void> compareFingerprints(BuildContext context, Peer peer) async {
             ),
             const SizedBox(height: AppSizes.gapLarge),
             FingerprintText(publicKey: peer.publicKey, color: AppColors.accent),
+            if (theirSignKey != null) ...[
+              const SizedBox(height: AppSizes.gap),
+              Text('And their signature key:', style: text.bodyMedium),
+              const SizedBox(height: AppSizes.gap),
+              FingerprintText(publicKey: theirSignKey, color: AppColors.accent),
+            ],
             const SizedBox(height: AppSizes.gapLarge),
             Text(
               'And yours should appear on their screen as:',
               style: text.bodyMedium,
             ),
             const SizedBox(height: AppSizes.gap),
-            FingerprintText(publicKey: mine),
+            FingerprintText(publicKey: me.publicKey),
+            if (theirSignKey != null && mySignKey != null) ...[
+              const SizedBox(height: AppSizes.gap),
+              FingerprintText(publicKey: mySignKey),
+            ],
           ],
         ),
       ),
@@ -437,6 +473,8 @@ Future<void> compareFingerprints(BuildContext context, Peer peer) async {
   );
   if (match == true) {
     AppHaptics.delivered();
+    // The one they looked at: another may have come in meanwhile.
+    if (theirSignKey != null) store.settleSignKey(peer, theirSignKey);
     store.setVerified(peer.userId, true);
   }
 }

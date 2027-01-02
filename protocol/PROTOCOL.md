@@ -292,7 +292,9 @@ range.
 their live share and SOS, also after a restart, and ignores anything older. If that newest one is in
 the future, their clock was wrong: then an end counts unless it was sent before the running one began,
 and so does an update from about now. Without a time (`sent_at` 0), only an end counts, and a signed one
-only if nothing with a time came before it. A
+only if nothing with a time came before it. One from the **same second** as the newest is a copy: it
+doesn't start one that is over again (DECISIONS #120). The remembered times are limited per chat, and
+confirmed ones apart, so made-up senders can't push out somebody else's. A
 position sent more than 2 minutes before it was heard is shown with the time it was sent.
 
 Size check: LOCATION in a DM payload is 4 + 12 + 20 + 16 = 52 bytes (65-byte frame). The
@@ -343,7 +345,9 @@ the `TIMER_SET`. It counts down on each phone separately: from when it's **read*
 the sender's phone from when it was sent. The newest `TIMER_SET` (by `sent_at`) is the chat's
 setting. Thumbnails and polls have no timer field and use the receiver's setting for the chat.
 
-**Pins, votes, timer, poll, close:** when two disagree, the newer `sent_at` wins. In rooms these
+**Pins, votes, timer, poll, close:** when two disagree, the newer `sent_at` wins. A pin, vote or timer
+dated more than **5 minutes** after the receiver's own clock is ignored, or it would win for years
+(DECISIONS #120). In rooms these
 frames are sent a **second time, byte for byte, 20 s later**, like room locations (§3.6.2); in DMs
 they are ACKed. At most 3 pins show (the newest). Only the poll's sender can close it; `counts` is
 what the sender's phone counted. Question 1–60 B, choices 1–20 B: the largest poll is 156 bytes of
@@ -369,7 +373,9 @@ sends `PROFILE_REQ` with the code from the QR; a wrong code gets no answer. The 
 number that changes with the picture; a receiver without that picture asks again with `want_pic` =
 1 and gets an `IMG_OFFER` with `mime` 2, whose chunks it requests at once. After a change, the owner
 sends the new `PROFILE` to people who have the code when they're next heard, at most once an hour
-each. A receiver ignores a `PROFILE` or `mime` 2 offer from someone whose code it never scanned.
+each. A receiver ignores a `PROFILE` or `mime` 2 offer from someone whose code it never scanned, a
+`PROFILE` with an older `version` than it has (counted round: 1 comes after 65535), and an offer it didn't
+ask for or that was written over an hour before it asked (DECISIONS #120).
 `avatar` = character, color, face, accessory, one byte each (values past the app's list wrap).
 
 #### 3.6.4 Signed bodies (DECISIONS #110)
@@ -933,7 +939,10 @@ lorachat:v2:<base64url(X25519 public key), 43 characters>:<base64url(profile cod
 lorachat:v3:<X25519 key, 43>:<sign_key, 43>:<profile code, 11>
 ```
 
-A `sign_key` from a scan replaces the one an ANNOUNCE gave: it came from the person's own screen.
+The code isn't signed, and nobody can check that its two keys belong together: anyone can put a friend's
+X25519 key next to a `sign_key` of their own. So a `sign_key` from a scan is taken if none is known, but one
+that differs from the known one only **replaces it after the user said** that the code is on that person's
+own phone (DECISIONS #121).
 
 "Reset my QR code" makes a new profile code, so old photos of the QR stop working for profiles.
  Leading and trailing whitespace is ignored. The scanned key is accepted
@@ -1025,7 +1034,10 @@ Example: room `#crew`, key bytes 0x00…0x1F, with a password:
 | SOS | `"lorachat-sos-v1"` ‖ SHA-256(room key) ‖ the inner plaintext without the signature (sender, `sent_at`, body) |
 
 Nothing ties a `sign_key` to an X25519 key in public. The first signed ANNOUNCE for a key is believed
-and its `sign_key` kept; a QR scan corrects it. Vectors: `vectors.json` → `crypto.signatures`.
+and its `sign_key` kept; a QR scan corrects it (§5.7). The first isn't always the real one, so a valid
+signed ANNOUNCE with **another** `sign_key` changes nothing but is remembered: a contact gets a warning,
+and an SOS signed with that second key is shown as **disputed**, apart from a confirmed one, so that
+neither can hide, change or end the other (DECISIONS #121). Vectors: `vectors.json` → `crypto.signatures`.
 
 ### 5.14 Whose board (DECISIONS #110)
 
@@ -1317,7 +1329,8 @@ A phone with a working board (connected, and it said who it is) is a **bridge**,
   is opened and the inner frame sent as it is (without the mark), unless it is for the bridge's own
   user. A board's ANNOUNCE, ROOM_MSG or LOC_LIST goes in an envelope with bit 7 set and the board as the
   outer `src`, so two bridges make the same frame. Both with TTL **6**: 7 would mean "straight from the
-  sender". Someone new gets the ANNOUNCEs heard in the last 15 min (at most 16) at once, with a new `msg_id`.
+  sender". Someone new gets the ANNOUNCEs heard in the last 15 min (at most 16) at once, with a new `msg_id`; at most
+  once per 15 s for everybody together, and at most 64 phones are remembered (DECISIONS #120).
 - **Never back:** a bridge remembers the last **512** frames that crossed, by (inner `src`, `msg_id`, CRC-16
   of the inner payload), and carries each only once, in one direction. The one exception: the same DM for
   somebody it helps goes to the phones again after **2 min** (a courier's copy; their first ACK was lost).

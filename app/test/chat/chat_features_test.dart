@@ -271,6 +271,52 @@ void main() {
     expect(c.room.activePins.single.msgId, 0xDEAD);
   });
 
+  crewTest('a change dated far ahead freezes nothing', (c) {
+    final mia = c.h.peerNamed('Mia');
+    final kofi = c.h.peerNamed('Kofi');
+    const year2096 = 4000000000;
+    c
+      ..hearText(mia, 'gate C at 9', msgId: 0x91)
+      ..hear(
+        mia,
+        const PollBody(question: 'Food?', choices: ['Tacos', 'Pizza']),
+        msgId: 0x77,
+      )
+      ..hear(mia, TimerBody(DisappearTimer.hour.index), sentAt: year2096)
+      ..hear(mia, const PinBody(ref: 0x91, on: true), sentAt: year2096)
+      ..hear(
+        kofi,
+        const VoteBody(poll: 0x77, choice: 0),
+        sentAt: year2096,
+      );
+    PollState poll() => c.h.store.findMessage(crew, 0x77)!.poll!;
+    expect(c.room.timer, DisappearTimer.off);
+    expect(c.room.activePins, isEmpty);
+    expect(poll().votes, isEmpty);
+
+    // A clock that is a little ahead still counts.
+    c.hear(mia, TimerBody(DisappearTimer.day.index), sentAt: c.now + 60);
+    expect(c.room.timer, DisappearTimer.day);
+
+    // Frozen by an older version of the app: the next real change frees it.
+    c.room
+      ..timerSetAt = year2096
+      ..pins[0x91] = const MessagePin(
+        msgId: 0x91,
+        at: year2096,
+        on: true,
+        by: 1,
+      );
+    poll().votes[kofi.userId] = (0, year2096);
+    c
+      ..hear(kofi, TimerBody(DisappearTimer.week.index))
+      ..hear(kofi, const PinBody(ref: 0x91, on: false))
+      ..hear(kofi, const VoteBody(poll: 0x77, choice: 1));
+    expect(c.room.timer, DisappearTimer.week);
+    expect(c.room.activePins, isEmpty);
+    expect(poll().counts, [0, 1]);
+  });
+
   crewTest('room pins and votes go out twice, byte for byte', (c) {
     final mia = c.h.peerNamed('Mia');
     c.hearText(mia, 'x', msgId: 0x93);

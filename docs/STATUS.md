@@ -43,14 +43,15 @@ DECISIONS #115-#117. Board names need firmware 0.7.0.
 then `docs/PHASE_HYBRID.md`. Design: `docs/design/hybrid-mesh.md`, DECISIONS #118 and #119. Everyone must update
 the app; no new firmware.
 
-**Places** (marks on the map for a group, meet-ups): built 2026-12-30 on the branches `places-1-format` to
-`places-6-find`, not merged. Next is the owner's review and phone test, `docs/PHASE_PLACES.md`. Design:
+**Third audit** (2026-12-28, run on `6201f47`): fixes for F1-F7, F9, F12 and F13 merged 2027-01-01 (#30, #31). App only, no wire change. DECISIONS #120 and #121. Test
+with `docs/PHASE_SECURITY.md`, tests 20 to 25. Waiting for the owner's decision: F8, F10, F14 and one identity key.
+
+**Places** (marks on the map for a group, meet-ups): merged 2027-01-01 (#38). Next is the phone test, `docs/PHASE_PLACES.md`. Design:
 `docs/design/places.md`, DECISIONS #122. Everyone in a group must update the app; no new firmware.
 
-**Missed messages, no public chat, photos over Bluetooth:** built 2026-12-30 on top of Places, in stacked pull requests from
-#39 on (list in `docs/HANDOFF.md`), not merged. Next are the owner's review and phone test, `docs/PHASE_HISTORY.md`,
-after tests 1 to 6 of `docs/PHASE_BLUETOOTH.md`. Design: `docs/design/missed-messages.md`, DECISIONS #123 to #133. Everyone
-must update the app; the relay cache needs firmware 0.8.0. Open: the "Votes and pins" simulator check is red (see #40).
+**Missed messages, no public chat, photos over Bluetooth:** merged 2027-01-01 (#39 to #65). Next is the phone test, `docs/PHASE_HISTORY.md`,
+after tests 1 to 6 of `docs/PHASE_BLUETOOTH.md`. Design: `docs/design/missed-messages.md`, DECISIONS #123 to #134. Everyone
+must update the app; the relay cache needs firmware 0.8.0.
 
 ## History
 

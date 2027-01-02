@@ -288,7 +288,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final unread = store.activeConversations.any(
       (c) => c.unread > 0 && !c.isMuted(now),
     );
-    final keyWarning = store.peers.any((p) => p.keyChangedFrom != null);
+    final keyWarning = store.peers.any(store.needsKeyCheck);
     final tabs = [
       AppTab(label: 'Chats', icon: AppIcons.chats, badge: unread ? 'Unread messages' : null),
       AppTab(

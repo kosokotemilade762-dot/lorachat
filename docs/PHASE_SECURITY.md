@@ -46,5 +46,18 @@ model and what `ble` prints. `lock on` turns it back on.
 | 18 | Join a room with a 5-letter password | A warning under the password, and you can still join |
 | 19 | Map: save an area while online, then look at it in airplane mode | The map shows |
 
-**Pass overall:** 1 to 19. The ones that matter most: **1, 2 and 5** (you can always get into your own
+## Third audit (DECISIONS #120 and #121)
+
+App only, no new firmware. Both phones need the new version.
+
+| # | Do this | Pass looks like |
+|---|---|---|
+| 20 | People → your friend → Scan their code, both ways | Verified, no question about their phone |
+| 21 | Start an SOS on A, then "I'm safe", then a new SOS right away | B alarms, stops, and alarms again (the second time it may take up to a minute) |
+| 22 | In a group: pin a message, unpin it on the other phone, vote in a poll, change the disappearing timer | Both phones show the same |
+| 23 | Change your picture and bio on A, wait until B hears A (up to an hour after the last change) | B shows the new ones |
+| 24 | Bluetooth mode: phone C without a board next to B with one. Wait a minute | C sees who is on LoRa, and messages cross as in `docs/PHASE_HYBRID.md` |
+| 25 | People → a friend → Compare fingerprints, and My code on the other phone | Both keys match on both screens |
+
+**Pass overall:** 1 to 25. The ones that matter most: **1, 2 and 5** (you can always get into your own
 board) and **9 to 11**.
