@@ -30,7 +30,14 @@ mixin _StoredPhotos on _ChatStoreCore {
   /// Saves what we know about [m]'s photo, and [data] when it is all here.
   void savePhoto(String conversationId, ChatMessage m, {Uint8List? data}) {
     final p = m.image?.photo;
-    if (p == null) return;
+    // Deleted meanwhile: a late receipt must not bring anything back.
+    if (p == null ||
+        !identical(
+          _photoMessage(conversationId, m.senderUserId, m.msgId),
+          m,
+        )) {
+      return;
+    }
     final saved = SavedPhoto(
       conversationId: conversationId,
       sender: m.senderUserId,

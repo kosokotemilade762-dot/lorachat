@@ -177,7 +177,8 @@ mixin _Photos on _ChatServiceCore {
           MeshCrypto.sha256(bytes).sublist(0, photoHashLength),
           p.info.hash,
         ) &&
-        isSmallImage(bytes, maxSide: maxPhotoSide);
+        // Ours are always WebP. Another kind could unpack to something huge.
+        webpSize(bytes) == (p.info.width, p.info.height);
     p
       ..state = good ? PhotoState.complete : PhotoState.failed
       ..took = good ? took : null
